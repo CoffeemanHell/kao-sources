@@ -76,8 +76,9 @@ const GAMES_HEADINGS = new Set(["releases", "games", "titles", "main series", "g
 const loadGamesSection = async (site: string, page: string, fetcher: Fetch | null): Promise<string> => {
   const query = new URLSearchParams({ action: "parse", page, prop: "sections", redirects: "1", format: "json" });
   const data = await getJson(`https://${site.slice(0, -"wiki".length)}.wikipedia.org/w/api.php?${query}`, { fetcher });
-  const sections = (data?.parse?.sections ?? []) as { line?: string; anchor?: string }[];
-  const found = sections.find((section) => GAMES_HEADINGS.has(String(section.line ?? "").replaceAll(/<[^>]*>/g, "").trim().toLocaleLowerCase()));
+  const sections = (data?.parse?.sections ?? []) as { anchor?: string }[];
+  // The anchor is the heading as plain text ("Main_series"), with no markup to strip.
+  const found = sections.find((section) => GAMES_HEADINGS.has(String(section.anchor ?? "").replaceAll("_", " ").toLocaleLowerCase()));
   return String(found?.anchor ?? "");
 };
 
@@ -122,15 +123,8 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
   const anchor = name && named.site
     ? ((await cached("series-section", `${named.site}:${named.page}`, () => loadGamesSection(named.site, named.page, fetcher), TTL.wiki)) ?? "")
     : "";
-  const series = name
-    ? {
-        name,
-        ordinal: item.ordinal,
-        url: named.site
-          ? wikipediaUrl(named.site, named.page) + (anchor ? `#${encodeURIComponent(anchor)}` : "")
-          : `https://www.wikidata.org/wiki/${item.seriesId}`,
-      }
-    : null;
+  const pageUrl = named?.site ? wikipediaUrl(named.site, named.page) : `https://www.wikidata.org/wiki/${item.seriesId}`;
+  const series = name ? { name, ordinal: item.ordinal, url: anchor ? `${pageUrl}#${encodeURIComponent(anchor)}` : pageUrl } : null;
   const genres = genreIds.map((id) => names[id]?.label ?? "").filter(Boolean);
   return { series, description: item.description, genres, enwiki: item.enwiki, wikiUrl: item.wikiUrl, itchUrl: item.itchUrl, platforms: item.platforms ?? [], credits };
 };
