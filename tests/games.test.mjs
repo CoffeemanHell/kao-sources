@@ -1467,6 +1467,7 @@ function wikidataStub(entities, { searchHits = {}, summaries = {}, sections = {}
     }
     if (hostname.endsWith(".wikipedia.org") && pathname.endsWith("/api.php") && searchParams.get("action") === "parse") {
       const found = sections[`${hostname.split(".")[0]}:${searchParams.get("page")}`];
+      if (found === "hang") return new Promise(() => {});
       return found ? json({ parse: { sections: found } }) : new Response("", { status: 404 });
     }
     if (hostname.endsWith(".wikipedia.org") && pathname.endsWith("/api.php")) {
@@ -1518,6 +1519,23 @@ test("the series link opens at the page's list of games", async () => {
   assert.equal((await _internals.gameFacts("Q4267401", fetcher, "en")).series.url, "https://en.wikipedia.org/wiki/The_Witcher_(video_game_series)#Releases");
   assert.equal((await _internals.gameFacts("Q1", fetcher, "en")).series.url, "https://en.wikipedia.org/wiki/Drakengard_and_Nier#Games");
   assert.equal((await _internals.gameFacts("Q3", fetcher, "en")).series.url, "https://en.wikipedia.org/wiki/Mass_Effect", "no games section keeps the bare page");
+});
+
+test("a late games section keeps the facts and the bare series page", async () => {
+  await _internals.clearCaches();
+  const fetcher = wikidataStub(
+    {
+      Q1: { claims: { P179: [claim("Q2", "1")], P136: [claim("Q3")] } },
+      Q2: { labels: { en: "Drakengard" }, sitelinks: { enwiki: "Drakengard and Nier" } },
+      Q3: { labels: { en: "hack and slash" } },
+    },
+    { sections: { "en:Drakengard and Nier": "hang" } },
+  );
+  const started = Date.now();
+  const facts = await _internals.gameFacts("Q1", fetcher, "en", { until: Date.now() + 600 });
+  assert.ok(Date.now() - started < 600, "back before the card's deadline");
+  assert.equal(facts.series.url, "https://en.wikipedia.org/wiki/Drakengard_and_Nier");
+  assert.deepEqual(facts.genres, ["hack and slash"]);
 });
 
 test("of several series claims the numbered one wins; no number keeps the name", async () => {

@@ -5,7 +5,7 @@ import { wikiSlug } from "./wiki.ts";
 import { MAX_CREDIT_NAMES, type Credits, type Role } from "./credits.ts";
 import type { Fetch } from "./types.ts";
 import { safeUrl } from "./util/url.ts";
-import { getJson } from "../../core/http.ts";
+import { getJson, optional } from "../../core/http.ts";
 import { wikiCode } from "../../core/locale.ts";
 
 export type Series = { name: string; ordinal: string; url: string };
@@ -72,13 +72,17 @@ const loadGameItem = async (qid: string, fetcher: Fetch | null, language: string
 /** Headings of a series page's list of games, in any language a card uses; "Other games" never. */
 const GAMES_HEADINGS = new Set(["releases", "games", "titles", "main series", "game series", "video games", "list of games", "oyunlar", "ana seri"]);
 
+/** Longest wait for the games section; the card's own deadline, a little earlier, when it is sooner. */
+const SECTION_WAIT_MS = 1500;
+const SECTION_SLACK_MS = 250;
+
 /** Anchor of the first section that lists the series' games ("Releases", "Games"…), else "". */
 const loadGamesSection = async (site: string, page: string, fetcher: Fetch | null): Promise<string> => {
   const query = new URLSearchParams({ action: "parse", page, prop: "sections", redirects: "1", format: "json" });
   const data = await getJson(`https://${site.slice(0, -"wiki".length)}.wikipedia.org/w/api.php?${query}`, { fetcher });
   const sections = (data?.parse?.sections ?? []) as { anchor?: string }[];
   // The anchor is the heading as plain text ("Main_series"), with no markup to strip.
-  const found = sections.find((section) => GAMES_HEADINGS.has(String(section.anchor ?? "").replaceAll("_", " ").toLocaleLowerCase()));
+  const found = sections.find((section) => GAMES_HEADINGS.has(String(section.anchor ?? "").replaceAll("_", " ").toLowerCase()));
   return String(found?.anchor ?? "");
 };
 
@@ -102,7 +106,7 @@ const NO_FACTS: GameFacts = Object.freeze({ series: null, description: "", genre
  * Series, short description, enwiki page and credits of a game's Wikidata item, in `language`.
  * The item and the names are cached apart: a failed names request (short error TTL) keeps the description.
  */
-export const gameFacts = async (qid: string, fetcher: Fetch | null, language: string, { names: withNames = true } = {}): Promise<GameFacts> => {
+export const gameFacts = async (qid: string, fetcher: Fetch | null, language: string, { names: withNames = true, until = Infinity } = {}): Promise<GameFacts> => {
   if (!isQid(qid)) return NO_FACTS;
   const item = await cached("game-item", `${language}:${qid}`, () => loadGameItem(qid, fetcher, language), TTL.wiki);
   if (!item) return NO_FACTS;
@@ -119,9 +123,11 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
   }
   const named = names[item.seriesId];
   const name = named?.label || named?.page || "";
-  // The link opens at the series' list of games when its page has one; a failed lookup keeps the bare page.
+  // The link opens at the series' list of games when its page has one. A failed or late lookup keeps the
+  // bare page and the facts already found; a late one still fills the cache for the next search.
+  const sectionDeadline = Math.min(until - SECTION_SLACK_MS, Date.now() + SECTION_WAIT_MS);
   const anchor = name && named.site
-    ? ((await cached("series-section", `${named.site}:${named.page}`, () => loadGamesSection(named.site, named.page, fetcher), TTL.wiki)) ?? "")
+    ? ((await optional(cached("series-section", `${named.site}:${named.page}`, () => loadGamesSection(named.site, named.page, fetcher), TTL.wiki), sectionDeadline)) ?? "")
     : "";
   const pageUrl = named?.site ? wikipediaUrl(named.site, named.page) : `https://www.wikidata.org/wiki/${item.seriesId}`;
   const series = name ? { name, ordinal: item.ordinal, url: anchor ? `${pageUrl}#${encodeURIComponent(anchor)}` : pageUrl } : null;
