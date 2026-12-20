@@ -1576,8 +1576,10 @@ test("no P179 means no series; descriptions stay in their language; a Steam app 
 const GAME_FACTS = {
   Q20: { claims: { P179: [claim("Q21", "1")] }, descriptions: { en: "2017 metroidvania video game" }, sitelinks: { enwiki: "Hollow Knight" } },
   Q21: { labels: { en: "Hollow Knight" }, sitelinks: { enwiki: "Hollow Knight (series)" } },
-  Q1653694: { claims: { P179: [claim("Q31789025", "3")], P178: [claim("Q100")], P57: [claim("Q101")] } },
+  Q1653694: { claims: { P179: [claim("Q31789025", "3")], P178: [claim("Q100")], P57: [claim("Q101")], P136: [claim("Q102"), claim("Q103")] } },
   Q100: { labels: { en: "EA Black Box" } },
+  Q102: { labels: { en: "sports game" } },
+  Q103: { labels: { en: "skateboarding game" } },
   Q101: { labels: { en: "Some Director" } },
   Q31789025: { labels: { en: "Skate" }, sitelinks: { enwiki: "Skate (series)" } },
 };
@@ -1597,6 +1599,7 @@ test("every game card names its series and entry number", async () => {
   assert.match(html, /media-game-store--gog/);
   ({ html } = await run("BLUS30464"));
   assert.equal(seriesText(html), "Skate · #3", "console card");
+  assert.match(html, /· sports game, skateboarding game ·/, "a console card shows Wikidata's genres in its meta line");
   assertTranslatable(html);
 });
 
@@ -1604,7 +1607,9 @@ test("the series line follows its toggles and costs nothing when off", async () 
   await seriesSetup({ showSeries: "false" });
   assert.equal(seriesText((await run("hollow knight")).html), null);
   const fetcher = await seriesSetup({ showDetails: "false" });
-  assert.equal(seriesText((await run("BLUS30464")).html), null);
+  const plain = (await run("BLUS30464")).html;
+  assert.equal(seriesText(plain), null);
+  assert.doesNotMatch(plain, /skateboarding game/, "no genres with the details off");
   assert.equal(factRequests(fetcher), 0, "no Wikidata request with the details off");
   await seriesSetup({ showDescription: "false" });
   const { html } = await run("BLUS30464");

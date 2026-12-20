@@ -9,8 +9,8 @@ import { getJson } from "../../core/http.ts";
 import { wikiCode } from "../../core/locale.ts";
 
 export type Series = { name: string; ordinal: string; url: string };
-/** `wikiUrl`: the game's Wikipedia page, in the page's language, else English; `itchUrl`: its itch.io page (P7294); `platforms`: P400 items. */
-export type GameFacts = { series: Series | null; description: string; enwiki: string; wikiUrl: string; itchUrl: string; platforms: string[]; credits: Credits };
+/** `wikiUrl`: the game's Wikipedia page, in the page's language, else English; `itchUrl`: its itch.io page (P7294); `platforms`: P400 items; `genres`: P136 names. */
+export type GameFacts = { series: Series | null; description: string; genres: string[]; enwiki: string; wikiUrl: string; itchUrl: string; platforms: string[]; credits: Credits };
 
 /** Wikidata properties behind the credits that Wikidata knows (it has no artist property). */
 const CREDIT_PROPERTIES: Readonly<Partial<Record<Role, string>>> = Object.freeze({ developer: "P178", publisher: "P123", director: "P57", producer: "P162" });
@@ -36,7 +36,11 @@ type GameItem = {
   seriesId: string;
   ordinal: string;
   creditIds: Partial<Record<Role, string[]>>;
+  genreIds?: string[];
 };
+
+/** At most this many genres: "action role-playing game, hack and slash" fits the meta line. */
+const MAX_GENRES = 3;
 
 const wikipediaUrl = (site: string, page: string) => `https://${site.slice(0, -"wiki".length)}.wikipedia.org/wiki/${wikiSlug(page)}`;
 
@@ -54,6 +58,7 @@ const loadGameItem = async (qid: string, fetcher: Fetch | null, language: string
     platforms: claimIds(game?.claims?.P400),
     seriesId: claim ? String(claimItem(claim)) : "",
     ordinal: claim ? ordinalOf(claim) : "",
+    genreIds: claimIds(game?.claims?.P136).slice(0, MAX_GENRES),
     // Only the names a card shows: a long developer list cannot crowd out the director.
     creditIds: Object.fromEntries(
       Object.entries(CREDIT_PROPERTIES).map(([role, property]) => [
@@ -90,7 +95,7 @@ const loadNames = async (ids: string[], fetcher: Fetch | null, language: string)
   );
 };
 
-const NO_FACTS: GameFacts = Object.freeze({ series: null, description: "", enwiki: "", wikiUrl: "", itchUrl: "", platforms: [], credits: {} });
+const NO_FACTS: GameFacts = Object.freeze({ series: null, description: "", genres: [], enwiki: "", wikiUrl: "", itchUrl: "", platforms: [], credits: {} });
 
 /**
  * Series, short description, enwiki page and credits of a game's Wikidata item, in `language`.
@@ -100,8 +105,10 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
   if (!isQid(qid)) return NO_FACTS;
   const item = await cached("game-item", `${language}:${qid}`, () => loadGameItem(qid, fetcher, language), TTL.wiki);
   if (!item) return NO_FACTS;
-  // Without the details only the links are wanted: no series or credit names.
-  const ids = withNames ? [...new Set([item.seriesId, ...Object.values(item.creditIds).flat()].filter(isQid))] : [];
+  // Without the details only the links are wanted: no series, credit or genre names.
+  // An item cached before genres were read has no genreIds.
+  const genreIds = item.genreIds ?? [];
+  const ids = withNames ? [...new Set([item.seriesId, ...Object.values(item.creditIds).flat(), ...genreIds].filter(isQid))] : [];
   const names = ids.length ? ((await cached("wikidata-names", `${language}:${ids.join("|")}`, () => loadNames(ids, fetcher, language), TTL.wiki)) ?? {}) : {};
 
   const credits: Credits = {};
@@ -124,7 +131,8 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
           : `https://www.wikidata.org/wiki/${item.seriesId}`,
       }
     : null;
-  return { series, description: item.description, enwiki: item.enwiki, wikiUrl: item.wikiUrl, itchUrl: item.itchUrl, platforms: item.platforms ?? [], credits };
+  const genres = genreIds.map((id) => names[id]?.label ?? "").filter(Boolean);
+  return { series, description: item.description, genres, enwiki: item.enwiki, wikiUrl: item.wikiUrl, itchUrl: item.itchUrl, platforms: item.platforms ?? [], credits };
 };
 
 /** The Wikidata game item whose Steam application ID (P1733) is `appid`. */

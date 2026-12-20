@@ -400,7 +400,7 @@ const renderCard = (game: ConsoleCard, { wiki, facts, credits, emuWiki, coverUrl
 
   return card({
     poster: coverUrl,
-    meta: [t(`platform.${game.platform}`), ...describedMeta(facts, ""), region ? renderRegion(game.region) : "", `<span class="media-game-id">${esc(game.id)}</span>`],
+    meta: [t(`platform.${game.platform}`), ...describedMeta(facts, "", state.settings.showDetails ? esc((facts?.genres ?? []).join(", ")) : ""), region ? renderRegion(game.region) : "", `<span class="media-game-id">${esc(game.id)}</span>`],
     title: game.name,
     href: links.page,
     // An unknown rating is no data: no line, same as a console with no emulator list.
