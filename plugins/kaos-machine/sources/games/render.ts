@@ -114,11 +114,11 @@ const creditsOf = async (
 };
 
 const factsOf = (qid: string | null | undefined, fetcher: Fetch | null, language: string, until: number) =>
-  wantsFacts() && qid ? optional(gameFacts(qid, fetcher, language), until) : Promise.resolve(null);
+  wantsFacts() && qid ? optional(gameFacts(qid, fetcher, language, { until }), until) : Promise.resolve(null);
 
 /** A PC card always reads the game's item, for its Wikipedia and itch.io links; series and credit names only with the details. */
 const pcFactsOf = (qid: string | null | undefined, fetcher: Fetch | null, language: string, until: number) =>
-  qid ? optional(gameFacts(qid, fetcher, language, { names: wantsFacts() }), until) : Promise.resolve(null);
+  qid ? optional(gameFacts(qid, fetcher, language, { names: wantsFacts(), until }), until) : Promise.resolve(null);
 
 /** The same game's itch.io page: Wikidata's link (P7294), else a game of that name by one of the store's makers. */
 const itchLinkOf = async (title: string, store: { developers: string[]; publishers: string[] }, facts: GameFacts | null, fetcher: Fetch | null, until: number) =>
@@ -400,7 +400,7 @@ const renderCard = (game: ConsoleCard, { wiki, facts, credits, emuWiki, coverUrl
 
   return card({
     poster: coverUrl,
-    meta: [t(`platform.${game.platform}`), ...describedMeta(facts, ""), region ? renderRegion(game.region) : "", `<span class="media-game-id">${esc(game.id)}</span>`],
+    meta: [t(`platform.${game.platform}`), ...describedMeta(facts, "", state.settings.showDetails ? esc((facts?.genres ?? []).join(", ")) : ""), region ? renderRegion(game.region) : "", `<span class="media-game-id">${esc(game.id)}</span>`],
     title: game.name,
     href: links.page,
     // An unknown rating is no data: no line, same as a console with no emulator list.

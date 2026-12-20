@@ -1437,7 +1437,7 @@ const claim = (id, ordinal) => ({
  * Wikidata answers from `entities` (QID → { claims, labels, descriptions, sitelinks }, plain strings
  * for labels/descriptions/sitelinks) and `searchHits` (srsearch → QIDs); Wikipedia summaries from `summaries`.
  */
-function wikidataStub(entities, { searchHits = {}, summaries = {} } = {}) {
+function wikidataStub(entities, { searchHits = {}, summaries = {}, sections = {} } = {}) {
   const fetcher = async (url) => {
     const { hostname, pathname, searchParams } = new URL(url);
     fetcher.urls.push(url);
@@ -1465,6 +1465,11 @@ function wikidataStub(entities, { searchHits = {}, summaries = {} } = {}) {
     if (hostname === "www.wikidata.org" && searchParams.get("list") === "search") {
       return json({ query: { search: (searchHits[searchParams.get("srsearch")] ?? []).map((title) => ({ title })) } });
     }
+    if (hostname.endsWith(".wikipedia.org") && pathname.endsWith("/api.php") && searchParams.get("action") === "parse") {
+      const found = sections[`${hostname.split(".")[0]}:${searchParams.get("page")}`];
+      if (found === "hang") return new Promise(() => {});
+      return found ? json({ parse: { sections: found } }) : new Response("", { status: 404 });
+    }
     if (hostname.endsWith(".wikipedia.org") && pathname.endsWith("/api.php")) {
       return json({ query: { search: Object.keys(summaries).map((page) => ({ title: page.replaceAll("_", " ") })) } });
     }
@@ -1489,6 +1494,48 @@ test("a game's series and entry number come from Wikidata P179 and P1545", async
     name: "The Witcher", ordinal: "3", url: "https://en.wikipedia.org/wiki/The_Witcher_(video_game_series)",
   });
   assert.equal(facts.description, "2015 action role-playing video game");
+});
+
+test("the series link opens at the page's list of games", async () => {
+  await _internals.clearCaches();
+  const section = (line, anchor) => ({ line, anchor });
+  const fetcher = wikidataStub(
+    {
+      Q4267401: { claims: { P179: [claim("Q18935909", "3")] } },
+      Q18935909: { labels: { en: "The Witcher" }, sitelinks: { enwiki: "The Witcher (video game series)" } },
+      Q1: { claims: { P179: [claim("Q2", "1")] } },
+      Q2: { labels: { en: "Drakengard" }, sitelinks: { enwiki: "Drakengard and Nier" } },
+      Q3: { claims: { P179: [claim("Q4")] } },
+      Q4: { labels: { en: "Mass Effect" }, sitelinks: { enwiki: "Mass Effect" } },
+    },
+    {
+      sections: {
+        "en:The Witcher (video game series)": [section("Gameplay", "Gameplay"), section("Releases", "Releases"), section("Main series", "Main_series")],
+        "en:Drakengard and Nier": [section("<i>Other games</i>", "Other_games"), section("Games", "Games")],
+        "en:Mass Effect": [section("Setting", "Setting"), section("Gameplay", "Gameplay")],
+      },
+    },
+  );
+  assert.equal((await _internals.gameFacts("Q4267401", fetcher, "en")).series.url, "https://en.wikipedia.org/wiki/The_Witcher_(video_game_series)#Releases");
+  assert.equal((await _internals.gameFacts("Q1", fetcher, "en")).series.url, "https://en.wikipedia.org/wiki/Drakengard_and_Nier#Games");
+  assert.equal((await _internals.gameFacts("Q3", fetcher, "en")).series.url, "https://en.wikipedia.org/wiki/Mass_Effect", "no games section keeps the bare page");
+});
+
+test("a late games section keeps the facts and the bare series page", async () => {
+  await _internals.clearCaches();
+  const fetcher = wikidataStub(
+    {
+      Q1: { claims: { P179: [claim("Q2", "1")], P136: [claim("Q3")] } },
+      Q2: { labels: { en: "Drakengard" }, sitelinks: { enwiki: "Drakengard and Nier" } },
+      Q3: { labels: { en: "hack and slash" } },
+    },
+    { sections: { "en:Drakengard and Nier": "hang" } },
+  );
+  const started = Date.now();
+  const facts = await _internals.gameFacts("Q1", fetcher, "en", { until: Date.now() + 600 });
+  assert.ok(Date.now() - started < 600, "back before the card's deadline");
+  assert.equal(facts.series.url, "https://en.wikipedia.org/wiki/Drakengard_and_Nier");
+  assert.deepEqual(facts.genres, ["hack and slash"]);
 });
 
 test("of several series claims the numbered one wins; no number keeps the name", async () => {
@@ -1547,8 +1594,10 @@ test("no P179 means no series; descriptions stay in their language; a Steam app 
 const GAME_FACTS = {
   Q20: { claims: { P179: [claim("Q21", "1")] }, descriptions: { en: "2017 metroidvania video game" }, sitelinks: { enwiki: "Hollow Knight" } },
   Q21: { labels: { en: "Hollow Knight" }, sitelinks: { enwiki: "Hollow Knight (series)" } },
-  Q1653694: { claims: { P179: [claim("Q31789025", "3")], P178: [claim("Q100")], P57: [claim("Q101")] } },
+  Q1653694: { claims: { P179: [claim("Q31789025", "3")], P178: [claim("Q100")], P57: [claim("Q101")], P136: [claim("Q102"), claim("Q103")] } },
   Q100: { labels: { en: "EA Black Box" } },
+  Q102: { labels: { en: "sports game" } },
+  Q103: { labels: { en: "skateboarding game" } },
   Q101: { labels: { en: "Some Director" } },
   Q31789025: { labels: { en: "Skate" }, sitelinks: { enwiki: "Skate (series)" } },
 };
@@ -1568,6 +1617,7 @@ test("every game card names its series and entry number", async () => {
   assert.match(html, /media-game-store--gog/);
   ({ html } = await run("BLUS30464"));
   assert.equal(seriesText(html), "Skate · #3", "console card");
+  assert.match(html, /· sports game, skateboarding game ·/, "a console card shows Wikidata's genres in its meta line");
   assertTranslatable(html);
 });
 
@@ -1575,7 +1625,9 @@ test("the series line follows its toggles and costs nothing when off", async () 
   await seriesSetup({ showSeries: "false" });
   assert.equal(seriesText((await run("hollow knight")).html), null);
   const fetcher = await seriesSetup({ showDetails: "false" });
-  assert.equal(seriesText((await run("BLUS30464")).html), null);
+  const plain = (await run("BLUS30464")).html;
+  assert.equal(seriesText(plain), null);
+  assert.doesNotMatch(plain, /skateboarding game/, "no genres with the details off");
   assert.equal(factRequests(fetcher), 0, "no Wikidata request with the details off");
   await seriesSetup({ showDescription: "false" });
   const { html } = await run("BLUS30464");
@@ -1658,7 +1710,7 @@ test("credits follow their toggle and survive a failed infobox", async () => {
   let fetcher = await seriesSetup({ showCredits: "false" }, { infoboxes: INFOBOXES });
   let { html } = await run("hollow knight");
   assert.equal(lineValue(html, "developer"), null);
-  assert.equal(fetcher.urls.filter((u) => /action=parse/.test(u)).length, 0, "no infobox request with credits off");
+  assert.equal(fetcher.urls.filter((u) => /action=parse.*prop=wikitext/.test(u)).length, 0, "no infobox request with credits off");
   fetcher = await seriesSetup({}, { infoboxStatus: 500 });
   ({ html } = await run("hollow knight"));
   assert.equal(lineValue(html, "developer"), "Team Cherry");
