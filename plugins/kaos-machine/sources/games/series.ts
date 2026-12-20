@@ -5,6 +5,7 @@ import { wikiSlug } from "./wiki.ts";
 import { MAX_CREDIT_NAMES, type Credits, type Role } from "./credits.ts";
 import type { Fetch } from "./types.ts";
 import { safeUrl } from "./util/url.ts";
+import { getJson } from "../../core/http.ts";
 import { wikiCode } from "../../core/locale.ts";
 
 export type Series = { name: string; ordinal: string; url: string };
@@ -63,6 +64,18 @@ const loadGameItem = async (qid: string, fetcher: Fetch | null, language: string
   };
 };
 
+/** Headings of a series page's list of games, in any language a card uses; "Other games" never. */
+const GAMES_HEADINGS = new Set(["releases", "games", "titles", "main series", "game series", "video games", "list of games", "oyunlar", "ana seri"]);
+
+/** Anchor of the first section that lists the series' games ("Releases", "Games"…), else "". */
+const loadGamesSection = async (site: string, page: string, fetcher: Fetch | null): Promise<string> => {
+  const query = new URLSearchParams({ action: "parse", page, prop: "sections", redirects: "1", format: "json" });
+  const data = await getJson(`https://${site.slice(0, -"wiki".length)}.wikipedia.org/w/api.php?${query}`, { fetcher });
+  const sections = (data?.parse?.sections ?? []) as { line?: string; anchor?: string }[];
+  const found = sections.find((section) => GAMES_HEADINGS.has(String(section.line ?? "").replaceAll(/<[^>]*>/g, "").trim().toLocaleLowerCase()));
+  return String(found?.anchor ?? "");
+};
+
 type Name = { label: string; site: string; page: string };
 
 /** Label and Wikipedia page (page's language, else English) of each item, in one request. */
@@ -98,12 +111,16 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
   }
   const named = names[item.seriesId];
   const name = named?.label || named?.page || "";
+  // The link opens at the series' list of games when its page has one; a failed lookup keeps the bare page.
+  const anchor = name && named.site
+    ? ((await cached("series-section", `${named.site}:${named.page}`, () => loadGamesSection(named.site, named.page, fetcher), TTL.wiki)) ?? "")
+    : "";
   const series = name
     ? {
         name,
         ordinal: item.ordinal,
         url: named.site
-          ? wikipediaUrl(named.site, named.page)
+          ? wikipediaUrl(named.site, named.page) + (anchor ? `#${encodeURIComponent(anchor)}` : "")
           : `https://www.wikidata.org/wiki/${item.seriesId}`,
       }
     : null;
