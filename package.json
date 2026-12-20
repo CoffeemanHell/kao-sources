@@ -2,7 +2,7 @@
   "name": "kao-sources",
   "description": "Game, movie and book lookup plugins and the kaosearch theme for degoog search.",
   "author": "coffeelover",
-  "repo-image": "https://cdn.jsdelivr.net/gh/CoffeemanHell/kao-sources@main/logo.svg",
+  "repo-image": "logo.svg",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
