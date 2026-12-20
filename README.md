@@ -1,4 +1,4 @@
-# kao-sources
+<h1><img src="kaosources.svg" alt="kao-sources" height="80"></h1>
 
 A [degoog](https://degoog-org.github.io/docs/index.html) Store repository.
 
