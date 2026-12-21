@@ -380,3 +380,44 @@ test("review fixes: Navidrome failures are retried soon, answers stay in this pr
   await ndSearch("radiohead", "plain", second.fetcher);
   assert.equal(new URL(second.log[0]).searchParams.get("u"), "someone-else");
 });
+
+test("review fixes: a clear whose file removal fails stays pending and is tried again", async () => {
+  const marker = createStore(null, "ext:kaos-machine:music-fail", 60_000);
+  let fail = true;
+  let removals = 0;
+  const remove = async () => {
+    removals++;
+    if (fail) throw new Error("read-only disk");
+  };
+  const store = createDiskStore("music-fail", marker, { remove });
+  await store.set("k", "v", 60_000);
+  await marker.clear();
+  assert.equal(await store.get("k"), null, "cleared in this process even when the file could not go");
+  assert.equal(await marker.get(MARKER_KEY), null, "the marker stays away until the file is gone");
+  fail = false;
+  await store.get("k");
+  assert.equal(removals, 2, "the removal is tried again on the next lookup");
+  assert.ok(await marker.get(MARKER_KEY));
+});
+
+test("review fixes: a Navidrome album id beats a title match on an earlier namesake", async () => {
+  freshMusic({ minListeners: "0", ...ND });
+  const nd = navidromeStub();
+  const ndRelease = async (url, init) => {
+    const response = await nd.fetcher(url, init);
+    if (!String(url).includes("/rest/search3")) return response;
+    const body = await response.json();
+    body["subsonic-response"].searchResult3.album[0].musicBrainzId = "rel-2";
+    return new Response(JSON.stringify(body));
+  };
+  const second = "22222222-3333-4444-5555-666666666666";
+  const base = musicStub();
+  const groups = async (url, init) => String(url).includes("/ws/2/release-group?")
+    ? new Response(JSON.stringify({ "release-groups": [
+      { id: OK_COMPUTER, title: "OK Computer", "artist-credit": [{ name: "Radiohead" }], releases: [{ id: "rel-1", status: "Official" }] },
+      { id: second, title: "OK Computer", "artist-credit": [{ name: "Radiohead" }], releases: [{ id: "rel-2", status: "Official" }] },
+    ] }))
+    : base.fetcher(url, init);
+  const [album] = await music.tabs(query("ok computer"), { fetch: both({ fetcher: groups }, { fetcher: ndRelease }), signProxyUrl: signed });
+  assert.equal(album.ref.id, second);
+});

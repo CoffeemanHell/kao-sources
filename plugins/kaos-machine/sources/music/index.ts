@@ -39,16 +39,17 @@ const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || o
  * has an unpaired one (its card stands alone), else the first exact namesake popular enough (a threshold of 0 never asks).
  */
 const choose = async <T extends { mbid: string }>(
-  kind: "artist" | "release_group", candidates: T[], owned: boolean, pairs: (candidate: T) => boolean, fetcher?: Fetch,
+  kind: "artist" | "release_group", candidates: T[], owned: boolean, pairs: ((candidate: T) => boolean)[], fetcher?: Fetch,
 ): Promise<T | undefined> => {
-  if (owned) return candidates.find(pairs);
+  // Each rule is tried over every candidate before the next, looser one.
+  if (owned) return pairs.map((rule) => candidates.find(rule)).find(Boolean);
   if (!candidates.length || state.minListeners === 0) return candidates[0];
   const counts = await listeners(kind, candidates.map((c) => c.mbid), fetcher);
   return candidates.find((c) => (counts[c.mbid] ?? 0) >= state.minListeners);
 };
 
 const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx): Promise<Tab | null> => {
-  const base = await choose("artist", mbs, Boolean(nd), (a) => (nd?.mbid ? nd.mbid === a.mbid : same(nd?.name ?? "", a.name)), ctx?.fetch);
+  const base = await choose("artist", mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : same(nd?.name ?? "", a.name))], ctx?.fetch);
   if (!base && !nd) return null;
   const mbid = base?.mbid ?? nd?.mbid ?? "";
   const [popular, image] = await Promise.all([
@@ -65,9 +66,9 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
 // Navidrome tags an album with a release id, MusicBrainz search gives release groups: the id pairs with either, and
 // Navidrome's never builds a release-group link or cover.
 const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ctx: Ctx): Promise<Tab | null> => {
-  const pairs = (a: Album) =>
-    Boolean(nd) && ((nd!.mbid !== "" && (nd!.mbid === a.mbid || nd!.mbid === a.releaseMbid)) || (same(nd!.title, a.title) && same(nd!.artist, a.artist)));
-  const base = await choose("release_group", mbs, Boolean(nd), pairs, ctx?.fetch);
+  const byId = (a: Album) => Boolean(nd?.mbid) && (nd!.mbid === a.mbid || nd!.mbid === a.releaseMbid);
+  const byName = (a: Album) => Boolean(nd) && same(nd!.title, a.title) && same(nd!.artist, a.artist);
+  const base = await choose("release_group", mbs, Boolean(nd), [byId, byName], ctx?.fetch);
   if (!base && !nd) return null;
   const mbid = base?.mbid ?? "";
   const [ndTracks, ndArt] = await Promise.all([

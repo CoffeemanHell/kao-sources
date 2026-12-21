@@ -1,5 +1,5 @@
 // Music lookups are kept for weeks, longer than degoog's memory cache lives (it is emptied on every restart).
-import { readStored, writeStored } from "../../core/disk-store.ts";
+import { readStored, removeStored, writeStored } from "../../core/disk-store.ts";
 import { debug } from "../../core/log.ts";
 import type { Store } from "../../core/types.ts";
 
@@ -18,7 +18,9 @@ type Entry = { value: unknown; expires: number };
 export const createDiskStore = (
   name: string,
   marker: Store,
-  { maxEntries = MAX_ENTRIES, flushMs = FLUSH_MS }: { maxEntries?: number; flushMs?: number } = {},
+  {
+    maxEntries = MAX_ENTRIES, flushMs = FLUSH_MS, remove = removeStored,
+  }: { maxEntries?: number; flushMs?: number; remove?: (name: string) => Promise<void> } = {},
 ): Store & { flush(): Promise<void> } => {
   let entries = new Map<string, Entry>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -50,8 +52,16 @@ export const createDiskStore = (
     await ready;
     if (await marker.get(MARKER_KEY).catch(() => 1)) return;
     entries.clear();
-    // On disk first: a restart before a later flush would otherwise bring the cleared entries back.
-    await flush();
+    if (timer) clearTimeout(timer);
+    timer = null;
+    // The file goes first: a restart would otherwise bring the cleared entries back. If it cannot be removed, the
+    // marker stays away, so the next lookup tries again.
+    try {
+      await remove(name);
+    } catch (error) {
+      debug(`music cache: could not remove ${name}:`, error);
+      return;
+    }
     await markerSet();
   };
 
