@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
 import { music } from "../plugins/kaos-machine/sources/music/index.ts";
 import { renderAlbum } from "../plugins/kaos-machine/sources/music/render.ts";
+import { wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -551,6 +552,16 @@ test("song search: the most listened-to artist among the singles, then their ear
   });
   const [song] = await music.tabs(query("music roadhouse blues"), { fetch: a.fetcher, signProxyUrl: signed });
   assert.equal(song.ref.id, "album70", "the 1970 album take beats the 1970 single edit and the 1972 one");
+
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const d = make({
+    singles: [rec("s", "The Doors", DOORS, "1970-02-20", "Single")],
+    own: [rec("late", "The Doors", DOORS, "1970-12-01"), rec("edit", "The Doors", DOORS, "1970-02-20", "Single"), rec("lp", "The Doors", DOORS, "1970-02-20")],
+    wide: [], artists: { [DOORS]: 1 }, recs: { late: 99999, edit: 5000, lp: 10 },
+  });
+  const [take] = await music.tabs(query("music roadhouse blues"), { fetch: d.fetcher, signProxyUrl: signed });
+  assert.equal(take.ref.id, "lp", "the date beats listeners, and the album take beats a more listened-to single edit of that day");
   assert.ok(a.log.some((u) => u.includes(encodeURIComponent(`arid:${DOORS}`))));
 
   freshMusic({ showLyrics: "false" });
@@ -580,4 +591,45 @@ test("song card: the album is the earliest own release, not a later compilation"
   const [song] = await music.tabs(query("music bohemian rhapsody"), { fetch: fetcher, signProxyUrl: signed });
   assert.match(song.html, /A Night at the Opera/);
   assert.match(song.html, /release-group%2Frg-opera/);
+});
+
+test("review fixes: summaries without spaces keep their text, an oversized Navidrome cover is asked for smaller", async () => {
+  freshMusic();
+  const long = "长".repeat(700);
+  const qid = "Q1";
+  const fetcher = async (url) => {
+    const u = String(url);
+    if (u.includes("wikidata.org")) return new Response(JSON.stringify({ entities: { Q1: { sitelinks: { enwiki: { title: "X" } } } } }));
+    return new Response(JSON.stringify({ type: "standard", extract: long, content_urls: { desktop: { page: "https://en.wikipedia.org/wiki/X" } } }));
+  };
+  const summary = await wikiSummary(qid, "en", fetcher);
+  assert.equal(summary.text.length, 601);
+
+  freshMusic(ND);
+  const sizes = [];
+  const covers = async (url) => {
+    const size = new URL(String(url)).searchParams.get("size");
+    sizes.push(size);
+    const bytes = size ? 1000 : 3 * 1024 * 1024;
+    return new Response(new Uint8Array(bytes), { headers: { "content-type": "image/jpeg" } });
+  };
+  assert.match(await ndCover("al-big", covers), /^data:image\/jpeg/);
+  assert.deepEqual(sizes, [null, "1200"]);
+});
+
+test("review fixes: a slow artist lookup leaves the song card on the singles", { timeout: 15_000 }, async () => {
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const single = { id: "s", title: "Roadhouse Blues", "first-release-date": "1970", "artist-credit": [{ name: "The Doors", artist: { id: "d" } }], releases: [] };
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes("/ws/2/recording?")) {
+      const q = new URL(u).searchParams.get("query");
+      return q.includes("arid:") ? new Promise(() => {}) : new Response(JSON.stringify({ recordings: [single] }));
+    }
+    if (u.includes("/popularity/")) return new Response("[]");
+    return new Response("", { status: 404 });
+  };
+  const [song] = await music.tabs(query("music roadhouse blues"), { fetch: fetcher, signProxyUrl: signed });
+  assert.equal(song?.ref.id, "s");
 });

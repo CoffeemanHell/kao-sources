@@ -13,7 +13,7 @@ export type Album = {
 };
 export type Recording = {
   mbid: string; title: string; artist: string; artistMbid: string; album: string; albumMbid: string; year: string; date: string;
-  lengthMs: number; isrc: string;
+  lengthMs: number; isrc: string; onAlbum: boolean;
 };
 export type Track = { title: string; lengthMs: number };
 /** "producer" with names, or a performer with what they play or sing. */
@@ -99,6 +99,7 @@ const toRecording = (r: any): Recording => {
     mbid: str(r.id), title: str(r.title), artist: creditOf(r["artist-credit"]), artistMbid: str(r["artist-credit"]?.[0]?.artist?.id),
     album: str(release?.title), albumMbid: str(release?.["release-group"]?.id), year: yearOf(r["first-release-date"]),
     date: str(r["first-release-date"]), lengthMs: Number(r.length) || 0, isrc: str(r.isrcs?.[0]),
+    onAlbum: release?.["release-group"]?.["primary-type"] === "Album",
   };
 };
 

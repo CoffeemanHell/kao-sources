@@ -12,7 +12,9 @@ const MAX_CHARS = 600;
 const shorten = (text: string) => {
   if (text.length <= MAX_CHARS) return text;
   const cut = text.slice(0, MAX_CHARS);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 1))}…`;
+  // Text without spaces (Chinese, Japanese) is cut where it is.
+  const space = cut.lastIndexOf(" ");
+  return `${space > 0 ? cut.slice(0, space) : cut}…`;
 };
 
 /**
