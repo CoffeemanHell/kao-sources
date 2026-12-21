@@ -1,0 +1,91 @@
+// Music lookups are kept for weeks, longer than degoog's memory cache lives (it is emptied on every restart).
+import { readStored, removeStored, writeStored } from "../../core/disk-store.ts";
+import { debug } from "../../core/log.ts";
+import type { Store } from "../../core/types.ts";
+
+/** Kept in degoog's cache: when its "clear cache" removes it, the disk store is emptied too. */
+export const MARKER_KEY = "alive";
+const MARKER_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+const MAX_ENTRIES = 20_000;
+const FLUSH_MS = 2 * 60 * 1000;
+
+type Entry = { value: unknown; expires: number };
+
+/**
+ * A Store saved to disk (zstd JSON, written at most every flushMs) that follows degoog's cache clear: the marker is
+ * put in degoog's cache when the store is made, and a missing marker means degoog was cleared since.
+ */
+export const createDiskStore = (
+  name: string,
+  marker: Store,
+  {
+    maxEntries = MAX_ENTRIES, flushMs = FLUSH_MS, remove = removeStored,
+  }: { maxEntries?: number; flushMs?: number; remove?: (name: string) => Promise<void> } = {},
+): Store & { flush(): Promise<void> } => {
+  let entries = new Map<string, Entry>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const markerSet = () => marker.set(MARKER_KEY, 1, MARKER_TTL_MS).catch(() => {});
+  const ready = (async () => {
+    await markerSet();
+    const stored = await readStored(name);
+    if (!stored) return;
+    try {
+      entries = new Map(Object.entries(JSON.parse(stored.text) as Record<string, Entry>));
+    } catch (error) {
+      debug(`music cache: ${name} is unreadable, starting empty:`, error);
+    }
+  })();
+
+  const flush = async () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    const now = Date.now();
+    const live = [...entries].filter(([, entry]) => entry.expires > now);
+    await writeStored(name, JSON.stringify(Object.fromEntries(live)));
+  };
+  const schedule = () => {
+    if (timer) return;
+    timer = setTimeout(() => void flush(), flushMs);
+    timer.unref?.();
+  };
+  const followClear = async () => {
+    await ready;
+    if (await marker.get(MARKER_KEY).catch(() => 1)) return;
+    entries.clear();
+    if (timer) clearTimeout(timer);
+    timer = null;
+    // The file goes first: a restart would otherwise bring the cleared entries back. If it cannot be removed, the
+    // marker stays away, so the next lookup tries again.
+    try {
+      await remove(name);
+    } catch (error) {
+      debug(`music cache: could not remove ${name}:`, error);
+      return;
+    }
+    await markerSet();
+  };
+
+  return {
+    async get(key) {
+      await followClear();
+      const entry = entries.get(key);
+      if (!entry) return null;
+      if (entry.expires > Date.now()) return entry.value;
+      entries.delete(key);
+      return null;
+    },
+    async set(key, value, ttl = MARKER_TTL_MS) {
+      await followClear();
+      entries.delete(key);
+      if (entries.size >= maxEntries) entries.delete(entries.keys().next().value as string);
+      entries.set(key, { value, expires: Date.now() + ttl });
+      schedule();
+    },
+    async clear() {
+      await ready;
+      entries.clear();
+      await flush();
+    },
+    flush,
+  };
+};

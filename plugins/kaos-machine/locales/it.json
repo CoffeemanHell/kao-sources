@@ -1,7 +1,7 @@
 {
   "kaos-machine-slot": {
     "name": "kaos-Machine",
-    "description": "Schede di film, serie, libri e giochi: dettagli TMDB con il romanzo di origine in una scheda, libri per ISBN o \"libro 1984\", giochi PC da Steam e codici PlayStation con la compatibilità degli emulatori.",
+    "description": "Schede di film, serie, libri e giochi: dettagli TMDB con il romanzo di origine in una scheda, libri per ISBN o \"libro 1984\", giochi PC da Steam e codici PlayStation con la compatibilità degli emulatori. Schede di artisti e album da MusicBrainz; brani con testo per \"music X\".",
     "keywords": "serie, telefilm, attore, attrice, attori, regista, stagione, episodio, puntata, trama, doppiato, sottotitoli, cartone animato, colonna sonora",
     "settings": {
       "apiKey": {
@@ -92,6 +92,29 @@
       "itchMinRatings": {
         "label": "Valutazioni itch.io minime",
         "description": "Un gioco venduto solo su itch.io ottiene una scheda con almeno questo numero di valutazioni. L'icona di itch.io sulle schede Steam e GOG non ha limiti."
+      },
+      "showMusic": {
+        "label": "Mostra schede musicali",
+        "description": "Schede di artisti e album da MusicBrainz; brani con \"music\" o \"song\" nella ricerca."
+      },
+      "minListeners": {
+        "label": "Ascoltatori minimi",
+        "description": "Nasconde artisti e album con meno ascoltatori ListenBrainz di questo valore, così gli omonimi poco noti restano fuori. I brani (\"music\" o \"song\" nella ricerca) e tutto ciò che è nella tua libreria Navidrome saltano questo controllo. 0 mostra tutto."
+      },
+      "showLyrics": {
+        "label": "Mostra testi",
+        "description": "Testi nelle schede dei brani, da Navidrome, lrc.red o lrclib."
+      },
+      "navidromeUrl": {
+        "label": "URL di Navidrome",
+        "placeholder": "https://music.example.com",
+        "description": "Facoltativo. Il tuo server Navidrome (o qualsiasi Subsonic); i suoi tag prevalgono su MusicBrainz. Letto solo dal server: i visitatori non vedono l'indirizzo."
+      },
+      "navidromeUser": {
+        "label": "Utente Navidrome"
+      },
+      "navidromePassword": {
+        "label": "Password Navidrome"
       }
     },
     "template": {
@@ -182,6 +205,18 @@
       "viewGog": "GOG (DRM-free)",
       "viewItch": "itch.io",
       "alsoOn": "Anche su"
+    },
+    "music": {
+      "artist": "Artista",
+      "album": "Album",
+      "song": "Brano",
+      "popular": "Brani popolari",
+      "tracks": "Tracce",
+      "trackCount": "tracce",
+      "lyrics": "Testo",
+      "lyricsFrom": "Testo da",
+      "by": "Artista",
+      "onAlbum": "Album"
     }
   }
 }

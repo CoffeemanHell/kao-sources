@@ -662,3 +662,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
 .media-game-more i {
   font-size: 0.75em;
 }
+
+.media-lyrics {
+  white-space: pre-line;
+  margin: 0;
+}

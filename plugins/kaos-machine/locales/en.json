@@ -1,7 +1,7 @@
 {
   "kaos-machine-slot": {
     "name": "kaos-Machine",
-    "description": "Movie, TV, book and game cards: TMDB details with the source novel as a tab, book cards for ISBNs or \"book 1984\", PC games from Steam and PlayStation title IDs with emulator compatibility.",
+    "description": "Movie, TV, book and game cards: TMDB details with the source novel as a tab, book cards for ISBNs or \"book 1984\", PC games from Steam and PlayStation title IDs with emulator compatibility. Artist and album cards from MusicBrainz; songs with lyrics for \"music X\".",
     "settings": {
       "apiKey": {
         "label": "API Key",
@@ -91,6 +91,29 @@
       "itchMinRatings": {
         "label": "Minimum itch.io ratings",
         "description": "A game sold only on itch.io gets a card with at least this many ratings. The itch.io icon on Steam and GOG cards has no limit."
+      },
+      "showMusic": {
+        "label": "Show music cards",
+        "description": "Artist and album cards from MusicBrainz; songs with \"music\" or \"song\" in the query."
+      },
+      "minListeners": {
+        "label": "Minimum listeners",
+        "description": "Hide artists and albums with fewer ListenBrainz listeners than this, so obscure namesakes stay out. Songs (\"music\" or \"song\" in the query) and anything in your Navidrome library skip this check. 0 shows everything."
+      },
+      "showLyrics": {
+        "label": "Show lyrics",
+        "description": "Lyrics on song cards, from Navidrome, lrc.red or lrclib."
+      },
+      "navidromeUrl": {
+        "label": "Navidrome URL",
+        "placeholder": "https://music.example.com",
+        "description": "Optional. Your Navidrome (or any Subsonic) server; its tags win over MusicBrainz. Only read on the server: visitors never see the address."
+      },
+      "navidromeUser": {
+        "label": "Navidrome user"
+      },
+      "navidromePassword": {
+        "label": "Navidrome password"
       }
     },
     "template": {
@@ -181,6 +204,18 @@
       "viewGog": "GOG (DRM-free)",
       "viewItch": "itch.io",
       "alsoOn": "Also on"
+    },
+    "music": {
+      "artist": "Artist",
+      "album": "Album",
+      "song": "Song",
+      "popular": "Popular songs",
+      "tracks": "Tracks",
+      "trackCount": "tracks",
+      "lyrics": "Lyrics",
+      "lyricsFrom": "Lyrics from",
+      "by": "Artist",
+      "onAlbum": "Album"
     }
   }
 }

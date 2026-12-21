@@ -3,7 +3,8 @@
 /** Any fetch: the global one, degoog's proxied one, or a test fake taking a URL string. */
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-export const USER_AGENT = "degoog-media/1.8 (degoog search plugin; +https://github.com/degoog-org/degoog)";
+// lrc.red and MusicBrainz ask for a way to reach whoever runs the client.
+export const USER_AGENT = "kaos-machine/1.13.0 (+https://github.com/CoffeemanHell/kao-sources/issues; search@coffeelover.uk)";
 
 const HTTP_TIMEOUT_MS = 5 * 1000;
 
@@ -29,6 +30,7 @@ export type HttpOptions = {
   headers?: Record<string, string>;
   timeoutMs?: number;
   maxBytes?: number;
+  body?: string;
 };
 
 const readResponse = async (response: Response, maxBytes: number, headOnly = false): Promise<HttpResponse> => {
@@ -95,6 +97,68 @@ const isWikimedia = (url: string) => {
 };
 
 /**
+ * MusicBrainz allows one request a second per IP and, past that, refuses every request from it. Turns are
+ * handed out MUSICBRAINZ_GAP_MS apart; a turn further away than the request's timeout is refused at once, so
+ * a search that gave up never spends one later. A 503 (over the rate, or MusicBrainz busy, which happens often)
+ * stops all requests for MUSICBRAINZ_PAUSE_MS.
+ */
+export const MUSICBRAINZ_GAP_MS = 1100;
+export const MUSICBRAINZ_PAUSE_MS = MUSICBRAINZ_GAP_MS;
+const MUSICBRAINZ_HOST = /(?:^|\.)musicbrainz\.org$/;
+let musicbrainzNext = 0;
+let musicbrainzLastSent = 0;
+let musicbrainzPausedUntil = 0;
+let musicbrainzGap = MUSICBRAINZ_GAP_MS;
+let musicbrainzPause = MUSICBRAINZ_PAUSE_MS;
+
+/** Tests start with a free queue; tests of other things can shorten the gap and the pause. */
+export const resetMusicbrainzGate = (gapMs = MUSICBRAINZ_GAP_MS, pauseMs = MUSICBRAINZ_PAUSE_MS) => {
+  musicbrainzNext = 0;
+  musicbrainzLastSent = 0;
+  musicbrainzPausedUntil = 0;
+  musicbrainzGap = gapMs;
+  musicbrainzPause = pauseMs;
+};
+
+/** How long until MusicBrainz may be asked again after a 503. */
+export const musicbrainzPauseLeft = () => Math.max(0, musicbrainzPausedUntil - Date.now());
+
+const isMusicbrainz = (url: string) => {
+  try {
+    return MUSICBRAINZ_HOST.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
+const queued = (message: string) => Object.assign(new Error(message), { queued: true });
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const musicbrainzTurn = async (waitMs: number) => {
+  const deadline = Date.now() + waitMs;
+  const now = Date.now();
+  if (musicbrainzPausedUntil > now) throw queued("musicbrainz paused after a 503");
+  // The reservation refuses early a turn that would come after the timeout.
+  const at = Math.max(now, musicbrainzNext);
+  if (at - now > waitMs) throw queued("musicbrainz queue is full");
+  musicbrainzNext = at + musicbrainzGap;
+  if (at > now) await sleep(at - now);
+  // Timers can wake together after a stall: the gap is checked against the last request actually sent.
+  for (;;) {
+    const left = musicbrainzLastSent + musicbrainzGap - Date.now();
+    // A 503 that came in while this request waited stops it too.
+    if (musicbrainzPausedUntil > Date.now()) throw queued("musicbrainz paused after a 503");
+    if (left <= 0) break;
+    if (Date.now() + left > deadline) throw queued("musicbrainz queue is full");
+    await sleep(left);
+  }
+  // A stall can wake this request after its timeout: it is not sent with no time left.
+  if (Date.now() >= deadline) throw queued("musicbrainz queue is full");
+  musicbrainzLastSent = Date.now();
+};
+
+/**
  * A host that failed BREAK_AFTER times in a row (no answer, or 5xx) is skipped for BREAK_MS: during an
  * outage a search does not wait out every timeout, and the host is not flooded. Any answer resets the count.
  */
@@ -128,10 +192,13 @@ export const httpGet = async (url: string, options: HttpOptions = {}) => {
   if (broken && broken.until > Date.now()) throw new Error(`${host} skipped after ${broken.count} failures in a row`);
   try {
     const response = await sendRequest(url, options);
-    noteAnswer(host, response.status >= 500);
+    // MusicBrainz answers 503 when busy, often and briefly: the queue waits it out, the host is not down.
+    const busy = response.status === 503 && isMusicbrainz(url);
+    if (busy) musicbrainzPausedUntil = Date.now() + musicbrainzPause;
+    noteAnswer(host, response.status >= 500 && !busy);
     return response;
   } catch (error) {
-    // A wait in our own Wikimedia queue never reached the host.
+    // A wait in our own Wikimedia or MusicBrainz queue never reached the host.
     if (!(error as { queued?: boolean })?.queued) noteAnswer(host, true);
     throw error;
   }
@@ -144,12 +211,14 @@ const sendRequest = async (url: string, options: HttpOptions) => {
     headers = {},
     timeoutMs = HTTP_TIMEOUT_MS,
     maxBytes = MAX_BODY_BYTES,
+    body,
   } = options;
   const requestHeaders = { "User-Agent": USER_AGENT, ...headers };
   const send: Fetch = typeof fetcher === "function" ? fetcher : (input, init) => globalThis.fetch(input, init);
   // timeoutMs covers the wait for a slot too. The slot is given back when the timeout fires: a fetch
   // that ignores its abort signal cannot hold it.
   const deadline = Date.now() + timeoutMs;
+  if (isMusicbrainz(url)) await musicbrainzTurn(timeoutMs);
   const release = isWikimedia(url) ? await wikimediaSlot(timeoutMs) : null;
   const left = Math.max(1, deadline - Date.now());
   try {
@@ -159,6 +228,7 @@ const sendRequest = async (url: string, options: HttpOptions) => {
           await send(url, {
             method,
             headers: requestHeaders,
+            ...(body === undefined ? {} : { body }),
             signal: AbortSignal.timeout(left),
           }),
           maxBytes,

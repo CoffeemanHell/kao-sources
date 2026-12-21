@@ -64,6 +64,12 @@ const save = async (name: string, text: string): Promise<void> => {
   }
 };
 
+/** Deletes one stored file; unlike a write, a failure is thrown so the caller can try again. */
+export const removeStored = async (name: string): Promise<void> => {
+  await Promise.all(writing);
+  await rm(storedPath(name), { force: true });
+};
+
 /** Every stored list, so tests start from nothing; a write still running finishes first. */
 export const clearStored = async () => {
   await Promise.all(writing);
