@@ -48,8 +48,14 @@ const followingClear = (store: Store, marker: Store, key: string): Store => {
     await marker.set(key, 1, MARKER_TTL_MS).catch(() => {});
   };
   return {
-    get: async (k) => (await follow(), store.get(k)),
-    set: async (k, value, ttlMs) => (await follow(), store.set(k, value, ttlMs)),
+    async get(k) {
+      await follow();
+      return store.get(k);
+    },
+    async set(k, value, ttlMs) {
+      await follow();
+      return store.set(k, value, ttlMs);
+    },
     clear: async () => store.clear?.(),
   };
 };
