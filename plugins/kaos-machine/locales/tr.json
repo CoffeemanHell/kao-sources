@@ -1,7 +1,7 @@
 {
   "kaos-machine-slot": {
     "name": "kaos-Machine",
-    "description": "Film, dizi, kitap ve oyun kartları: TMDB ayrıntıları, uyarlandığı roman ayrı sekmede; ISBN veya \"kitap sefiller\" için kitap kartı; Steam'deki PC oyunları ve emülatör uyumluluğuyla PlayStation oyun kimlikleri.",
+    "description": "Film, dizi, kitap ve oyun kartları: TMDB ayrıntıları, uyarlandığı roman ayrı sekmede; ISBN veya \"kitap sefiller\" için kitap kartı; Steam'deki PC oyunları ve emülatör uyumluluğuyla PlayStation oyun kimlikleri. MusicBrainz'den sanatçı ve albüm kartları; \"müzik X\" için sözleriyle şarkılar.",
     "keywords": "dizi, dizisi, filmi, oyuncu, oyuncular, oyuncuları, yönetmen, yönetmeni, sezon, bölüm, fragman, fragmanı, izle, belgesel, çizgi film, devam filmi, dublaj, altyazı, altyazılı, film müziği",
     "settings": {
       "apiKey": {
