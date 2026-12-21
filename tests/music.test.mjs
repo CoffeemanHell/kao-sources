@@ -11,6 +11,7 @@ import { albumTracks, searchAlbums, searchArtists, searchRecordings } from "../p
 import { listeners, topRecordings } from "../plugins/kaos-machine/sources/music/listenbrainz.ts";
 import { ndAlbumTracks, ndCover, ndLyrics, ndSearch } from "../plugins/kaos-machine/sources/music/navidrome.ts";
 import { createHash } from "node:crypto";
+import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -202,4 +203,30 @@ test("navidrome: token auth, quiet failures, and the owner's credentials never l
   const unset = navidromeStub();
   assert.deepEqual(await ndSearch("radiohead", "plain", unset.fetcher), { artists: [], albums: [], songs: [] });
   assert.equal(unset.log.length, 0, "no server set, no request");
+});
+
+test("lyrics come from Navidrome, then lrc.red by ISRC, then lrclib", async () => {
+  const track = { title: "Creep", artist: "Radiohead", album: "Pablo Honey", durationS: 239, isrc: "GBAYE9200070", nd: null };
+  freshMusic();
+  const lrc = musicStub({ lrc: "[ar:Radiohead]\n[ti:Creep]\n[00:19.76]When you were here before\n[00:24.59]\n[00:24.60]Couldn't look you in the eye" });
+  assert.deepEqual(await findLyrics(track, lrc.fetcher), { text: "When you were here before\n\nCouldn't look you in the eye", source: "lrc.red" });
+  assert.ok(lrc.log.includes("https://lrc.red/s/GBAYE9200070.lrc"));
+  await findLyrics(track, lrc.fetcher);
+  assert.equal(lrc.log.length, 1, "kept on disk");
+
+  freshMusic();
+  const lib = musicStub({ lrclib: "From lrclib" });
+  assert.deepEqual(await findLyrics(track, lib.fetcher), { text: "From lrclib", source: "lrclib" });
+  const asked = new URL(lib.log.find((u) => u.startsWith("https://lrclib.net")));
+  assert.equal(asked.searchParams.get("track_name"), "Creep");
+  assert.equal(asked.searchParams.get("duration"), "239");
+
+  freshMusic();
+  assert.equal(await findLyrics({ ...track, isrc: "" }, musicStub().fetcher), null);
+
+  freshMusic(ND);
+  const nd = navidromeStub();
+  const [song] = (await ndSearch("creep", "track", nd.fetcher)).songs;
+  assert.deepEqual(await findLyrics({ ...track, nd: song }, nd.fetcher), { text: "When you were here\nbefore", source: "navidrome" });
+  assert.ok(!nd.log.some((u) => u.includes("lrc.red") || u.includes("lrclib")));
 });
