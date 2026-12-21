@@ -412,6 +412,15 @@ test("review fixes: Navidrome failures are retried soon, answers stay in this pr
   initMusic(useCache);
   assert.ok(!namespaces.some((ns) => ns.includes("navidrome")), "Navidrome answers never go to degoog's (maybe shared) cache");
 
+  // degoog's "clear cache" (the marker goes) drops library answers too: edited tags show without a restart.
+  const degoog = createStore(null, "ext:kaos-machine:music-nd", 60_000);
+  initMusic(() => degoog);
+  configureMusic(ND);
+  await musicState.memory.set("k", "old");
+  assert.equal(await musicState.memory.get("k"), "old");
+  await degoog.clear();
+  assert.equal(await musicState.memory.get("k"), null);
+
   freshMusic(ND);
   const first = navidromeStub();
   await ndSearch("radiohead", "plain", first.fetcher);

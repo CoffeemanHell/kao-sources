@@ -38,12 +38,29 @@ export const state: {
   memory: createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit),
 };
 
-/** degoog's useCache holds the marker that ties the disk store to degoog's "clear cache". */
+const MARKER_TTL_MS = 365 * DAY_MS;
+
+/** A store that empties when degoog's "clear cache" has removed its marker since the last look. */
+const followingClear = (store: Store, marker: Store, key: string): Store => {
+  const follow = async () => {
+    if (await marker.get(key).catch(() => 1)) return;
+    await store.clear?.();
+    await marker.set(key, 1, MARKER_TTL_MS).catch(() => {});
+  };
+  return {
+    get: async (k) => (await follow(), store.get(k)),
+    set: async (k, value, ttlMs) => (await follow(), store.set(k, value, ttlMs)),
+    clear: async () => store.clear?.(),
+  };
+};
+
+/** degoog's useCache holds the markers that tie the disk store and the Navidrome answers to degoog's "clear cache". */
 export const initMusic = (useCache?: UseCache | null) => {
-  const marker = createStore(useCache, "ext:kaos-machine:music", 365 * DAY_MS);
+  const marker = createStore(useCache, "ext:kaos-machine:music", MARKER_TTL_MS);
   state.disk = createDiskStore("music", marker);
-  // Process memory only: degoog's cache can be a shared Valkey, and the owner's library stays on this server.
-  state.memory = createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit);
+  // Process memory only: degoog's cache can be a shared Valkey, and the owner's library stays on this server. Only
+  // the marker goes to degoog's cache, so a clear there also drops library answers (edited tags show at once).
+  state.memory = followingClear(createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit), marker, "navidrome");
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
