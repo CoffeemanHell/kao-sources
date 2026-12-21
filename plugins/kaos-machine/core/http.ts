@@ -3,7 +3,8 @@
 /** Any fetch: the global one, degoog's proxied one, or a test fake taking a URL string. */
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-export const USER_AGENT = "degoog-media/1.8 (degoog search plugin; +https://github.com/degoog-org/degoog)";
+// lrc.red and MusicBrainz ask for a way to reach whoever runs the client.
+export const USER_AGENT = "kaos-machine/1.13.0 (+https://github.com/CoffeemanHell/kao-sources/issues; search@coffeelover.uk)";
 
 const HTTP_TIMEOUT_MS = 5 * 1000;
 
@@ -29,6 +30,7 @@ export type HttpOptions = {
   headers?: Record<string, string>;
   timeoutMs?: number;
   maxBytes?: number;
+  body?: string;
 };
 
 const readResponse = async (response: Response, maxBytes: number, headOnly = false): Promise<HttpResponse> => {
@@ -95,6 +97,42 @@ const isWikimedia = (url: string) => {
 };
 
 /**
+ * MusicBrainz allows one request a second per IP and, past that, refuses every request from it. Turns are
+ * handed out MUSICBRAINZ_GAP_MS apart; a turn further away than the request's timeout is refused at once, so
+ * a search that gave up never spends one later. A 503 stops all requests for MUSICBRAINZ_PAUSE_MS.
+ */
+export const MUSICBRAINZ_GAP_MS = 1100;
+export const MUSICBRAINZ_PAUSE_MS = 30_000;
+const MUSICBRAINZ_HOST = /(?:^|\.)musicbrainz\.org$/;
+let musicbrainzNext = 0;
+let musicbrainzPausedUntil = 0;
+
+/** Tests start with a free queue. */
+export const resetMusicbrainzGate = () => {
+  musicbrainzNext = 0;
+  musicbrainzPausedUntil = 0;
+};
+
+const isMusicbrainz = (url: string) => {
+  try {
+    return MUSICBRAINZ_HOST.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
+const queued = (message: string) => Object.assign(new Error(message), { queued: true });
+
+const musicbrainzTurn = async (waitMs: number) => {
+  const now = Date.now();
+  if (musicbrainzPausedUntil > now) throw queued("musicbrainz paused after a 503");
+  const at = Math.max(now, musicbrainzNext);
+  if (at - now > waitMs) throw queued("musicbrainz queue is full");
+  musicbrainzNext = at + MUSICBRAINZ_GAP_MS;
+  if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+};
+
+/**
  * A host that failed BREAK_AFTER times in a row (no answer, or 5xx) is skipped for BREAK_MS: during an
  * outage a search does not wait out every timeout, and the host is not flooded. Any answer resets the count.
  */
@@ -128,10 +166,11 @@ export const httpGet = async (url: string, options: HttpOptions = {}) => {
   if (broken && broken.until > Date.now()) throw new Error(`${host} skipped after ${broken.count} failures in a row`);
   try {
     const response = await sendRequest(url, options);
+    if (response.status === 503 && isMusicbrainz(url)) musicbrainzPausedUntil = Date.now() + MUSICBRAINZ_PAUSE_MS;
     noteAnswer(host, response.status >= 500);
     return response;
   } catch (error) {
-    // A wait in our own Wikimedia queue never reached the host.
+    // A wait in our own Wikimedia or MusicBrainz queue never reached the host.
     if (!(error as { queued?: boolean })?.queued) noteAnswer(host, true);
     throw error;
   }
@@ -144,12 +183,14 @@ const sendRequest = async (url: string, options: HttpOptions) => {
     headers = {},
     timeoutMs = HTTP_TIMEOUT_MS,
     maxBytes = MAX_BODY_BYTES,
+    body,
   } = options;
   const requestHeaders = { "User-Agent": USER_AGENT, ...headers };
   const send: Fetch = typeof fetcher === "function" ? fetcher : (input, init) => globalThis.fetch(input, init);
   // timeoutMs covers the wait for a slot too. The slot is given back when the timeout fires: a fetch
   // that ignores its abort signal cannot hold it.
   const deadline = Date.now() + timeoutMs;
+  if (isMusicbrainz(url)) await musicbrainzTurn(timeoutMs);
   const release = isWikimedia(url) ? await wikimediaSlot(timeoutMs) : null;
   const left = Math.max(1, deadline - Date.now());
   try {
@@ -159,6 +200,7 @@ const sendRequest = async (url: string, options: HttpOptions) => {
           await send(url, {
             method,
             headers: requestHeaders,
+            ...(body === undefined ? {} : { body }),
             signal: AbortSignal.timeout(left),
           }),
           maxBytes,

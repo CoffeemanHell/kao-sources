@@ -8,7 +8,7 @@ import { esc, fill } from "../plugins/kaos-machine/core/html.ts";
 import { renderTabs } from "../plugins/kaos-machine/core/tabs.ts";
 import { similarity } from "../plugins/kaos-machine/core/match.ts";
 import { createCache } from "../plugins/kaos-machine/core/cache.ts";
-import { forgetHostFailures, getJson } from "../plugins/kaos-machine/core/http.ts";
+import { forgetHostFailures, getJson, MUSICBRAINZ_GAP_MS, resetMusicbrainzGate, USER_AGENT } from "../plugins/kaos-machine/core/http.ts";
 
 test("esc escapes markup and template braces", () => {
   assert.equal(esc('<a href="x">{{t}}</a>\''), "&lt;a href=&quot;x&quot;&gt;&#123;&#123;t}}&lt;/a&gt;&#39;");
@@ -221,6 +221,47 @@ test("waiting for a Wikimedia slot counts toward the request's timeout", async (
   await Promise.all(stuck);
   forgetHostFailures(); // four timeouts in a row mark the host as down; this checks the slots were given back
   assert.deepEqual(await getJson("https://www.wikidata.org/w/api.php?after", { fetcher: ok, timeoutMs: 100 }), {});
+});
+
+test("MusicBrainz requests are spaced, a full queue rejects early, and a 503 pauses the host", async () => {
+  resetMusicbrainzGate();
+  const times = [];
+  const ok = async () => {
+    times.push(Date.now());
+    return new Response("{}", { status: 200 });
+  };
+  const url = (i) => `https://musicbrainz.org/ws/2/artist?query=${i}&fmt=json`;
+  await Promise.all([getJson(url(1), { fetcher: ok }), getJson(url(2), { fetcher: ok })]);
+  assert.ok(times[1] - times[0] >= MUSICBRAINZ_GAP_MS - 20, `${times[1] - times[0]} ms apart`);
+  // A turn further away than the request's timeout is refused at once, without reaching the host.
+  const started = Date.now();
+  await assert.rejects(getJson(url(3), { fetcher: ok, timeoutMs: 100 }));
+  assert.ok(Date.now() - started < 300 && times.length === 2);
+
+  resetMusicbrainzGate();
+  let calls = 0;
+  const busy = async () => {
+    calls++;
+    return new Response("busy", { status: 503 });
+  };
+  await assert.rejects(getJson(url(4), { fetcher: busy }));
+  await assert.rejects(getJson(url(5), { fetcher: ok }), /paused/);
+  assert.equal(calls, 1);
+  assert.equal(times.length, 2, "nothing is sent while paused");
+  resetMusicbrainzGate();
+});
+
+test("the user agent names the plugin and how to reach its maintainer; POST sends a body", async () => {
+  assert.match(USER_AGENT, /^kaos-machine\/\d+\.\d+\.\d+ \(\+https:\/\/github\.com\/CoffeemanHell\/kao-sources\/issues; search@coffeelover\.uk\)$/);
+  let seen;
+  const fetcher = async (_url, init) => {
+    seen = init;
+    return new Response("[]", { status: 200 });
+  };
+  await getJson("https://api.example.test/p", { fetcher, method: "POST", body: '{"a":1}', headers: { "Content-Type": "application/json" } });
+  assert.equal(seen.method, "POST");
+  assert.equal(seen.body, '{"a":1}');
+  assert.equal(seen.headers["User-Agent"], USER_AGENT);
 });
 
 test("waiting in the Wikimedia queue is not a failure of the host", async () => {
