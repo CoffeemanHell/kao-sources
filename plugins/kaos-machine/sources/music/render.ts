@@ -21,14 +21,12 @@ export type SongView = {
   credits: Credits;
 };
 
-const TOP_GENRES = 3;
 const LINK_NAMES: Record<string, string> = { bandcamp: "Bandcamp", discogs: "Discogs", allmusic: "AllMusic", soundcloud: "SoundCloud" };
 
 const clock = (seconds: number) => {
   const whole = Math.round(seconds);
   return whole > 0 ? `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}` : "";
 };
-const genres = (list: string[]) => esc(list.slice(0, TOP_GENRES).join(", "));
 const link = (kind: string, mbid: string) => (mbid ? [MUSICBRAINZ, kind, mbid].join("/") : undefined);
 const list = (items: string[]) => {
   const rows = items.map((item) => `<li>${item}</li>`).join("");
@@ -58,9 +56,8 @@ const memberRow = (m: Member) => {
   return span ? esc(m.name) + ' <span class="media-label">' + esc(span) + "</span>" : esc(m.name);
 };
 
-/** The whole genre list, when the meta line had room for only the first few. */
-const genreBody = (list: string[]) =>
-  list.length > TOP_GENRES ? accordion(t("music.genres"), String(list.length), `<div class="media-line">${esc(list.join(", "))}</div>`) : "";
+/** Every genre, beside the cover. */
+const genreLine = (list: string[]) => line("genres", list.join(", "));
 
 const creditsBody = (credits: Credits) => {
   const rows = [
@@ -85,32 +82,30 @@ export const songLabel = (song: SongView) => `${song.title} (Song)`;
 export const renderArtist = (artist: ArtistView) =>
   card({
     poster: artist.image,
-    meta: [t("music.artist"), genres(artist.genres), artist.origin ? "" : esc(artist.country), esc(years(artist.begin, artist.end))],
+    meta: [t("music.artist"), artist.origin ? "" : esc(artist.country), esc(years(artist.begin, artist.end))],
     title: artist.name,
     href: link("artist", artist.mbid),
-    lines: [line("origin", artist.origin), linksLine(artist.links, artist.summary)],
+    lines: [line("origin", artist.origin), genreLine(artist.genres), linksLine(artist.links, artist.summary)],
     plot: esc(artist.summary?.text ?? ""),
     body: [
       artist.popular.length ? accordion(t("music.popular"), String(artist.popular.length), list(artist.popular.map((title) => esc(title)))) : "",
       artist.members.length
         ? accordion(t("music.members"), String(artist.members.length), plainList(artist.members.map(memberRow)))
         : "",
-      genreBody(artist.genres),
     ].join(""),
   });
 
 export const renderAlbum = (album: AlbumView) =>
   card({
     poster: album.cover,
-    meta: [t("music.album"), esc(album.year), genres(album.genres), album.tracks.length ? `${album.tracks.length} ${t("music.trackCount")}` : ""],
+    meta: [t("music.album"), esc(album.year), album.tracks.length ? `${album.tracks.length} ${t("music.trackCount")}` : ""],
     title: album.title,
     href: link("release-group", album.mbid),
-    lines: [line("by", album.artist), line("label", album.labels.join(", ")), linksLine([], album.summary)],
+    lines: [line("by", album.artist), genreLine(album.genres), line("label", album.labels.join(", ")), linksLine([], album.summary)],
     plot: esc(album.summary?.text ?? ""),
     body: [
       album.tracks.length ? accordion(t("music.tracks"), String(album.tracks.length), list(album.tracks.map(trackRow))) : "",
       creditsBody(album.credits),
-      genreBody(album.genres),
     ].join(""),
   });
 
@@ -128,9 +123,9 @@ const lyricsBody = (lyrics: Lyrics) => {
 export const renderSong = (song: SongView) =>
   card({
     poster: song.cover,
-    meta: [t("music.song"), esc(song.year), clock(song.durationS), genres(song.genres)],
+    meta: [t("music.song"), esc(song.year), clock(song.durationS)],
     title: song.title,
     href: link("recording", song.mbid),
-    lines: [line("by", song.artist), line("onAlbum", song.album)],
-    body: [song.lyrics ? lyricsBody(song.lyrics) : "", creditsBody(song.credits), genreBody(song.genres)].join(""),
+    lines: [line("by", song.artist), line("onAlbum", song.album), genreLine(song.genres)],
+    body: [song.lyrics ? lyricsBody(song.lyrics) : "", creditsBody(song.credits)].join(""),
   });

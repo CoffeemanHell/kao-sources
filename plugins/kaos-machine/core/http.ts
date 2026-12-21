@@ -5,7 +5,7 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 // lrc.red and MusicBrainz ask for a way to reach the client's maintainers: the project's issue tracker, so no
 // installation sends anyone's personal contact.
-export const USER_AGENT = "kaos-machine/1.14.3 (+https://github.com/CoffeemanHell/kao-sources/issues)";
+export const USER_AGENT = "kaos-machine/1.14.4 (+https://github.com/CoffeemanHell/kao-sources/issues)";
 
 const HTTP_TIMEOUT_MS = 5 * 1000;
 

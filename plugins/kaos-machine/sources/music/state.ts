@@ -11,7 +11,7 @@ export const TTL = Object.freeze({
   // A MusicBrainz failure is not kept: the request gate already holds back a busy MusicBrainz.
   search: ttl(30 * DAY_MS, 7 * DAY_MS, 0),
   entity: ttl(60 * DAY_MS, 7 * DAY_MS, 0),
-  popularity: ttl(30 * DAY_MS, 30 * DAY_MS, 10 * MINUTE_MS),
+  popularity: ttl(30 * DAY_MS, DAY_MS, 10 * MINUTE_MS),
   lyrics: ttl(60 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
   wiki: ttl(60 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
   // The owner's own library changes; it is never written to disk.
