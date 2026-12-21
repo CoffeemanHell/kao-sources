@@ -3,8 +3,9 @@
 /** Any fetch: the global one, degoog's proxied one, or a test fake taking a URL string. */
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-// lrc.red and MusicBrainz ask for a way to reach whoever runs the client.
-export const USER_AGENT = "kaos-machine/1.14.1 (+https://github.com/CoffeemanHell/kao-sources/issues; search@coffeelover.uk)";
+// lrc.red and MusicBrainz ask for a way to reach the client's maintainers: the project's issue tracker, so no
+// installation sends anyone's personal contact.
+export const USER_AGENT = "kaos-machine/1.14.1 (+https://github.com/CoffeemanHell/kao-sources/issues)";
 
 const HTTP_TIMEOUT_MS = 5 * 1000;
 
