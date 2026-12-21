@@ -80,14 +80,34 @@ export const searchArtists = async (name: string, fetcher?: Fetch): Promise<Arti
       begin: yearOf(a["life-span"]?.begin), end: yearOf(a["life-span"]?.end), genres: genresOf(a.tags),
     })), TTL.search, fetcher)) ?? [];
 
+const toAlbum = (g: any): Album => ({
+  mbid: str(g.id),
+  releaseMbid: str((g.releases ?? []).find((r: any) => r?.status === "Official")?.id ?? g.releases?.[0]?.id),
+  title: str(g.title), artist: creditOf(g["artist-credit"]), year: yearOf(g["first-release-date"]),
+  type: str(g["primary-type"]), genres: genresOf(g.tags),
+});
+
 export const searchAlbums = async (title: string, fetcher?: Fetch): Promise<Album[]> =>
   (await lookup(`album:${title.toLowerCase()}`, `release-group?query=${encodeURIComponent(phrase("releasegroup", title))}&limit=5`, (data) =>
-    (data["release-groups"] ?? []).map((g: any): Album => ({
-      mbid: str(g.id),
-      releaseMbid: str((g.releases ?? []).find((r: any) => r?.status === "Official")?.id ?? g.releases?.[0]?.id),
-      title: str(g.title), artist: creditOf(g["artist-credit"]), year: yearOf(g["first-release-date"]),
-      type: str(g["primary-type"]), genres: genresOf(g.tags),
-    })), TTL.search, fetcher)) ?? [];
+    (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher)) ?? [];
+
+/** Most words a query is split at: past it "artist album" queries are not tried. */
+export const MAX_SPLIT_WORDS = 8;
+
+/**
+ * "king crimson red": every split into artist and album ("king" + "crimson red", "king crimson" + "red"), and the
+ * same with the album first ("red king crimson"), in one request, so MusicBrainz is asked once whatever the split.
+ */
+export const searchArtistAlbums = async (text: string, fetcher?: Fetch): Promise<Album[]> => {
+  const parts = text.trim().split(/\s+/);
+  if (parts.length < 2 || parts.length > MAX_SPLIT_WORDS) return [];
+  const splits = parts.slice(1).flatMap((_, i) => {
+    const [left, right] = [parts.slice(0, i + 1).join(" "), parts.slice(i + 1).join(" ")];
+    return [`(${phrase("artist", left)} AND ${phrase("releasegroup", right)})`, `(${phrase("releasegroup", left)} AND ${phrase("artist", right)})`];
+  });
+  return (await lookup(`artist-album:${text.toLowerCase()}`, `release-group?query=${encodeURIComponent(splits.join(" OR "))}&limit=10`, (data) =>
+    (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher)) ?? [];
+};
 
 /** The album a recording came out on: the earliest official release that is not a compilation or live. */
 const homeRelease = (releases: any[]) => {
