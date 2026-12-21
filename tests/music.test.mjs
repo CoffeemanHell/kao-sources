@@ -4,8 +4,21 @@ import test from "node:test";
 import { createStore } from "../plugins/kaos-machine/core/cache.ts";
 import { writeStored } from "../plugins/kaos-machine/core/disk-store.ts";
 import { createDiskStore, MARKER_KEY } from "../plugins/kaos-machine/sources/music/disk-cache.ts";
+import { parseMusicQuery } from "../plugins/kaos-machine/sources/music/query.ts";
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+test("music query: plain searches artists and albums, a music word asks for a song", () => {
+  assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
+  assert.deepEqual(parseMusicQuery("music creep"), { kind: "track", title: "creep" });
+  assert.deepEqual(parseMusicQuery("creep song"), { kind: "track", title: "creep" });
+  assert.deepEqual(parseMusicQuery("Gesi Bağları ŞARKI"), { kind: "track", title: "Gesi Bağları" });
+  assert.deepEqual(parseMusicQuery("müzik Barış Manço"), { kind: "track", title: "Barış Manço" });
+  assert.deepEqual(parseMusicQuery("musical"), { kind: "plain", title: "musical" });
+  assert.equal(parseMusicQuery("music"), null);
+  assert.equal(parseMusicQuery("a"), null);
+  assert.equal(parseMusicQuery("x".repeat(81)), null);
+});
+
+const sleep =(ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("music disk store survives restarts and follows degoog's cache clear", async () => {
   const marker = createStore(null, "ext:kaos-machine:music", 60_000);
