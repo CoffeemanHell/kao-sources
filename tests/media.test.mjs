@@ -345,12 +345,14 @@ test("each category can be turned off on its own", async () => {
 
   slot.configure({ apiKey: "test-key", showMovies: "false", pcPlainSearch: "false" });
   assert.equal(slot.trigger("dune"), false);
+  slot.configure({ showMusic: "true", pcPlainSearch: "false" });
+  assert.equal(slot.trigger("radiohead"), true, "music on: a plain name triggers");
   slot.configure({});
 });
 
-test("settings come in groups: general, movies and TV, books, games", () => {
-  const groups = new Set(["General", "Movies & TV", "Books", "Games", "Games · PC"]);
-  const toggles = { "Movies & TV": "showMovies", Books: "showBooks", Games: "showGames", "Games · PC": "showGames" };
+test("settings come in groups: general, movies and TV, books, games, music", () => {
+  const groups = new Set(["General", "Movies & TV", "Books", "Games", "Games · PC", "Music"]);
+  const toggles = { "Movies & TV": "showMovies", Books: "showBooks", Games: "showGames", "Games · PC": "showGames", Music: "showMusic" };
   for (const field of slot.settingsSchema) {
     assert.ok(groups.has(field.fieldset), `${field.key} has a group`);
     const toggle = toggles[field.fieldset];
@@ -358,7 +360,7 @@ test("settings come in groups: general, movies and TV, books, games", () => {
     const rules = [field.visibleWhen].flat();
     assert.ok(rules.some((rule) => rule?.key === toggle && rule.equals === "true"), `${field.key} hides with ${toggle}`);
   }
-  for (const key of ["showMovies", "showBooks", "showGames"]) {
+  for (const key of ["showMovies", "showBooks", "showGames", "showMusic"]) {
     assert.equal(slot.settingsSchema.find((field) => field.key === key)?.default, "true", key);
   }
 });

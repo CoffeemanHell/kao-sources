@@ -12,6 +12,7 @@ import { listeners, topRecordings } from "../plugins/kaos-machine/sources/music/
 import { ndAlbumTracks, ndCover, ndLyrics, ndSearch } from "../plugins/kaos-machine/sources/music/navidrome.ts";
 import { createHash } from "node:crypto";
 import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
+import { music } from "../plugins/kaos-machine/sources/music/index.ts";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -98,7 +99,8 @@ const musicStub = ({ busy = false, users = {}, lrc = null, lrclib = null } = {})
 };
 
 const freshMusic = (settings = {}) => {
-  resetMusicbrainzGate();
+  // The gap itself is tested in core.test.mjs.
+  resetMusicbrainzGate(0);
   initMusic(null);
   configureMusic(settings);
 };
@@ -203,6 +205,74 @@ test("navidrome: token auth, quiet failures, and the owner's credentials never l
   const unset = navidromeStub();
   assert.deepEqual(await ndSearch("radiohead", "plain", unset.fetcher), { artists: [], albums: [], songs: [] });
   assert.equal(unset.log.length, 0, "no server set, no request");
+});
+
+const query = (raw) => ({ raw, isbn: null, bookTitle: null });
+const signed = (url) => `/proxy?u=${encodeURIComponent(url)}`;
+/** One fetcher for both stubs: Navidrome URLs go to the Navidrome one. */
+const both = (mb, nd) => (url, init) => (String(url).startsWith("https://nd.example.test/") ? nd.fetcher(url, init) : mb.fetcher(url, init));
+
+test("music cards: artist and album for plain queries, songs only with a music word", async () => {
+  freshMusic();
+  music.configure({});
+  const mb = musicStub({ users: { [RADIOHEAD]: 500000, [OK_COMPUTER]: 90000, [CREEP]: 200000 }, lrc: "[00:01.00]When you were here before" });
+  const ctx = { fetch: mb.fetcher, signProxyUrl: signed, locale: "en" };
+
+  assert.ok(music.wants(query("radiohead")));
+  assert.ok(!music.wants({ raw: "9780451524935", isbn: "9780451524935", bookTitle: null }));
+  const [artist] = await music.tabs(query("radiohead"), ctx);
+  assert.equal(artist.label, "Radiohead (Artist)");
+  assert.deepEqual(artist.ref, { type: "artist", id: RADIOHEAD });
+  assert.match(artist.html, /musicbrainz\.org\/artist\/a74b1b7f/);
+  assert.match(artist.html, /Karma Police/);
+  assert.match(artist.html, /alternative rock/);
+
+  const [album] = await music.tabs(query("ok computer"), ctx);
+  assert.equal(album.label, "OK Computer (Album, 1997)");
+  assert.ok(album.html.includes(signed(`https://coverartarchive.org/release-group/${OK_COMPUTER}/front-250`).replaceAll("&", "&amp;")));
+  assert.match(album.html, /Paranoid Android/);
+
+  assert.deepEqual(await music.tabs(query("creep"), ctx), [], "no artist or album is called Creep");
+  assert.ok(!mb.log.some((u) => u.includes("/ws/2/recording")), "a plain query never looks for songs");
+  const [song] = await music.tabs(query("music creep"), ctx);
+  assert.equal(song.label, "Creep (Song)");
+  assert.match(song.html, /When you were here before/);
+  assert.match(song.html, /href="https:\/\/lrc\.red"/);
+  assert.match(song.html, /3:59/);
+});
+
+test("music cards: the listener threshold, and Navidrome wins every field without a trace", async () => {
+  freshMusic({ minListeners: "1000" });
+  const quiet = musicStub({ users: { [RADIOHEAD]: 10, [OK_COMPUTER]: 10 } });
+  assert.deepEqual(await music.tabs(query("ok computer"), { fetch: quiet.fetcher, signProxyUrl: signed }), []);
+  freshMusic({ minListeners: "0" });
+  const off = musicStub();
+  assert.equal((await music.tabs(query("ok computer"), { fetch: off.fetcher, signProxyUrl: signed })).length, 1);
+  assert.ok(!off.log.some((u) => u.startsWith("POST")), "a threshold of 0 never asks ListenBrainz");
+
+  freshMusic({ minListeners: "1000", ...ND });
+  const mb = musicStub({ users: { [OK_COMPUTER]: 10 }, lrc: "[00:01.00]from lrc.red" });
+  const nd = navidromeStub();
+  const ctx = { fetch: both(mb, nd), signProxyUrl: signed };
+  const [album] = await music.tabs(query("ok computer"), ctx);
+  assert.ok(album, "in the owner's library, so the threshold does not apply");
+  assert.match(album.html, /Art Rock/);
+  assert.match(album.html, /src="data:image\/jpeg;base64,/);
+  assert.match(album.html, /Airbag/);
+  const [song] = await music.tabs(query("creep song"), ctx);
+  assert.match(song.html, /Grunge/);
+  assert.match(song.html, /1993/);
+  assert.match(song.html, /When you were here\nbefore/);
+  for (const html of [album.html, song.html]) {
+    assert.ok(!/nd\.example|\/rest\/|[?&]t=|s3cret|lrc\.red/.test(html), html);
+  }
+});
+
+test("music cards: a busy MusicBrainz gives no music card and no error", async () => {
+  freshMusic();
+  const down = musicStub({ busy: true });
+  assert.deepEqual(await music.tabs(query("radiohead"), { fetch: down.fetcher, signProxyUrl: signed }), []);
+  resetMusicbrainzGate();
 });
 
 test("lyrics come from Navidrome, then lrc.red by ISRC, then lrclib", async () => {

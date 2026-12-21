@@ -106,11 +106,13 @@ export const MUSICBRAINZ_PAUSE_MS = 30_000;
 const MUSICBRAINZ_HOST = /(?:^|\.)musicbrainz\.org$/;
 let musicbrainzNext = 0;
 let musicbrainzPausedUntil = 0;
+let musicbrainzGap = MUSICBRAINZ_GAP_MS;
 
-/** Tests start with a free queue. */
-export const resetMusicbrainzGate = () => {
+/** Tests start with a free queue; tests of other things can drop the gap. */
+export const resetMusicbrainzGate = (gapMs = MUSICBRAINZ_GAP_MS) => {
   musicbrainzNext = 0;
   musicbrainzPausedUntil = 0;
+  musicbrainzGap = gapMs;
 };
 
 const isMusicbrainz = (url: string) => {
@@ -128,7 +130,7 @@ const musicbrainzTurn = async (waitMs: number) => {
   if (musicbrainzPausedUntil > now) throw queued("musicbrainz paused after a 503");
   const at = Math.max(now, musicbrainzNext);
   if (at - now > waitMs) throw queued("musicbrainz queue is full");
-  musicbrainzNext = at + MUSICBRAINZ_GAP_MS;
+  musicbrainzNext = at + musicbrainzGap;
   if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
 };
 
