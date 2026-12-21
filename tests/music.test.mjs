@@ -723,3 +723,29 @@ test("artist and album in one query: every split in one MusicBrainz request, onl
   const reversed = await music.tabs(query("ok computer radiohead album"), { fetch: musicStub().fetcher, signProxyUrl: signed });
   assert.equal(reversed.find((tab) => tab.ref.type === "album")?.ref.id, OK_COMPUTER, "album first, then artist, with the album word");
 });
+
+test("listener counts ListenBrainz leaves out are not kept for a month", async () => {
+  freshMusic();
+  await musicState.disk.clear();
+  const known = "11111111-0000-0000-0000-000000000001";
+  const gap = "11111111-0000-0000-0000-000000000002";
+  const empty = "11111111-0000-0000-0000-000000000003";
+  const stub = musicStub({ users: { [known]: 5 } });
+  const lb = async (url, init) => {
+    if (!String(url).includes("/popularity/")) return stub.fetcher(url, init);
+    return new Response(JSON.stringify([{ release_group_mbid: known, total_user_count: 5 }, { release_group_mbid: empty, total_user_count: null }]));
+  };
+  assert.deepEqual(await listeners("release_group", [known, gap, empty], lb), { [known]: 5, [gap]: 0, [empty]: 0 });
+  const day = 24 * 60 * 60 * 1000;
+  const entry = (id) => musicState.disk.get(`lb:release_group:${id}`);
+  assert.ok((await entry(known)).freshUntil - Date.now() > 20 * day, "a real count stays for weeks");
+  for (const id of [gap, empty]) assert.ok((await entry(id)).freshUntil - Date.now() <= day, "an unknown count is asked again within a day");
+});
+
+test("genres: every one in a line beside the cover, none in the top line, no drawer", () => {
+  const html = renderAlbum({ mbid: "", title: "Red", artist: "King Crimson", year: "1974", genres: ["progressive rock", "art rock", "jazz rock", "hard rock"],
+    cover: "", tracks: [], labels: [], credits: { roles: [], performers: [] }, summary: null });
+  assert.match(html, /music\.genres[^]*progressive rock, art rock, jazz rock, hard rock/);
+  assert.doesNotMatch(html.split("media-title")[0], /progressive rock/, "not in the top line");
+  assert.doesNotMatch(html, /<details/, "not a drawer");
+});
