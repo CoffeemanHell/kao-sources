@@ -184,6 +184,11 @@ a.imdb-cast-card:hover .imdb-cast-name {
   width: 80px;
 }
 
+/* Square art (music covers) is shorter than a 2:3 poster at the same width: wider, it fills the space beside the lines. */
+.media-hero--square .media-poster {
+  width: 130px;
+}
+
 .imdb-section-heading {
   margin: 0 0 0.5rem;
   font-size: 0.8125rem;
@@ -673,4 +678,31 @@ a.imdb-cast-card:hover .imdb-cast-name {
 .media-lyrics {
   white-space: pre-line;
   margin: 0;
+}
+
+/* Music: stores and catalogues as logos, bottom right, like the game cards' store icons. */
+.media-music-links {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.media-result a.media-music-link {
+  display: inline-flex;
+  text-decoration: none;
+  color: var(--text-secondary);
+  border-radius: 4px;
+}
+
+.media-result a.media-music-link--text {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.media-result a.media-music-link:hover,
+.media-result a.media-music-link:focus-visible {
+  color: var(--text-primary);
 }

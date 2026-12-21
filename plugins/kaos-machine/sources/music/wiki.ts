@@ -2,10 +2,22 @@ import { cachedIn } from "../../core/cache.ts";
 import { wikipediaPageSummary } from "../../core/http.ts";
 import { wikiCode } from "../../core/locale.ts";
 import type { Fetch } from "../../core/types.ts";
-import { entities, isQid } from "../../core/wikidata.ts";
+import { entities, isQid, searchItems } from "../../core/wikidata.ts";
 import { state, TTL } from "./state.ts";
 
 export type Summary = { text: string; url: string };
+
+const MBID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The Wikidata item that names this MusicBrainz id (P434 artist, P436 release group), found without asking
+ * MusicBrainz; null when no item has it.
+ */
+export const wikidataOf = async (property: "P434" | "P436", mbid: string, fetcher?: Fetch): Promise<string | null> =>
+  MBID.test(mbid)
+    ? cachedIn(state.disk, `wd:${property}:${mbid}`, async () =>
+      (await searchItems(`haswbstatement:${property}=${mbid}`, 1, { fetcher }))[0] ?? null, TTL.wiki)
+    : null;
 
 const MAX_CHARS = 600;
 

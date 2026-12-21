@@ -2,6 +2,7 @@
 import { readStored, removeStored, writeStored } from "../../core/disk-store.ts";
 import { debug } from "../../core/log.ts";
 import type { Store } from "../../core/types.ts";
+import { VERSION } from "../../core/version.ts";
 
 /** Kept in degoog's cache: when its "clear cache" removes it, the disk store is emptied too. */
 export const MARKER_KEY = "alive";
@@ -19,14 +20,21 @@ export const createDiskStore = (
   name: string,
   marker: Store,
   {
-    maxEntries = MAX_ENTRIES, flushMs = FLUSH_MS, remove = removeStored,
-  }: { maxEntries?: number; flushMs?: number; remove?: (name: string) => Promise<void> } = {},
+    maxEntries = MAX_ENTRIES, flushMs = FLUSH_MS, remove = removeStored, version = VERSION,
+  }: { maxEntries?: number; flushMs?: number; remove?: (name: string) => Promise<void>; version?: string } = {},
 ): Store & { flush(): Promise<void> } => {
   let entries = new Map<string, Entry>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   const markerSet = () => marker.set(MARKER_KEY, 1, MARKER_TTL_MS).catch(() => {});
   const ready = (async () => {
     await markerSet();
+    // A file another release wrote is dropped: an update starts with an empty cache.
+    const stamp = `${name}-version`;
+    if ((await readStored(stamp))?.text !== version) {
+      await removeStored(name).catch((error) => debug(`music cache: could not remove ${name}:`, error));
+      await writeStored(stamp, version).catch(() => {});
+      return;
+    }
     const stored = await readStored(name);
     if (!stored) return;
     try {

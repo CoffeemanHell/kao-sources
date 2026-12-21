@@ -23,7 +23,7 @@ export type Member = { name: string; begin: string; end: string };
 export type ArtistDetails = {
   type: string; area: string; beginArea: string; members: Member[]; links: Link[]; wikidata: string; genres: string[];
 };
-export type GroupDetails = { genres: string[]; wikidata: string };
+export type GroupDetails = { genres: string[]; wikidata: string; links: Link[] };
 export type Release = { groupMbid: string; tracks: Track[]; labels: string[]; credits: Credits };
 export type RecordingDetails = { isrc: string; genres: string[]; credits: Credits };
 
@@ -153,6 +153,12 @@ const PERFORMING = new Set(["instrument", "vocal", "performer"]);
 const LINK_TYPES = ["official homepage", "bandcamp", "discogs", "allmusic", "soundcloud"];
 const MAX_MEMBERS = 30;
 
+/** The links of LINK_TYPES, http(s) only, one per type. */
+const linksOf = (relations: Relation[]): Link[] => LINK_TYPES.flatMap((type) => {
+  const url = str(relations.find((r) => r?.type === type)?.url?.resource);
+  return /^https?:\/\//.test(url) ? [{ type, url }] : [];
+});
+
 type Relation = { type?: string; attributes?: string[]; artist?: { name?: string }; url?: { resource?: string } };
 
 const NOT_A_PART = new Set(["lead vocals", "additional", "guest", "solo"]);
@@ -199,10 +205,7 @@ export const artistDetails = async (mbid: string, fetcher?: Fetch): Promise<Arti
           .filter((r) => r?.type === "member of band" && r?.direction === "backward" && r?.artist?.name)
           .slice(0, MAX_MEMBERS)
           .map((r): Member => ({ name: str(r.artist.name), begin: yearOf(r.begin), end: yearOf(r.end) })),
-        links: LINK_TYPES.flatMap((type) => {
-          const url = str(relations.find((r) => r?.type === type)?.url?.resource);
-          return /^https?:\/\//.test(url) ? [{ type, url }] : [];
-        }),
+        links: linksOf(relations),
         wikidata: wikidataOf(relations), genres: allGenres(data.genres),
       };
     }, TTL.entity, fetcher)
@@ -211,7 +214,7 @@ export const artistDetails = async (mbid: string, fetcher?: Fetch): Promise<Arti
 export const groupDetails = async (mbid: string, fetcher?: Fetch): Promise<GroupDetails | null> =>
   mbid
     ? lookup(`group-details:${mbid}`, `release-group/${encodeURIComponent(mbid)}?inc=genres+url-rels`, (data): GroupDetails => ({
-      genres: allGenres(data.genres), wikidata: wikidataOf(data.relations),
+      genres: allGenres(data.genres), wikidata: wikidataOf(data.relations), links: linksOf(data.relations ?? []),
     }), TTL.entity, fetcher)
     : null;
 
