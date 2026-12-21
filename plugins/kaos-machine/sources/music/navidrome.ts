@@ -17,8 +17,10 @@ export type NdFound = { artists: NdArtist[]; albums: NdAlbum[]; songs: NdSong[] 
 
 const NOTHING: NdFound = Object.freeze({ artists: [], albums: [], songs: [] }) as NdFound;
 const SEARCH_COUNT = "5";
-const COVER_SIZE = "300";
-const MAX_COVER_BYTES = 300 * 1024;
+// The original image, inlined (its URL carries the token). One past the cap is asked for again at FALLBACK_SIZE px:
+// every byte sits in the page's HTML and in memory for a day.
+const MAX_COVER_BYTES = 2 * 1024 * 1024;
+const FALLBACK_SIZE = "1200";
 const TIMEOUT_MS = 4000;
 
 const str = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
@@ -101,22 +103,27 @@ export const ndLyrics = async (song: NdSong, fetcher?: Fetch): Promise<string> =
 /** The cover as a data: URI: a getCoverArt URL carries the token, so it is never handed to the image proxy. */
 export const ndCover = async (coverArt: string, fetcher?: Fetch): Promise<string> => {
   if (!coverArt) return "";
-  return (await remember(`cover:${coverArt}`, async () => {
-    const url = endpoint("getCoverArt", { id: coverArt, size: COVER_SIZE });
-    if (!url) return "";
-    let response: Response;
-    let bytes: Buffer;
-    try {
-      const send: Fetch = typeof fetcher === "function" ? fetcher : (input, init) => globalThis.fetch(input, init);
-      response = await send(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-      bytes = Buffer.from(await response.arrayBuffer());
-    } catch {
-      // Plain message: the fetch error would carry the URL and its token.
-      throw new Error("navidrome cover failed");
-    }
-    if (response.status >= 500) throw new Error(`navidrome cover ${response.status}`);
-    const type = (response.headers.get("content-type") ?? "").split(";")[0].trim();
-    if (!response.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type)) return "";
-    return bytes.length && bytes.length <= MAX_COVER_BYTES ? `data:${type};base64,${bytes.toString("base64")}` : "";
-  })) ?? "";
+  return (await remember(`cover:${coverArt}`, async () =>
+    (await coverOnce(coverArt, null, fetcher)) ?? (await coverOnce(coverArt, FALLBACK_SIZE, fetcher)) ?? "")) ?? "";
+};
+
+/** The cover at `size` (null: the original) as a data: URI; null when it is over the cap, "" when there is none. */
+const coverOnce = async (coverArt: string, size: string | null, fetcher?: Fetch): Promise<string | null> => {
+  const url = endpoint("getCoverArt", size ? { id: coverArt, size } : { id: coverArt });
+  if (!url) return "";
+  let response: Response;
+  let bytes: Buffer;
+  try {
+    const send: Fetch = typeof fetcher === "function" ? fetcher : (input, init) => globalThis.fetch(input, init);
+    response = await send(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    bytes = Buffer.from(await response.arrayBuffer());
+  } catch {
+    // Plain message: the fetch error would carry the URL and its token.
+    throw new Error("navidrome cover failed");
+  }
+  if (response.status >= 500) throw new Error(`navidrome cover ${response.status}`);
+  const type = (response.headers.get("content-type") ?? "").split(";")[0].trim();
+  if (!response.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type)) return "";
+  if (!bytes.length) return "";
+  return bytes.length <= MAX_COVER_BYTES ? `data:${type};base64,${bytes.toString("base64")}` : null;
 };

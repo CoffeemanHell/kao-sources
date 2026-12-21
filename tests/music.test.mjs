@@ -7,13 +7,14 @@ import { createDiskStore, MARKER_KEY } from "../plugins/kaos-machine/sources/mus
 import { parseMusicQuery } from "../plugins/kaos-machine/sources/music/query.ts";
 import { forgetHostFailures, resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { configureMusic, initMusic, state as musicState } from "../plugins/kaos-machine/sources/music/state.ts";
-import { albumTracks, searchAlbums, searchArtists, searchRecordings } from "../plugins/kaos-machine/sources/music/musicbrainz.ts";
+import { albumRelease, searchAlbums, searchArtists, searchRecordings } from "../plugins/kaos-machine/sources/music/musicbrainz.ts";
 import { listeners, topRecordings } from "../plugins/kaos-machine/sources/music/listenbrainz.ts";
 import { ndAlbumTracks, ndCover, ndLyrics, ndSearch } from "../plugins/kaos-machine/sources/music/navidrome.ts";
 import { createHash } from "node:crypto";
 import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
 import { music } from "../plugins/kaos-machine/sources/music/index.ts";
 import { renderAlbum } from "../plugins/kaos-machine/sources/music/render.ts";
+import { wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -80,7 +81,46 @@ const musicStub = ({ busy = false, users = {}, lrc = null, lrclib = null } = {})
       return json({ "release-groups": [{ id: OK_COMPUTER, title: "OK Computer", "primary-type": "Album", "first-release-date": "1997-05-21",
         "artist-credit": [{ name: "Radiohead", artist: { id: RADIOHEAD } }], releases: [{ id: "rel-1", status: "Official" }], tags: [{ name: "art rock", count: 3 }] }] });
     }
-    if (u.includes("/ws/2/release/rel-1")) return json({ media: [{ tracks: [{ title: "Airbag", length: 284000 }, { title: "Paranoid Android", length: 383000 }] }] });
+    if (u.includes("/ws/2/release/rel-1")) {
+      return json({
+        "label-info": [{ label: { name: "Parlophone" }, "catalog-number": "NODATA 02" }],
+        relations: [{ type: "photography", artist: { name: "Stanley Donwood" } }],
+        media: [{ tracks: [
+          { title: "Airbag", length: 284000, recording: { relations: [
+            { type: "producer", artist: { name: "Nigel Godrich" } },
+            { type: "vocal", attributes: ["lead vocals"], artist: { name: "Thom Yorke" } },
+          ] } },
+          { title: "Paranoid Android", length: 383000, recording: { relations: [
+            { type: "producer", artist: { name: "Nigel Godrich" } },
+            { type: "instrument", attributes: ["guitar"], artist: { name: "Jonny Greenwood" } },
+          ] } },
+        ] }],
+      });
+    }
+    if (u.includes(`/ws/2/artist/${RADIOHEAD}`)) {
+      return json({ type: "Group", area: { name: "United Kingdom" }, "begin-area": { name: "Abingdon" },
+        genres: [{ name: "alternative rock", count: 9 }, { name: "art rock", count: 7 }, { name: "rock", count: 5 }, { name: "electronic", count: 2 }],
+        relations: [
+          { type: "member of band", direction: "backward", artist: { name: "Thom Yorke" }, begin: "1985" },
+          { type: "official homepage", url: { resource: "https://www.radiohead.com/" } },
+          { type: "wikidata", url: { resource: "https://www.wikidata.org/wiki/Q44190" } },
+        ] });
+    }
+    if (u.includes(`/ws/2/release-group/${OK_COMPUTER}`)) {
+      return json({ genres: [{ name: "art rock", count: 3 }], relations: [{ type: "wikidata", url: { resource: "https://www.wikidata.org/wiki/Q213417" } }] });
+    }
+    if (u.includes(`/ws/2/recording/${CREEP}`)) {
+      return json({ isrcs: ["GBAYE9200070"], genres: [], relations: [{ type: "producer", artist: { name: "Sean Slade" } }] });
+    }
+    if (u.includes("/ws/2/release-group/rg-pablo")) return json({ genres: [{ name: "alternative rock", count: 4 }], relations: [] });
+    if (u.includes("wikidata.org/w/api.php")) {
+      const id = new URL(u).searchParams.get("ids");
+      return json({ entities: { [id]: { sitelinks: { enwiki: { title: id === "Q44190" ? "Radiohead" : "OK Computer" } } } } });
+    }
+    if (u.startsWith("https://en.wikipedia.org/api/rest_v1/page/summary/")) {
+      const page = decodeURIComponent(u.split("/").pop()).replaceAll("_", " ");
+      return json({ type: "standard", extract: `${page} summary.`, content_urls: { desktop: { page: `https://en.wikipedia.org/wiki/${page.replaceAll(" ", "_")}` } } });
+    }
     if (u.includes("/ws/2/recording?")) {
       return json({ recordings: [{ id: CREEP, title: "Creep", length: 238640, "first-release-date": "1992-09-21", isrcs: ["GBAYE9200070"],
         "artist-credit": [{ name: "Radiohead" }], releases: [{ title: "Pablo Honey", status: "Official", "release-group": { id: "rg-pablo" } }] }] });
@@ -126,7 +166,7 @@ test("musicbrainz and listenbrainz answers are cached on disk", async () => {
   const [album] = await searchAlbums("OK Computer", fetcher);
   assert.equal(album.year, "1997");
   assert.equal(album.releaseMbid, "rel-1");
-  assert.deepEqual(await albumTracks("rel-1", fetcher), [{ title: "Airbag", lengthMs: 284000 }, { title: "Paranoid Android", lengthMs: 383000 }]);
+  assert.deepEqual((await albumRelease("rel-1", fetcher)).tracks, [{ title: "Airbag", lengthMs: 284000 }, { title: "Paranoid Android", lengthMs: 383000 }]);
   assert.deepEqual((await topRecordings(RADIOHEAD, fetcher)).map((r) => r.title), ["Creep", "Karma Police"]);
   const [recording] = await searchRecordings("Creep", fetcher);
   assert.equal(recording.isrc, "GBAYE9200070");
@@ -244,7 +284,7 @@ test("music cards: artist and album for plain queries, songs only with a music w
 
   const [album] = await music.tabs(query("ok computer"), ctx);
   assert.equal(album.label, "OK Computer (Album, 1997)");
-  assert.ok(album.html.includes(signed(`https://coverartarchive.org/release-group/${OK_COMPUTER}/front-250`).replaceAll("&", "&amp;")));
+  assert.ok(album.html.includes(signed(`https://coverartarchive.org/release-group/${OK_COMPUTER}/front`).replaceAll("&", "&amp;")));
   assert.match(album.html, /Paranoid Android/);
 
   assert.deepEqual(await music.tabs(query("creep"), ctx), [], "no artist or album is called Creep");
@@ -353,9 +393,9 @@ test("review fixes: namesakes, release ids, ISRC only for lyrics, clock rounding
     return new Response(JSON.stringify(body));
   };
   await music.tabs(query("music creep"), { fetch: stripped, signProxyUrl: signed });
-  assert.ok(!noIsrc.log.some((u) => u.includes("inc=isrcs")));
+  assert.equal(noIsrc.log.filter((u) => u.includes("/ws/2/recording/")).length, 1, "one details lookup, no separate ISRC one");
 
-  assert.match(renderAlbum({ mbid: "", title: "x", artist: "", year: "", genres: [], cover: "", tracks: [{ title: "t", lengthMs: 239800 }] }), /4:00/);
+  assert.match(renderAlbum({ mbid: "", title: "x", artist: "", year: "", genres: [], cover: "", tracks: [{ title: "t", lengthMs: 239800 }], labels: [], credits: { roles: [], performers: [] }, summary: null }), /4:00/);
 });
 
 test("review fixes: Navidrome failures are retried soon, answers stay in this process, a new account starts fresh", async () => {
@@ -434,4 +474,192 @@ test("review fixes: a listener count that vanished between check and load is ask
   musicState.disk.get = get;
   assert.equal(counts[id], 5000);
   assert.ok(lb.log.some((u) => u.includes("/popularity/artist")));
+});
+
+test("music details: credits, members, origin, links, every genre and the Wikipedia summary", async () => {
+  freshMusic({ minListeners: "0" });
+  const stub = musicStub();
+  const tabs = await music.tabs(query("radiohead"), { fetch: stub.fetcher, signProxyUrl: signed });
+  const artist = tabs.find((tab) => tab.ref.type === "artist");
+  assert.match(artist.html, /Abingdon, United Kingdom/);
+  assert.match(artist.html, /Thom Yorke/);
+  assert.match(artist.html, /href="https:\/\/www\.radiohead\.com\/" target="_blank" rel="noopener">{{ t:plugin-media\.music\.website }}<\/a>/);
+  assert.match(artist.html, /Radiohead summary\./);
+  assert.match(artist.html, /href="https:\/\/en\.wikipedia\.org\/wiki\/Radiohead"/);
+  assert.match(artist.html, /alternative rock, art rock, rock, electronic/, "the full list sits below the first three");
+
+  freshMusic({ minListeners: "0" });
+  const [album] = await music.tabs(query("ok computer"), { fetch: musicStub().fetcher, signProxyUrl: signed });
+  assert.match(album.html, /Parlophone · NODATA 02/);
+  assert.match(album.html, /Nigel Godrich/);
+  assert.equal(album.html.match(/Nigel Godrich/g).length, 1, "a producer of two tracks is listed once");
+  assert.match(album.html, /Jonny Greenwood<\/span> guitar|Jonny Greenwood.*guitar/);
+  assert.match(album.html, /Stanley Donwood/);
+  assert.match(album.html, /OK Computer summary\./);
+
+  freshMusic({ showLyrics: "false" });
+  const [song] = await music.tabs(query("music creep"), { fetch: musicStub().fetcher, signProxyUrl: signed });
+  assert.match(song.html, /Sean Slade/);
+  assert.match(song.html, /alternative rock/, "the album's genres stand in");
+});
+
+test("music details: a slow MusicBrainz leaves the card without them, not without the card", { timeout: 15_000 }, async () => {
+  freshMusic({ minListeners: "0" });
+  const stub = musicStub();
+  const slow = async (url, init) => (String(url).includes(`/ws/2/artist/${RADIOHEAD}`) ? new Promise(() => {}) : stub.fetcher(url, init));
+  const tabs = await music.tabs(query("radiohead"), { fetch: slow, signProxyUrl: signed });
+  assert.ok(tabs.some((tab) => tab.ref.type === "artist"));
+});
+
+test("music: a failed artist search still leaves the album card", async () => {
+  freshMusic({ minListeners: "0" });
+  const stub = musicStub();
+  const artistDown = async (url, init) => (String(url).includes("/ws/2/artist?") ? new Response("no", { status: 500 }) : stub.fetcher(url, init));
+  const tabs = await music.tabs(query("ok computer"), { fetch: artistDown, signProxyUrl: signed });
+  assert.ok(tabs.some((tab) => tab.ref.type === "album"));
+});
+
+test("song search: the most listened-to artist among the singles, then their earliest studio take", async () => {
+  const DOORS = "doors-id";
+  const rec = (id, artist, arid, date, primary = "Album") => ({
+    id, title: "Roadhouse Blues", "first-release-date": date, "artist-credit": [{ name: artist, artist: { id: arid } }],
+    releases: [{ title: "x", status: "Official", "release-group": { id: `rg-${id}`, "primary-type": primary } }],
+  });
+  const make = ({ singles, own, wide, artists = {}, recs = {} }) => {
+    const log = [];
+    const fetcher = async (url, init = {}) => {
+      const u = String(url);
+      log.push(u);
+      if (u.includes("/ws/2/recording?")) {
+        const q = new URL(u).searchParams.get("query");
+        const list = q.includes("primarytype:single") ? singles : q.includes("arid:") ? own : wide;
+        return new Response(JSON.stringify({ recordings: list }));
+      }
+      const pop = /popularity\/(artist|recording)$/.exec(u);
+      if (pop) {
+        const map = pop[1] === "artist" ? artists : recs;
+        return new Response(JSON.stringify(JSON.parse(init.body)[`${pop[1]}_mbids`].map((id) => ({ [`${pop[1]}_mbid`]: id, total_user_count: map[id] ?? 0 }))));
+      }
+      return new Response("", { status: 404 });
+    };
+    return { fetcher, log };
+  };
+  freshMusic({ showLyrics: "false" });
+  const a = make({
+    singles: [rec("quo", "Status Quo", "quo-id", "1972", "Single"), rec("single70", "The Doors", DOORS, "1970", "Single")],
+    own: [rec("live-ish-1972", "The Doors", DOORS, "1972"), rec("album70", "The Doors", DOORS, "1970-02-20"), rec("single70", "The Doors", DOORS, "1970", "Single")],
+    wide: [], artists: { [DOORS]: 90000, "quo-id": 5000 }, recs: { album70: 9000, single70: 300 },
+  });
+  const [song] = await music.tabs(query("music roadhouse blues"), { fetch: a.fetcher, signProxyUrl: signed });
+  assert.equal(song.ref.id, "album70", "the 1970 album take beats the 1970 single edit and the 1972 one");
+
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const d = make({
+    singles: [rec("s", "The Doors", DOORS, "1970-02-20", "Single")],
+    own: [rec("late", "The Doors", DOORS, "1970-12-01"), rec("edit", "The Doors", DOORS, "1970-02-20", "Single"), rec("lp", "The Doors", DOORS, "1970-02-20")],
+    wide: [], artists: { [DOORS]: 1 }, recs: { late: 99999, edit: 5000, lp: 10 },
+  });
+  const [take] = await music.tabs(query("music roadhouse blues"), { fetch: d.fetcher, signProxyUrl: signed });
+  assert.equal(take.ref.id, "lp", "the date beats listeners, and the album take beats a more listened-to single edit of that day");
+
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const e = make({
+    singles: [rec("s", "The Doors", DOORS, "1970", "Single")],
+    own: [rec("feb", "The Doors", DOORS, "1970-02-20"), rec("yearOnly", "The Doors", DOORS, "1970"), rec("dec", "The Doors", DOORS, "1970-12-01")],
+    wide: [], artists: { [DOORS]: 1 }, recs: { feb: 1, yearOnly: 2, dec: 3 },
+  });
+  const [mixed] = await music.tabs(query("music roadhouse blues"), { fetch: e.fetcher, signProxyUrl: signed });
+  assert.equal(mixed.ref.id, "feb", "mixed precision: the known earliest day, whatever the order or listeners");
+  assert.ok(a.log.some((u) => u.includes(encodeURIComponent(`arid:${DOORS}`))));
+
+  freshMusic({ showLyrics: "false" });
+  const b = make({ singles: [], own: [], wide: [rec("only", "Someone", "s-id", "2001")] });
+  const [fallback] = await music.tabs(query("music roadhouse blues"), { fetch: b.fetcher, signProxyUrl: signed });
+  assert.equal(fallback.ref.id, "only", "no single: MusicBrainz's own top hits");
+
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const c = make({ singles: [], own: [], wide: [rec("cover", "Someone", "s-id", "2001")] });
+  const busy = async (url, init) => (new URL(String(url)).searchParams.get("query")?.includes("primarytype:single") ? new Response("busy", { status: 503 }) : c.fetcher(url, init));
+  const got = await music.tabs(query("music roadhouse blues"), { fetch: busy, signProxyUrl: signed });
+  assert.deepEqual(got, [], "a busy MusicBrainz shows no song, not a cover");
+});
+
+test("song card: the album is the earliest own release, not a later compilation", async () => {
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const releases = [
+    { title: "Pop Classics", status: "Official", date: "1990", "release-group": { id: "rg-comp", "secondary-types": ["Compilation"] } },
+    { title: "Greatest Hits", status: "Official", date: "1981", "release-group": { id: "rg-gh", "secondary-types": ["Compilation"] } },
+    { title: "A Night at the Opera", status: "Official", date: "1975-11-21", "release-group": { id: "rg-opera" } },
+  ];
+  const fetcher = async (url) => String(url).includes("/ws/2/recording?")
+    ? new Response(JSON.stringify({ recordings: [{ id: "bo", title: "Bohemian Rhapsody", "artist-credit": [{ name: "Queen" }], releases }] }))
+    : new Response("", { status: 404 });
+  const [song] = await music.tabs(query("music bohemian rhapsody"), { fetch: fetcher, signProxyUrl: signed });
+  assert.match(song.html, /A Night at the Opera/);
+  assert.match(song.html, /release-group%2Frg-opera/);
+});
+
+test("review fixes: summaries without spaces keep their text, an oversized Navidrome cover is asked for smaller", async () => {
+  freshMusic();
+  const long = "长".repeat(700);
+  const qid = "Q1";
+  const fetcher = async (url) => {
+    const u = String(url);
+    if (u.includes("wikidata.org")) return new Response(JSON.stringify({ entities: { Q1: { sitelinks: { enwiki: { title: "X" } } } } }));
+    return new Response(JSON.stringify({ type: "standard", extract: long, content_urls: { desktop: { page: "https://en.wikipedia.org/wiki/X" } } }));
+  };
+  const summary = await wikiSummary(qid, "en", fetcher);
+  assert.equal(summary.text.length, 601);
+
+  freshMusic(ND);
+  const sizes = [];
+  const covers = async (url) => {
+    const size = new URL(String(url)).searchParams.get("size");
+    sizes.push(size);
+    const bytes = size ? 1000 : 3 * 1024 * 1024;
+    return new Response(new Uint8Array(bytes), { headers: { "content-type": "image/jpeg" } });
+  };
+  assert.match(await ndCover("al-big", covers), /^data:image\/jpeg/);
+  assert.deepEqual(sizes, [null, "1200"]);
+});
+
+test("review fixes: a slow artist lookup leaves the song card on the singles", { timeout: 15_000 }, async () => {
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const single = { id: "s", title: "Roadhouse Blues", "first-release-date": "1970", "artist-credit": [{ name: "The Doors", artist: { id: "d" } }], releases: [] };
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes("/ws/2/recording?")) {
+      const q = new URL(u).searchParams.get("query");
+      return q.includes("arid:") ? new Promise(() => {}) : new Response(JSON.stringify({ recordings: [single] }));
+    }
+    if (u.includes("/popularity/")) return new Response("[]");
+    return new Response("", { status: 404 });
+  };
+  const [song] = await music.tabs(query("music roadhouse blues"), { fetch: fetcher, signProxyUrl: signed });
+  assert.equal(song?.ref.id, "s");
+});
+
+test("review fixes: a stalled listener lookup after the wide search still gives the card", { timeout: 15_000 }, async () => {
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const wide = [
+    { id: "w1", title: "Some Song", "first-release-date": "1999", "artist-credit": [{ name: "A" }], releases: [] },
+    { id: "w2", title: "Some Song", "first-release-date": "1990", "artist-credit": [{ name: "B" }], releases: [] },
+  ];
+  const fetcher = async (url) => {
+    const u = String(url);
+    if (u.includes("/ws/2/recording?")) {
+      const q = new URL(u).searchParams.get("query");
+      return new Response(JSON.stringify({ recordings: q.includes("primarytype:single") ? [] : wide }));
+    }
+    if (u.includes("/popularity/recording")) return new Promise(() => {});
+    return new Response("", { status: 404 });
+  };
+  const [song] = await music.tabs(query("music some song"), { fetch: fetcher, signProxyUrl: signed });
+  assert.equal(song?.ref.id, "w2", "no counts in time: the earliest");
 });

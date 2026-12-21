@@ -216,7 +216,24 @@
       "lyrics": "Testo",
       "lyricsFrom": "Testo da",
       "by": "Artista",
-      "onAlbum": "Album"
+      "onAlbum": "Album",
+      "genres": "Generi",
+      "credits": "Crediti",
+      "members": "Membri",
+      "origin": "Origine",
+      "label": "Etichetta",
+      "website": "Sito web",
+      "role": {
+        "producer": "Produttore",
+        "engineer": "Tecnico del suono",
+        "recording": "Registrazione",
+        "mix": "Missaggio",
+        "mastering": "Mastering",
+        "arranger": "Arrangiatore",
+        "design": "Design",
+        "artdirection": "Direzione artistica",
+        "photography": "Fotografia"
+      }
     }
   }
 }
