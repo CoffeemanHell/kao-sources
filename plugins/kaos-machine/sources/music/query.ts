@@ -2,6 +2,8 @@
 export type MusicQuery = { kind: "plain" | "track"; title: string };
 
 const MUSIC_WORDS = new Set(["music", "müzik", "muzik", "song", "şarkı", "sarki"]);
+// "king crimson red album": the word only says what is looked for; artists and albums are the plain search anyway.
+const ALBUM_WORDS = new Set(["album", "albüm", "albumu", "albümü"]);
 // "MUSIC" lowered the Turkish way is "musıc", "ŞARKI" the English way is "şarki": either form counts.
 const folds = (word: string) => {
   const composed = word.normalize("NFC");
@@ -23,6 +25,9 @@ export const parseMusicQuery = (raw: string): MusicQuery | null => {
     parts.pop();
     kind = "track";
   }
+  const isAlbumWord = (word: string | undefined) => folds(String(word)).some((form) => ALBUM_WORDS.has(form));
+  if (kind === "plain" && parts.length > 1 && isAlbumWord(parts.at(-1))) parts.pop();
+  else if (kind === "plain" && parts.length > 1 && isAlbumWord(parts[0])) parts.shift();
   const title = parts.join(" ");
   if (title.length < MIN_LENGTH || (kind === "plain" && isMusicWord(title))) return null;
   return { kind, title };

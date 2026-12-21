@@ -8,7 +8,8 @@ import { listeners, topRecordings } from "./listenbrainz.ts";
 import { findLyrics } from "./lyrics.ts";
 import { contentLanguage } from "../../core/locale.ts";
 import {
-  albumRelease, artistDetails, groupDetails, NO_CREDITS, recordingDetails, searchAlbums, searchArtists, searchRecordings, searchSingles, artistRecordings,
+  albumRelease, artistDetails, groupDetails, NO_CREDITS, recordingDetails, searchAlbums, searchArtistAlbums, searchArtists, searchRecordings,
+  searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
 import { wikiSummary } from "./wiki.ts";
@@ -117,7 +118,7 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
     cover: ndArt || (mbid ? signed(COVER_ART(mbid), ctx) : ""),
     labels: release?.labels ?? [], credits: release?.credits ?? NO_CREDITS, summary: summary ?? null,
   };
-  return { label: albumLabel(view), html: renderAlbum(view), score: similarity(title, view.title), ref: { type: "album", id: mbid || `nd:${nd?.id}` } };
+  return { label: albumLabel(view), html: renderAlbum(view), score: Math.max(similarity(title, view.title), similarity(title, `${view.artist} ${view.title}`)), ref: { type: "album", id: mbid || `nd:${nd?.id}` } };
 };
 
 const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
@@ -125,9 +126,21 @@ const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   const [artists, albums, nd] = await Promise.all([
     searchArtists(title, ctx?.fetch).catch(() => []), searchAlbums(title, ctx?.fetch).catch(() => []), ndSearch(title, "plain", ctx?.fetch),
   ]);
+  const artistHits = artists.filter((a) => same(a.name, title));
+  const ndArtist = nd.artists.find((a) => same(a.name, title));
+  let albumHits = albums.filter((a) => same(a.title, title));
+  let ndAlbum = nd.albums.find((a) => same(a.title, title));
+  // Neither an artist nor an album by that name: the artist and the album in one query, either way round ("king
+  // crimson red", "red king crimson"). Only then: most plain queries are not music, and each costs a request.
+  if (!artistHits.length && !ndArtist && !albumHits.length && !ndAlbum) {
+    const named = (a: { artist: string; title: string }) => same(`${a.artist} ${a.title}`, title) || same(`${a.title} ${a.artist}`, title);
+    ndAlbum = nd.albums.find(named);
+    const found = ((await optional(searchArtistAlbums(title, ctx?.fetch), until)) ?? []).filter(named);
+    albumHits = found.toSorted((a, b) => Number(b.type === "Album") - Number(a.type === "Album"));
+  }
   const tabs = await Promise.allSettled([
-    artistTab(title, artists.filter((a) => same(a.name, title)), nd.artists.find((a) => same(a.name, title)), ctx, until),
-    albumTab(title, albums.filter((a) => same(a.title, title)), nd.albums.find((a) => same(a.title, title)), ctx, until),
+    artistTab(title, artistHits, ndArtist, ctx, until),
+    albumTab(title, albumHits, ndAlbum, ctx, until),
   ]);
   return tabs.flatMap((tab) => (tab.status === "fulfilled" && tab.value ? [tab.value] : []));
 };

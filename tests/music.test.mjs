@@ -28,6 +28,9 @@ test("music query: plain searches artists and albums, a music word asks for a so
   assert.deepEqual(parseMusicQuery("mu\u0308zik creep"), { kind: "track", title: "creep" }, "a decomposed ü still counts");
   assert.equal(parseMusicQuery("a"), null);
   assert.equal(parseMusicQuery("x".repeat(81)), null);
+  assert.deepEqual(parseMusicQuery("King Crimson Red album"), { kind: "plain", title: "King Crimson Red" });
+  assert.deepEqual(parseMusicQuery("albüm Morrison Hotel"), { kind: "plain", title: "Morrison Hotel" });
+  assert.deepEqual(parseMusicQuery("album"), { kind: "plain", title: "album" }, "a lone word is a title");
 });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -696,4 +699,27 @@ test("owner's albums: details from Navidrome's release id when the search fails,
   const [paired] = (await music.tabs(query("ok computer"), { fetch: both(musicStub(), { fetcher: ndAlbum("Radiohead; Someone", "") }), signProxyUrl: signed }))
     .filter((tab) => tab.ref.type === "album");
   assert.equal(paired.ref.id, OK_COMPUTER, "\"Radiohead; Someone\" pairs with \"Radiohead\"");
+});
+
+test("artist and album in one query: every split in one MusicBrainz request, only when nothing matched by name", async () => {
+  freshMusic({ minListeners: "0" });
+  await musicState.disk.clear();
+  const stub = musicStub();
+  const tabs = await music.tabs(query("radiohead ok computer"), { fetch: stub.fetcher, signProxyUrl: signed });
+  const album = tabs.find((tab) => tab.ref.type === "album");
+  assert.equal(album?.ref.id, OK_COMPUTER);
+  const splits = stub.log.filter((u) => u.includes("/ws/2/release-group?") && decodeURIComponent(u).includes(" OR "));
+  assert.equal(splits.length, 1);
+  assert.match(decodeURIComponent(splits[0]).replaceAll("+", " "), /artist:"radiohead" AND releasegroup:"ok computer"\) OR \(releasegroup:"radiohead" AND artist:"ok computer"\) OR \(artist:"radiohead ok" AND releasegroup:"computer"/);
+
+  freshMusic({ minListeners: "0" });
+  await musicState.disk.clear();
+  const named = musicStub();
+  await music.tabs(query("ok computer"), { fetch: named.fetcher, signProxyUrl: signed });
+  assert.ok(!named.log.some((u) => decodeURIComponent(u).includes(" OR ")), "an album found by name asks nothing more");
+
+  freshMusic({ minListeners: "0" });
+  await musicState.disk.clear();
+  const reversed = await music.tabs(query("ok computer radiohead album"), { fetch: musicStub().fetcher, signProxyUrl: signed });
+  assert.equal(reversed.find((tab) => tab.ref.type === "album")?.ref.id, OK_COMPUTER, "album first, then artist, with the album word");
 });
