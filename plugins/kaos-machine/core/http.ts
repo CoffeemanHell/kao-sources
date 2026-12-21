@@ -2,10 +2,11 @@
 // Wikimedia rate-limits (429) bare UAs; its policy wants a name/version plus a URL.
 /** Any fetch: the global one, degoog's proxied one, or a test fake taking a URL string. */
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+import { VERSION } from "./version.ts";
 
 // lrc.red and MusicBrainz ask for a way to reach the client's maintainers: the project's issue tracker, so no
 // installation sends anyone's personal contact.
-export const USER_AGENT = "kaos-machine/1.14.4 (+https://github.com/CoffeemanHell/kao-sources/issues)";
+export const USER_AGENT = `kaos-machine/${VERSION} (+https://github.com/CoffeemanHell/kao-sources/issues)`;
 
 const HTTP_TIMEOUT_MS = 5 * 1000;
 

@@ -12,7 +12,7 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { wikiSummary } from "./wiki.ts";
+import { wikidataOf, wikiSummary } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
 import { parseMusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
@@ -62,9 +62,15 @@ const choose = async <T extends { mbid: string }>(
   return candidates.find((c) => (counts[c.mbid] ?? 0) >= state.minListeners);
 };
 
-/** The Wikipedia summary, when MusicBrainz links a Wikidata item and there is time. */
-const summaryOf = (details: Promise<{ wikidata: string } | null>, ctx: Ctx, until: number) =>
-  optional(details.then((d) => (d?.wikidata ? wikiSummary(d.wikidata, contentLanguage(ctx?.locale), ctx?.fetch) : null)), until);
+/**
+ * The Wikipedia summary, when there is time. The Wikidata item comes from Wikidata itself (the item that names the
+ * MBID), so it does not wait in MusicBrainz's queue; only an item without the MBID falls back on MusicBrainz's link.
+ */
+const summaryOf = (property: "P434" | "P436", mbid: string, details: Promise<{ wikidata: string } | null>, ctx: Ctx, until: number) =>
+  optional((async () => {
+    const qid = (await wikidataOf(property, mbid, ctx?.fetch).catch(() => null)) || (await details.catch(() => null))?.wikidata;
+    return qid ? wikiSummary(qid, contentLanguage(ctx?.locale), ctx?.fetch) : null;
+  })(), until);
 
 const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number): Promise<Tab | null> => {
   const base = await choose("artist", mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : same(nd?.name ?? "", a.name))], ctx?.fetch);
@@ -76,7 +82,7 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
     mbid ? topRecordings(mbid, ctx?.fetch) : [],
     nd?.coverArt ? ndCover(nd.coverArt, ctx?.fetch) : "",
     optional(detailsTask, until),
-    summaryOf(detailsTask, ctx, until),
+    summaryOf("P434", mbid, detailsTask, ctx, until),
   ]);
   const view = {
     mbid, name: nd?.name ?? base!.name, genres: pick(nd?.genres, pick(details?.genres, base?.genres ?? [])), country: base?.country ?? "",
@@ -109,14 +115,14 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
     // A busy MusicBrainz costs the track list and credits, never the whole card.
     optional(releaseTask, until),
     optional(groupTask, until),
-    summaryOf(groupTask, ctx, until),
+    summaryOf("P436", base?.mbid ?? "", groupTask, ctx, until),
   ]);
   const mbid = base?.mbid || release?.groupMbid || "";
   const view = {
     mbid, title: nd?.title ?? base!.title, artist: pick(nd?.artist, base?.artist ?? ""), year: pick(nd?.year, base?.year ?? ""),
     genres: pick(nd?.genres, pick(group?.genres, base?.genres ?? [])), tracks: ndTracks.length ? ndTracks : release?.tracks ?? [],
     cover: ndArt || (mbid ? signed(COVER_ART(mbid), ctx) : ""),
-    labels: release?.labels ?? [], credits: release?.credits ?? NO_CREDITS, summary: summary ?? null,
+    labels: release?.labels ?? [], credits: release?.credits ?? NO_CREDITS, summary: summary ?? null, links: group?.links ?? [],
   };
   return { label: albumLabel(view), html: renderAlbum(view), score: Math.max(similarity(title, view.title), similarity(title, `${view.artist} ${view.title}`)), ref: { type: "album", id: mbid || `nd:${nd?.id}` } };
 };

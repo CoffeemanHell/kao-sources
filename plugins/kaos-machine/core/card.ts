@@ -10,6 +10,8 @@ export type Card = {
   plot?: string;
   body?: string;
   compact?: boolean;
+  /** A square image (album cover): shown wider, so it fills the space beside the lines. */
+  square?: boolean;
 };
 
 export const posterHtml = (url: string) =>
@@ -24,13 +26,13 @@ export const accordion = (summary: string, meta: string, body: string, open = fa
   `<details class="media-accordion"${open ? " open" : ""}><summary class="media-accordion-summary">${summary}<span class="media-accordion-meta">${meta}</span></summary><div class="media-accordion-body">${body}</div></details>`;
 
 // One layout for every source: poster, "TYPE · YEAR · …" line, title, short lines, then the text.
-export const card = ({ poster = "", meta, title, href, lines = [], plot = "", body = "", compact = false }: Card) => {
+export const card = ({ poster = "", meta, title, href, lines = [], plot = "", body = "", compact = false, square = false }: Card) => {
   const heading = href ? titleLink(href, title) : `<h3 class="media-title">${esc(title)}</h3>`;
   const metaLine = meta.filter(Boolean).join(" · ");
   const extra = lines.filter(Boolean).join("");
   const plotHtml = plot ? `<p class="media-plot">${plot}</p>` : "";
   return (
-    `<div class="media-hero${compact ? " media-hero--compact" : ""}">${posterHtml(poster)}<div class="media-hero-text">` +
+    `<div class="media-hero${compact ? " media-hero--compact" : ""}${square ? " media-hero--square" : ""}">${posterHtml(poster)}<div class="media-hero-text">` +
     `<div class="media-meta">${metaLine}</div>${heading}${extra}</div></div>${plotHtml}${body}`
   );
 };

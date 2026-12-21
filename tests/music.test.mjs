@@ -13,8 +13,8 @@ import { ndAlbumTracks, ndCover, ndLyrics, ndSearch } from "../plugins/kaos-mach
 import { createHash } from "node:crypto";
 import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
 import { music } from "../plugins/kaos-machine/sources/music/index.ts";
-import { renderAlbum } from "../plugins/kaos-machine/sources/music/render.ts";
-import { wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
+import { renderAlbum, renderArtist } from "../plugins/kaos-machine/sources/music/render.ts";
+import { wikidataOf, wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -398,7 +398,7 @@ test("review fixes: namesakes, release ids, ISRC only for lyrics, clock rounding
   await music.tabs(query("music creep"), { fetch: stripped, signProxyUrl: signed });
   assert.equal(noIsrc.log.filter((u) => u.includes("/ws/2/recording/")).length, 1, "one details lookup, no separate ISRC one");
 
-  assert.match(renderAlbum({ mbid: "", title: "x", artist: "", year: "", genres: [], cover: "", tracks: [{ title: "t", lengthMs: 239800 }], labels: [], credits: { roles: [], performers: [] }, summary: null }), /4:00/);
+  assert.match(renderAlbum({ mbid: "", title: "x", artist: "", year: "", genres: [], cover: "", tracks: [{ title: "t", lengthMs: 239800 }], labels: [], credits: { roles: [], performers: [] }, summary: null, links: [] }), /4:00/);
 });
 
 test("review fixes: Navidrome failures are retried soon, answers stay in this process, a new account starts fresh", async () => {
@@ -744,8 +744,59 @@ test("listener counts ListenBrainz leaves out are not kept for a month", async (
 
 test("genres: every one in a line beside the cover, none in the top line, no drawer", () => {
   const html = renderAlbum({ mbid: "", title: "Red", artist: "King Crimson", year: "1974", genres: ["progressive rock", "art rock", "jazz rock", "hard rock"],
-    cover: "", tracks: [], labels: [], credits: { roles: [], performers: [] }, summary: null });
+    cover: "", tracks: [], labels: [], credits: { roles: [], performers: [] }, summary: null, links: [] });
   assert.match(html, /music\.genres[^]*progressive rock, art rock, jazz rock, hard rock/);
   assert.doesNotMatch(html.split("media-title")[0], /progressive rock/, "not in the top line");
   assert.doesNotMatch(html, /<details/, "not a drawer");
+});
+
+test("the summary comes through Wikidata's MBID link, without waiting for MusicBrainz's lookup", { timeout: 15_000 }, async () => {
+  freshMusic({ minListeners: "0" });
+  await musicState.disk.clear();
+  const stub = musicStub();
+  const searches = [];
+  const fetcher = async (url, init) => {
+    const u = String(url);
+    if (u.includes(`/ws/2/release-group/${OK_COMPUTER}`)) return new Promise(() => {});
+    if (u.includes("wikidata.org/w/api.php") && new URL(u).searchParams.get("list") === "search") {
+      searches.push(new URL(u).searchParams.get("srsearch"));
+      return new Response(JSON.stringify({ query: { search: [{ title: "Q213417" }] } }));
+    }
+    return stub.fetcher(url, init);
+  };
+  const album = (await music.tabs(query("ok computer"), { fetch: fetcher, signProxyUrl: signed })).find((tab) => tab.ref.type === "album");
+  assert.deepEqual(searches, [`haswbstatement:P436=${OK_COMPUTER}`]);
+  assert.match(album.html, /OK Computer summary\./, "the summary is there though MusicBrainz's group lookup never answered");
+
+  assert.equal(await wikidataOf("P436", "x OR haswbstatement:P31=Q5"), null, "only a real MBID reaches the search");
+});
+
+test("an update starts with an empty cache: the disk store drops another release's file", async () => {
+  const marker = createStore(null, "ext:kaos-machine:music-version", 60_000);
+  const old = createDiskStore("music-version", marker, { version: "1.0.0" });
+  await old.set("k", "v", 60_000);
+  await old.flush();
+  assert.equal(await createDiskStore("music-version", marker, { version: "1.0.0" }).get("k"), "v", "the same release keeps it");
+  assert.equal(await createDiskStore("music-version", marker, { version: "1.0.1" }).get("k"), null, "a new release starts empty");
+
+  const namespaces = [];
+  initMusic((ns, ttl) => {
+    namespaces.push(ns);
+    return createStore(null, ns, ttl);
+  });
+  assert.ok(namespaces.length && namespaces.every((ns) => /@\d+\.\d+\.\d+$/.test(ns)), "degoog's cache namespaces carry the release");
+});
+
+test("links: site and Wikipedia/MusicBrainz/ListenBrainz beside the cover, stores as plain logos bottom right", () => {
+  const mbid = "9efff43b-3b29-4082-824e-bc82f646f93d";
+  const html = renderArtist({ mbid, name: "The Doors", genres: [], country: "", begin: "", end: "", image: "", popular: [], origin: "", members: [],
+    summary: { text: "x", url: "https://en.wikipedia.org/wiki/The_Doors" },
+    links: [{ type: "official homepage", url: "https://thedoors.com" }, { type: "bandcamp", url: "https://doors.bandcamp.com" }, { type: "allmusic", url: "https://allmusic.com/a" }] });
+  const [hero, rest] = html.split('class="media-hero-text"')[1].split("</div></div>");
+  assert.match(hero, /thedoors\.com[^]*Wikipedia[^]*musicbrainz\.org\/artist\/9efff43b[^]*listenbrainz\.org\/artist\/9efff43b/);
+  assert.doesNotMatch(hero, /bandcamp|allmusic/, "stores are not beside the cover");
+  const row = html.slice(html.indexOf("media-music-links"));
+  assert.match(row, /doors\.bandcamp\.com[^]*<svg[^]*fill="currentColor"/, "a logo in the text colour");
+  assert.match(row, /media-music-link--text[^>]*>AllMusic</, "no logo: its name");
+  assert.doesNotMatch(row, /thedoors\.com/, "the site stays beside the cover only");
 });

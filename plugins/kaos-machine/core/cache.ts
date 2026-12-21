@@ -1,5 +1,6 @@
 import { debug } from "./log.ts";
 import type { Store, UseCache } from "./types.ts";
+import { VERSION } from "./version.ts";
 
 export type Ttl = { hit: number; miss: number; error: number };
 
@@ -13,7 +14,8 @@ const byContent = (v: unknown): keyof Ttl => (isEmpty(v) ? "miss" : "hit");
 
 /** degoog's cache, or (tests, no degoog) a small in-memory one that drops the oldest entry past 500. */
 export const createStore = (useCache: UseCache | null | undefined, ns: string, defaultTtl: number): Store => {
-  if (typeof useCache === "function") return useCache(ns, defaultTtl);
+  // Each release has its own namespaces: an update starts with an empty cache, and the old one is never read again.
+  if (typeof useCache === "function") return useCache(`${ns}@${VERSION}`, defaultTtl);
   const entries = new Map<string, { value: unknown; expires: number }>();
   return {
     async get(key) {
