@@ -5,7 +5,7 @@ import { createStore } from "../plugins/kaos-machine/core/cache.ts";
 import { writeStored } from "../plugins/kaos-machine/core/disk-store.ts";
 import { createDiskStore, MARKER_KEY } from "../plugins/kaos-machine/sources/music/disk-cache.ts";
 import { parseMusicQuery } from "../plugins/kaos-machine/sources/music/query.ts";
-import { resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
+import { forgetHostFailures, resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { configureMusic, initMusic } from "../plugins/kaos-machine/sources/music/state.ts";
 import { albumTracks, searchAlbums, searchArtists, searchRecordings } from "../plugins/kaos-machine/sources/music/musicbrainz.ts";
 import { listeners, topRecordings } from "../plugins/kaos-machine/sources/music/listenbrainz.ts";
@@ -99,13 +99,13 @@ const musicStub = ({ busy = false, users = {}, lrc = null, lrclib = null } = {})
 };
 
 const freshMusic = (settings = {}) => {
-  // The gap itself is tested in core.test.mjs.
-  resetMusicbrainzGate(0);
+  // The gap and the pause themselves are tested in core.test.mjs.
+  resetMusicbrainzGate(0, 0);
   initMusic(null);
   configureMusic(settings);
 };
 
-test("musicbrainz and listenbrainz answers are cached on disk; a busy MusicBrainz is not asked again at once", async () => {
+test("musicbrainz and listenbrainz answers are cached on disk", async () => {
   freshMusic();
   const { fetcher, log } = musicStub({ users: { [RADIOHEAD]: 500000 } });
   const [artist] = await searchArtists("Radiohead", fetcher);
@@ -128,12 +128,6 @@ test("musicbrainz and listenbrainz answers are cached on disk; a busy MusicBrain
   assert.equal(recording.isrc, "GBAYE9200070");
   assert.equal(recording.album, "Pablo Honey");
 
-  freshMusic();
-  const down = musicStub({ busy: true });
-  assert.deepEqual(await searchAlbums("Kid A", down.fetcher), []);
-  assert.deepEqual(await searchAlbums("Kid A", down.fetcher), []);
-  assert.equal(down.log.length, 1, "the failure is kept for a while");
-  resetMusicbrainzGate();
 });
 
 const ND = { navidromeUrl: "https://nd.example.test/", navidromeUser: "owner", navidromePassword: "s3cret-pw" };
@@ -162,6 +156,23 @@ const navidromeStub = ({ mode = "ok" } = {}) => {
   };
   return { fetcher, log };
 };
+
+test("a MusicBrainz 503 is tried again (three tries in all), it never marks the host as down, and failures are not kept", async () => {
+  freshMusic();
+  let calls = 0;
+  const flaky = musicStub();
+  const fetcher = async (url, init) => (++calls <= 2 ? new Response("busy", { status: 503 }) : flaky.fetcher(url, init));
+  const [artist] = await searchArtists("Radiohead", fetcher);
+  assert.equal(artist?.name, "Radiohead");
+  assert.equal(calls, 3);
+
+  freshMusic();
+  const down = musicStub({ busy: true });
+  assert.deepEqual(await searchArtists("Blur", down.fetcher), []);
+  assert.equal(down.log.length, 3);
+  await searchArtists("Blur", down.fetcher);
+  assert.ok(down.log.length > 2, "the failure was not kept: the next search asks again");
+});
 
 test("navidrome: token auth, quiet failures, and the owner's credentials never leave the server side", async () => {
   freshMusic(ND);

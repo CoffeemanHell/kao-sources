@@ -99,21 +99,27 @@ const isWikimedia = (url: string) => {
 /**
  * MusicBrainz allows one request a second per IP and, past that, refuses every request from it. Turns are
  * handed out MUSICBRAINZ_GAP_MS apart; a turn further away than the request's timeout is refused at once, so
- * a search that gave up never spends one later. A 503 stops all requests for MUSICBRAINZ_PAUSE_MS.
+ * a search that gave up never spends one later. A 503 (over the rate, or MusicBrainz busy, which happens often)
+ * stops all requests for MUSICBRAINZ_PAUSE_MS.
  */
 export const MUSICBRAINZ_GAP_MS = 1100;
-export const MUSICBRAINZ_PAUSE_MS = 30_000;
+export const MUSICBRAINZ_PAUSE_MS = MUSICBRAINZ_GAP_MS;
 const MUSICBRAINZ_HOST = /(?:^|\.)musicbrainz\.org$/;
 let musicbrainzNext = 0;
 let musicbrainzPausedUntil = 0;
 let musicbrainzGap = MUSICBRAINZ_GAP_MS;
+let musicbrainzPause = MUSICBRAINZ_PAUSE_MS;
 
-/** Tests start with a free queue; tests of other things can drop the gap. */
-export const resetMusicbrainzGate = (gapMs = MUSICBRAINZ_GAP_MS) => {
+/** Tests start with a free queue; tests of other things can shorten the gap and the pause. */
+export const resetMusicbrainzGate = (gapMs = MUSICBRAINZ_GAP_MS, pauseMs = MUSICBRAINZ_PAUSE_MS) => {
   musicbrainzNext = 0;
   musicbrainzPausedUntil = 0;
   musicbrainzGap = gapMs;
+  musicbrainzPause = pauseMs;
 };
+
+/** How long until MusicBrainz may be asked again after a 503. */
+export const musicbrainzPauseLeft = () => Math.max(0, musicbrainzPausedUntil - Date.now());
 
 const isMusicbrainz = (url: string) => {
   try {
@@ -132,6 +138,8 @@ const musicbrainzTurn = async (waitMs: number) => {
   if (at - now > waitMs) throw queued("musicbrainz queue is full");
   musicbrainzNext = at + musicbrainzGap;
   if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
+  // A 503 that came in while this request waited stops it too.
+  if (musicbrainzPausedUntil > Date.now()) throw queued("musicbrainz paused after a 503");
 };
 
 /**
@@ -168,8 +176,10 @@ export const httpGet = async (url: string, options: HttpOptions = {}) => {
   if (broken && broken.until > Date.now()) throw new Error(`${host} skipped after ${broken.count} failures in a row`);
   try {
     const response = await sendRequest(url, options);
-    if (response.status === 503 && isMusicbrainz(url)) musicbrainzPausedUntil = Date.now() + MUSICBRAINZ_PAUSE_MS;
-    noteAnswer(host, response.status >= 500);
+    // MusicBrainz answers 503 when busy, often and briefly: the queue waits it out, the host is not down.
+    const busy = response.status === 503 && isMusicbrainz(url);
+    if (busy) musicbrainzPausedUntil = Date.now() + musicbrainzPause;
+    noteAnswer(host, response.status >= 500 && !busy);
     return response;
   } catch (error) {
     // A wait in our own Wikimedia or MusicBrainz queue never reached the host.

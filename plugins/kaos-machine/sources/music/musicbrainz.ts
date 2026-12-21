@@ -1,5 +1,5 @@
 import { cachedIn } from "../../core/cache.ts";
-import { getJson } from "../../core/http.ts";
+import { getJson, musicbrainzPauseLeft } from "../../core/http.ts";
 import type { Fetch } from "../../core/types.ts";
 import { state, TTL } from "./state.ts";
 
@@ -28,9 +28,25 @@ const creditOf = (credits: Credit[] | undefined) => (credits ?? []).map((c) => `
 const yearOf = (date: unknown) => String(date ?? "").slice(0, 4);
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 
+const isBusy = (error: unknown) => /\b503\b|paused/.test(String((error as Error)?.message));
+
+const TRIES = 3;
+
+/** MusicBrainz is often briefly busy (about half its answers at times): up to TRIES tries, each after the pause. */
+const getMusicbrainz = async (url: string, fetcher?: Fetch): Promise<any> => {
+  for (let tried = 1; ; tried++) {
+    try {
+      return await getJson(url, { fetcher });
+    } catch (error) {
+      if (tried >= TRIES || !isBusy(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, musicbrainzPauseLeft() + 10));
+    }
+  }
+};
+
 const lookup = <T>(key: string, path: string, read: (data: any) => T | null, policy: typeof TTL.search, fetcher?: Fetch) =>
   cachedIn(state.disk, `mb:${key}`, async () => {
-    const data = await getJson(`${API}/${path}${path.includes("?") ? "&" : "?"}fmt=json`, { fetcher });
+    const data = await getMusicbrainz(`${API}/${path}${path.includes("?") ? "&" : "?"}fmt=json`, fetcher);
     return data ? read(data) : null;
   }, policy);
 

@@ -8,8 +8,9 @@ const ttl = (hit: number, miss: number, error: number): Ttl => ({ hit, miss, err
 
 /** Outside data barely changes: kept for weeks so the plugin sends MusicBrainz as little as it can. */
 export const TTL = Object.freeze({
-  search: ttl(30 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
-  entity: ttl(60 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
+  // A MusicBrainz failure is not kept: the request gate already holds back a busy MusicBrainz.
+  search: ttl(30 * DAY_MS, 7 * DAY_MS, 0),
+  entity: ttl(60 * DAY_MS, 7 * DAY_MS, 0),
   popularity: ttl(30 * DAY_MS, 30 * DAY_MS, 10 * MINUTE_MS),
   lyrics: ttl(60 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
   // The owner's own library changes; it is never written to disk.
