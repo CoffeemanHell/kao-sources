@@ -9,6 +9,8 @@ import { resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { configureMusic, initMusic } from "../plugins/kaos-machine/sources/music/state.ts";
 import { albumTracks, searchAlbums, searchArtists, searchRecordings } from "../plugins/kaos-machine/sources/music/musicbrainz.ts";
 import { listeners, topRecordings } from "../plugins/kaos-machine/sources/music/listenbrainz.ts";
+import { ndAlbumTracks, ndCover, ndLyrics, ndSearch } from "../plugins/kaos-machine/sources/music/navidrome.ts";
+import { createHash } from "node:crypto";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -129,4 +131,75 @@ test("musicbrainz and listenbrainz answers are cached on disk; a busy MusicBrain
   assert.deepEqual(await searchAlbums("Kid A", down.fetcher), []);
   assert.equal(down.log.length, 1, "the failure is kept for a while");
   resetMusicbrainzGate();
+});
+
+const ND = { navidromeUrl: "https://nd.example.test/", navidromeUser: "owner", navidromePassword: "s3cret-pw" };
+const ndOk = (body) => new Response(JSON.stringify({ "subsonic-response": { status: "ok", ...body } }));
+
+/** A Navidrome (Subsonic) server: search3, getAlbum, lyrics and cover art. */
+const navidromeStub = ({ mode = "ok" } = {}) => {
+  const log = [];
+  const fetcher = async (url) => {
+    const u = String(url);
+    log.push(u);
+    if (mode === "down") throw Object.assign(new Error(`Unable to connect: ${u}`), { path: u });
+    if (mode === "html") return new Response("<html>login</html>", { status: 200 });
+    if (mode === "failed") return new Response(JSON.stringify({ "subsonic-response": { status: "failed", error: { code: 40, message: "Wrong username or password" } } }));
+    if (u.includes("/rest/search3")) {
+      return ndOk({ searchResult3: {
+        artist: [{ id: "ar-1", name: "Radiohead", musicBrainzId: RADIOHEAD, coverArt: "ar-1" }],
+        album: [{ id: "al-1", name: "OK Computer", artist: "Radiohead", year: 1997, genres: [{ name: "Art Rock" }], songCount: 12, coverArt: "al-1", musicBrainzId: "" }],
+        song: [{ id: "so-1", title: "Creep", artist: "Radiohead", album: "Pablo Honey", year: 1993, duration: 239, genre: "Grunge", coverArt: "al-2", musicBrainzId: CREEP }],
+      } });
+    }
+    if (u.includes("/rest/getAlbum")) return ndOk({ album: { song: [{ title: "Airbag", duration: 284 }] } });
+    if (u.includes("/rest/getLyricsBySongId")) return ndOk({ lyricsList: { structuredLyrics: [{ synced: true, line: [{ start: 1, value: "When you were here" }, { start: 2, value: "before" }] }] } });
+    if (u.includes("/rest/getCoverArt")) return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0x00]), { headers: { "Content-Type": "image/jpeg" } });
+    return new Response("", { status: 404 });
+  };
+  return { fetcher, log };
+};
+
+test("navidrome: token auth, quiet failures, and the owner's credentials never leave the server side", async () => {
+  freshMusic(ND);
+  const { fetcher, log } = navidromeStub();
+  const found = await ndSearch("radiohead", "plain", fetcher);
+  assert.equal(found.artists[0].mbid, RADIOHEAD);
+  assert.deepEqual(found.albums[0], { id: "al-1", title: "OK Computer", artist: "Radiohead", mbid: "", year: "1997", genres: ["Art Rock"], songCount: 12, coverArt: "al-1" });
+  const query = new URL(log[0]).searchParams;
+  assert.equal(new URL(log[0]).origin + new URL(log[0]).pathname, "https://nd.example.test/rest/search3");
+  assert.equal(query.get("u"), "owner");
+  assert.equal(query.get("t"), createHash("md5").update(`s3cret-pw${query.get("s")}`).digest("hex"));
+  assert.equal(query.get("p"), null, "the password itself is never sent");
+  assert.equal(query.get("songCount"), "0");
+  const [song] = (await ndSearch("creep", "track", fetcher)).songs;
+  assert.deepEqual(song.genres, ["Grunge"]);
+  assert.equal(song.durationS, 239);
+  assert.deepEqual(await ndAlbumTracks("al-1", fetcher), [{ title: "Airbag", lengthMs: 284000 }]);
+  assert.equal(await ndLyrics(song, fetcher), "When you were here\nbefore");
+  assert.equal(await ndCover("al-1", fetcher), "data:image/jpeg;base64,/9j/AA==");
+
+  const logged = [];
+  const original = console.debug;
+  const level = process.env.LOG_LEVEL;
+  process.env.LOG_LEVEL = "debug";
+  console.debug = (...args) => logged.push(args.map((a) => (a instanceof Error ? `${a.message} ${JSON.stringify(a)}` : String(a))).join(" "));
+  try {
+    for (const mode of ["down", "html", "failed"]) {
+      freshMusic(ND);
+      const broken = navidromeStub({ mode });
+      assert.deepEqual(await ndSearch("radiohead", "plain", broken.fetcher), { artists: [], albums: [], songs: [] }, mode);
+      assert.equal(await ndCover("al-1", broken.fetcher), "", mode);
+    }
+  } finally {
+    console.debug = original;
+    process.env.LOG_LEVEL = level;
+  }
+  const leaked = logged.join("\n");
+  assert.ok(!/s3cret|nd\.example|[?&]t=/.test(leaked), leaked);
+
+  freshMusic({});
+  const unset = navidromeStub();
+  assert.deepEqual(await ndSearch("radiohead", "plain", unset.fetcher), { artists: [], albums: [], songs: [] });
+  assert.equal(unset.log.length, 0, "no server set, no request");
 });

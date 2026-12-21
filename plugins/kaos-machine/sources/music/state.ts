@@ -50,5 +50,8 @@ export const configureMusic = (settings: Settings) => {
   const url = text(settings?.navidromeUrl).replace(/\/+$/, "");
   const user = text(settings?.navidromeUser);
   const password = typeof settings?.navidromePassword === "string" ? settings.navidromePassword : "";
-  state.navidrome = /^https?:\/\//i.test(url) && user && password ? { url, user, password } : null;
+  const navidrome = /^https?:\/\//i.test(url) && user && password ? { url, user, password } : null;
+  // Another server or account: its answers start fresh.
+  if (JSON.stringify(navidrome) !== JSON.stringify(state.navidrome)) void state.memory.clear?.();
+  state.navidrome = navidrome;
 };
