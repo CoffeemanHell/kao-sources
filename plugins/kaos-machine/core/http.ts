@@ -106,6 +106,7 @@ export const MUSICBRAINZ_GAP_MS = 1100;
 export const MUSICBRAINZ_PAUSE_MS = MUSICBRAINZ_GAP_MS;
 const MUSICBRAINZ_HOST = /(?:^|\.)musicbrainz\.org$/;
 let musicbrainzNext = 0;
+let musicbrainzLastSent = 0;
 let musicbrainzPausedUntil = 0;
 let musicbrainzGap = MUSICBRAINZ_GAP_MS;
 let musicbrainzPause = MUSICBRAINZ_PAUSE_MS;
@@ -113,6 +114,7 @@ let musicbrainzPause = MUSICBRAINZ_PAUSE_MS;
 /** Tests start with a free queue; tests of other things can shorten the gap and the pause. */
 export const resetMusicbrainzGate = (gapMs = MUSICBRAINZ_GAP_MS, pauseMs = MUSICBRAINZ_PAUSE_MS) => {
   musicbrainzNext = 0;
+  musicbrainzLastSent = 0;
   musicbrainzPausedUntil = 0;
   musicbrainzGap = gapMs;
   musicbrainzPause = pauseMs;
@@ -131,15 +133,27 @@ const isMusicbrainz = (url: string) => {
 
 const queued = (message: string) => Object.assign(new Error(message), { queued: true });
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const musicbrainzTurn = async (waitMs: number) => {
+  const deadline = Date.now() + waitMs;
   const now = Date.now();
   if (musicbrainzPausedUntil > now) throw queued("musicbrainz paused after a 503");
+  // The reservation refuses early a turn that would come after the timeout.
   const at = Math.max(now, musicbrainzNext);
   if (at - now > waitMs) throw queued("musicbrainz queue is full");
   musicbrainzNext = at + musicbrainzGap;
-  if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now));
-  // A 503 that came in while this request waited stops it too.
-  if (musicbrainzPausedUntil > Date.now()) throw queued("musicbrainz paused after a 503");
+  if (at > now) await sleep(at - now);
+  // Timers can wake together after a stall: the gap is checked against the last request actually sent.
+  for (;;) {
+    const left = musicbrainzLastSent + musicbrainzGap - Date.now();
+    // A 503 that came in while this request waited stops it too.
+    if (musicbrainzPausedUntil > Date.now()) throw queued("musicbrainz paused after a 503");
+    if (left <= 0) break;
+    if (Date.now() + left > deadline) throw queued("musicbrainz queue is full");
+    await sleep(left);
+  }
+  musicbrainzLastSent = Date.now();
 };
 
 /**

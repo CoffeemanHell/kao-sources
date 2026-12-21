@@ -13,7 +13,10 @@ export type SongView = {
   mbid: string; title: string; artist: string; album: string; year: string; durationS: number; genres: string[]; cover: string; lyrics: Lyrics | null;
 };
 
-const clock = (seconds: number) => (seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}` : "");
+const clock = (seconds: number) => {
+  const whole = Math.round(seconds);
+  return whole > 0 ? `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}` : "";
+};
 const genres = (list: string[]) => esc(list.slice(0, 3).join(", "));
 const link = (kind: string, mbid: string) => (mbid ? [MUSICBRAINZ, kind, mbid].join("/") : undefined);
 const list = (items: string[]) => {

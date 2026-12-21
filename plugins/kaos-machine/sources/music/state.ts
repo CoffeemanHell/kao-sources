@@ -25,21 +25,24 @@ export const state: {
   minListeners: number;
   showLyrics: boolean;
   navidrome: Navidrome | null;
+  navidromeGeneration: number;
   disk: Store;
   memory: Store;
 } = {
   minListeners: DEFAULT_MIN_LISTENERS,
   showLyrics: true,
   navidrome: null,
+  navidromeGeneration: 0,
   disk: createStore(null, "ext:kaos-machine:music-disk", TTL.entity.hit),
   memory: createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit),
 };
 
-/** degoog's useCache holds the marker that ties the disk store to degoog's "clear cache", and the Navidrome answers. */
+/** degoog's useCache holds the marker that ties the disk store to degoog's "clear cache". */
 export const initMusic = (useCache?: UseCache | null) => {
   const marker = createStore(useCache, "ext:kaos-machine:music", 365 * DAY_MS);
   state.disk = createDiskStore("music", marker);
-  state.memory = createStore(useCache, "ext:kaos-machine:navidrome", TTL.navidrome.hit);
+  // Process memory only: degoog's cache can be a shared Valkey, and the owner's library stays on this server.
+  state.memory = createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit);
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -54,6 +57,9 @@ export const configureMusic = (settings: Settings) => {
   const password = typeof settings?.navidromePassword === "string" ? settings.navidromePassword : "";
   const navidrome = /^https?:\/\//i.test(url) && user && password ? { url, user, password } : null;
   // Another server or account: its answers start fresh.
-  if (JSON.stringify(navidrome) !== JSON.stringify(state.navidrome)) void state.memory.clear?.();
+  if (JSON.stringify(navidrome) !== JSON.stringify(state.navidrome)) {
+    state.navidromeGeneration++;
+    void state.memory.clear?.();
+  }
   state.navidrome = navidrome;
 };

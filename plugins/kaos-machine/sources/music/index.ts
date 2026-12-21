@@ -34,17 +34,22 @@ const same = (a: string, b: string) => {
 const signed = (url: string, ctx: Ctx) => (url && typeof ctx?.signProxyUrl === "function" ? ctx.signProxyUrl(url) : "");
 const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || owner === "" || (Array.isArray(owner) && !owner.length) ? fallback : owner);
 
-/** Popular enough, or in the owner's library; a threshold of 0 never asks. */
-const passes = async (kind: "artist" | "release_group", mbid: string, owned: boolean, fetcher?: Fetch) => {
-  if (owned || state.minListeners === 0) return true;
-  return ((await listeners(kind, [mbid], fetcher))[mbid] ?? 0) >= state.minListeners;
+/**
+ * The MusicBrainz candidate to build on: the owner's copy when Navidrome has one (no threshold), none when Navidrome
+ * has an unpaired one (its card stands alone), else the first exact namesake popular enough (a threshold of 0 never asks).
+ */
+const choose = async <T extends { mbid: string }>(
+  kind: "artist" | "release_group", candidates: T[], owned: boolean, pairs: (candidate: T) => boolean, fetcher?: Fetch,
+): Promise<T | undefined> => {
+  if (owned) return candidates.find(pairs);
+  if (!candidates.length || state.minListeners === 0) return candidates[0];
+  const counts = await listeners(kind, candidates.map((c) => c.mbid), fetcher);
+  return candidates.find((c) => (counts[c.mbid] ?? 0) >= state.minListeners);
 };
 
-const artistTab = async (title: string, mb: Artist | undefined, nd: NdArtist | undefined, ctx: Ctx): Promise<Tab | null> => {
-  const paired = mb && nd && (nd.mbid ? nd.mbid === mb.mbid : same(nd.name, mb.name));
-  const base = paired || !nd ? mb : undefined;
+const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx): Promise<Tab | null> => {
+  const base = await choose("artist", mbs, Boolean(nd), (a) => (nd?.mbid ? nd.mbid === a.mbid : same(nd?.name ?? "", a.name)), ctx?.fetch);
   if (!base && !nd) return null;
-  if (base && !(await passes("artist", base.mbid, Boolean(nd), ctx?.fetch))) return null;
   const mbid = base?.mbid ?? nd?.mbid ?? "";
   const [popular, image] = await Promise.all([
     mbid ? topRecordings(mbid, ctx?.fetch) : [],
@@ -57,12 +62,14 @@ const artistTab = async (title: string, mb: Artist | undefined, nd: NdArtist | u
   return { label: artistLabel(view), html: renderArtist(view), score: similarity(title, view.name), ref: { type: "artist", id: mbid || `nd:${nd?.id}` } };
 };
 
-const albumTab = async (title: string, mb: Album | undefined, nd: NdAlbum | undefined, ctx: Ctx): Promise<Tab | null> => {
-  const paired = mb && nd && (nd.mbid ? nd.mbid === mb.mbid : same(nd.title, mb.title) && same(nd.artist, mb.artist));
-  const base = paired || !nd ? mb : undefined;
+// Navidrome tags an album with a release id, MusicBrainz search gives release groups: the id pairs with either, and
+// Navidrome's never builds a release-group link or cover.
+const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ctx: Ctx): Promise<Tab | null> => {
+  const pairs = (a: Album) =>
+    Boolean(nd) && ((nd!.mbid !== "" && (nd!.mbid === a.mbid || nd!.mbid === a.releaseMbid)) || (same(nd!.title, a.title) && same(nd!.artist, a.artist)));
+  const base = await choose("release_group", mbs, Boolean(nd), pairs, ctx?.fetch);
   if (!base && !nd) return null;
-  if (base && !(await passes("release_group", base.mbid, Boolean(nd), ctx?.fetch))) return null;
-  const mbid = base?.mbid ?? nd?.mbid ?? "";
+  const mbid = base?.mbid ?? "";
   const [ndTracks, ndArt] = await Promise.all([
     nd ? ndAlbumTracks(nd.id, ctx?.fetch) : [],
     nd?.coverArt ? ndCover(nd.coverArt, ctx?.fetch) : "",
@@ -80,8 +87,8 @@ const plainTabs = async (title: string, ctx: Ctx): Promise<Tab[]> => {
     searchArtists(title, ctx?.fetch), searchAlbums(title, ctx?.fetch), ndSearch(title, "plain", ctx?.fetch),
   ]);
   const tabs = await Promise.all([
-    artistTab(title, artists.find((a) => same(a.name, title)), nd.artists.find((a) => same(a.name, title)), ctx),
-    albumTab(title, albums.find((a) => same(a.title, title)), nd.albums.find((a) => same(a.title, title)), ctx),
+    artistTab(title, artists.filter((a) => same(a.name, title)), nd.artists.find((a) => same(a.name, title)), ctx),
+    albumTab(title, albums.filter((a) => same(a.title, title)), nd.albums.find((a) => same(a.title, title)), ctx),
   ]);
   return tabs.filter((tab): tab is Tab => tab !== null);
 };
@@ -103,7 +110,6 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   } else owned = songs[0];
   if (!base && !owned) return [];
   const mbid = base?.mbid ?? owned?.mbid ?? "";
-  const isrc = base?.isrc || (base ? await recordingIsrc(base.mbid, ctx?.fetch) : "");
   const view = {
     mbid, title: owned?.title ?? base!.title, artist: pick(owned?.artist, base?.artist ?? ""), album: pick(owned?.album, base?.album ?? ""),
     year: pick(owned?.year, base?.year ?? ""), durationS: owned?.durationS || Math.round((base?.lengthMs ?? 0) / 1000),
@@ -112,7 +118,11 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   const [cover, lyrics] = await Promise.all([
     owned?.coverArt ? ndCover(owned.coverArt, ctx?.fetch) : "",
     state.showLyrics
-      ? optional(findLyrics({ title: view.title, artist: view.artist, album: view.album, durationS: view.durationS, isrc, nd: owned ?? null }, ctx?.fetch), until)
+      ? optional((async () => {
+        // Only lyrics need the ISRC, and its lookup stays inside their deadline.
+        const isrc = base?.isrc || (base ? await recordingIsrc(base.mbid, ctx?.fetch) : "");
+        return findLyrics({ title: view.title, artist: view.artist, album: view.album, durationS: view.durationS, isrc, nd: owned ?? null }, ctx?.fetch);
+      })(), until)
       : null,
   ]);
   view.cover = cover || (base?.albumMbid ? signed(COVER_ART(base.albumMbid), ctx) : "");

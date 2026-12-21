@@ -251,6 +251,24 @@ test("MusicBrainz requests are spaced, a full queue rejects early, and a 503 pau
   resetMusicbrainzGate();
 });
 
+test("MusicBrainz requests stay apart even when a stalled event loop wakes every waiter at once", async () => {
+  resetMusicbrainzGate(200, 200);
+  const times = [];
+  const ok = async () => {
+    times.push(Date.now());
+    return new Response("{}", { status: 200 });
+  };
+  const url = (i) => `https://musicbrainz.org/ws/2/artist?query=stall${i}&fmt=json`;
+  await getJson(url(1), { fetcher: ok });
+  const requests = [2, 3].map((i) => getJson(url(i), { fetcher: ok }));
+  const until = Date.now() + 700;
+  while (Date.now() < until); // every reserved turn is now in the past
+  await Promise.all(requests);
+  times.sort((a, b) => a - b);
+  assert.ok(times[1] - times[0] >= 190 && times[2] - times[1] >= 190, JSON.stringify(times.map((t) => t - times[0])));
+  resetMusicbrainzGate();
+});
+
 test("the user agent names the plugin and how to reach its maintainer; POST sends a body", async () => {
   assert.match(USER_AGENT, /^kaos-machine\/\d+\.\d+\.\d+ \(\+https:\/\/github\.com\/CoffeemanHell\/kao-sources\/issues; search@coffeelover\.uk\)$/);
   let seen;

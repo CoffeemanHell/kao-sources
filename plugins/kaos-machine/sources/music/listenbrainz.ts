@@ -30,7 +30,12 @@ export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): P
     : Promise.resolve(new Map<string, number>());
   // Without this a failed batch would be an unhandled rejection when every MBID was already cached.
   batch.catch(() => {});
-  const counts = await Promise.all(ids.map((id) => cachedIn(state.disk, keyOf(kind, id), async () => (await batch).get(id) ?? 0, TTL.popularity)));
+  // An entry that expired after the check above was not in the batch: an error keeps its stale count, never a made-up 0.
+  const counts = await Promise.all(ids.map((id) => cachedIn(state.disk, keyOf(kind, id), async () => {
+    const found = await batch;
+    if (!found.has(id)) throw new Error(`listenbrainz: ${id} was not asked for`);
+    return found.get(id) ?? 0;
+  }, TTL.popularity)));
   return Object.fromEntries(ids.map((id, i) => [id, counts[i] ?? 0]));
 };
 

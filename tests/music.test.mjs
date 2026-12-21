@@ -6,13 +6,14 @@ import { writeStored } from "../plugins/kaos-machine/core/disk-store.ts";
 import { createDiskStore, MARKER_KEY } from "../plugins/kaos-machine/sources/music/disk-cache.ts";
 import { parseMusicQuery } from "../plugins/kaos-machine/sources/music/query.ts";
 import { forgetHostFailures, resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
-import { configureMusic, initMusic } from "../plugins/kaos-machine/sources/music/state.ts";
+import { configureMusic, initMusic, state as musicState } from "../plugins/kaos-machine/sources/music/state.ts";
 import { albumTracks, searchAlbums, searchArtists, searchRecordings } from "../plugins/kaos-machine/sources/music/musicbrainz.ts";
 import { listeners, topRecordings } from "../plugins/kaos-machine/sources/music/listenbrainz.ts";
 import { ndAlbumTracks, ndCover, ndLyrics, ndSearch } from "../plugins/kaos-machine/sources/music/navidrome.ts";
 import { createHash } from "node:crypto";
 import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
 import { music } from "../plugins/kaos-machine/sources/music/index.ts";
+import { renderAlbum } from "../plugins/kaos-machine/sources/music/render.ts";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -22,6 +23,8 @@ test("music query: plain searches artists and albums, a music word asks for a so
   assert.deepEqual(parseMusicQuery("müzik Barış Manço"), { kind: "track", title: "Barış Manço" });
   assert.deepEqual(parseMusicQuery("musical"), { kind: "plain", title: "musical" });
   assert.equal(parseMusicQuery("music"), null);
+  assert.deepEqual(parseMusicQuery("MUSIC creep"), { kind: "track", title: "creep" }, "English capitals are not lowered the Turkish way only");
+  assert.deepEqual(parseMusicQuery("mu\u0308zik creep"), { kind: "track", title: "creep" }, "a decomposed ü still counts");
   assert.equal(parseMusicQuery("a"), null);
   assert.equal(parseMusicQuery("x".repeat(81)), null);
 });
@@ -42,8 +45,7 @@ test("music disk store survives restarts and follows degoog's cache clear", asyn
   await marker.clear();
   assert.equal(await second.get("k"), null);
   assert.ok(await marker.get(MARKER_KEY), "the marker is put back");
-  await second.flush();
-  assert.equal(await createDiskStore("music-test", marker).get("k"), null, "the file was emptied too");
+  assert.equal(await createDiskStore("music-test", marker).get("k"), null, "the file was emptied before the clear counted as handled");
 
   await second.set("short", { value: 2 }, 1);
   await sleep(5);
@@ -173,7 +175,7 @@ test("a MusicBrainz 503 is tried again (three tries in all), it never marks the 
   assert.deepEqual(await searchArtists("Blur", down.fetcher), []);
   assert.equal(down.log.length, 3);
   await searchArtists("Blur", down.fetcher);
-  assert.ok(down.log.length > 2, "the failure was not kept: the next search asks again");
+  assert.equal(down.log.length, 6, "the failure was not kept: the next search tries three times again");
 });
 
 test("navidrome: token auth, quiet failures, and the owner's credentials never leave the server side", async () => {
@@ -312,4 +314,69 @@ test("lyrics come from Navidrome, then lrc.red by ISRC, then lrclib", async () =
   const [song] = (await ndSearch("creep", "track", nd.fetcher)).songs;
   assert.deepEqual(await findLyrics({ ...track, nd: song }, nd.fetcher), { text: "When you were here\nbefore", source: "navidrome" });
   assert.ok(!nd.log.some((u) => u.includes("lrc.red") || u.includes("lrclib")));
+});
+
+test("review fixes: namesakes, release ids, ISRC only for lyrics, clock rounding", async () => {
+  // Two exact namesakes: the popular one shows even when the first is below the threshold.
+  freshMusic({ minListeners: "1000" });
+  const other = "11111111-2222-3333-4444-555555555555";
+  const base = musicStub({ users: { [other]: 10, [RADIOHEAD]: 5000 } });
+  const namesakes = async (url, init) => String(url).includes("/ws/2/artist?")
+    ? new Response(JSON.stringify({ artists: [{ id: other, name: "Radiohead" }, { id: RADIOHEAD, name: "Radiohead" }] }))
+    : base.fetcher(url, init);
+  const [artist] = await music.tabs(query("radiohead"), { fetch: namesakes, signProxyUrl: signed });
+  assert.equal(artist?.ref.id, RADIOHEAD);
+
+  // Navidrome gives an album's release id; it pairs with the release group and never becomes one.
+  freshMusic({ minListeners: "0", ...ND });
+  const nd = navidromeStub();
+  const ndRelease = async (url, init) => {
+    const response = await nd.fetcher(url, init);
+    if (!String(url).includes("/rest/search3")) return response;
+    const body = await response.json();
+    body["subsonic-response"].searchResult3.album[0].musicBrainzId = "rel-1";
+    return new Response(JSON.stringify(body));
+  };
+  const mb = musicStub();
+  const [album] = await music.tabs(query("ok computer"), { fetch: both(mb, { fetcher: ndRelease }), signProxyUrl: signed });
+  assert.match(album.html, new RegExp(`release-group/${OK_COMPUTER}`));
+  assert.doesNotMatch(album.html, /release-group\/rel-1/);
+
+  // No ISRC in the search and lyrics off: no extra lookup for one.
+  freshMusic({ showLyrics: "false" });
+  const noIsrc = musicStub();
+  const stripped = async (url, init) => {
+    const response = await noIsrc.fetcher(url, init);
+    if (!String(url).includes("/ws/2/recording?")) return response;
+    const body = await response.json();
+    delete body.recordings[0].isrcs;
+    return new Response(JSON.stringify(body));
+  };
+  await music.tabs(query("music creep"), { fetch: stripped, signProxyUrl: signed });
+  assert.ok(!noIsrc.log.some((u) => u.includes("inc=isrcs")));
+
+  assert.match(renderAlbum({ mbid: "", title: "x", artist: "", year: "", genres: [], cover: "", tracks: [{ title: "t", lengthMs: 239800 }] }), /4:00/);
+});
+
+test("review fixes: Navidrome failures are retried soon, answers stay in this process, a new account starts fresh", async () => {
+  freshMusic(ND);
+  assert.equal(await ndCover("al-9", navidromeStub({ mode: "down" }).fetcher), "");
+  const kept = await musicState.memory.get(`nd:${musicState.navidromeGeneration}:cover:al-9`);
+  assert.ok(kept.freshUntil - Date.now() <= 60_000, "a failed cover is kept a minute (error), not a day");
+
+  const namespaces = [];
+  const useCache = (ns, ttl) => {
+    namespaces.push(ns);
+    return createStore(null, ns, ttl);
+  };
+  initMusic(useCache);
+  assert.ok(!namespaces.some((ns) => ns.includes("navidrome")), "Navidrome answers never go to degoog's (maybe shared) cache");
+
+  freshMusic(ND);
+  const first = navidromeStub();
+  await ndSearch("radiohead", "plain", first.fetcher);
+  configureMusic({ ...ND, navidromeUser: "someone-else" });
+  const second = navidromeStub();
+  await ndSearch("radiohead", "plain", second.fetcher);
+  assert.equal(new URL(second.log[0]).searchParams.get("u"), "someone-else");
 });

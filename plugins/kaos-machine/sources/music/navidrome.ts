@@ -57,7 +57,8 @@ const call = async (method: string, params: Record<string, string>, fetcher?: Fe
 };
 
 const remember = <T>(key: string, load: () => Promise<T>): Promise<T | null> =>
-  state.navidrome ? cachedIn(state.memory, `nd:${key}`, load, TTL.navidrome, () => "hit") : Promise.resolve(null);
+  // The generation keeps an old account's late answers out of the new account's keys.
+  state.navidrome ? cachedIn(state.memory, `nd:${state.navidromeGeneration}:${key}`, load, TTL.navidrome, () => "hit") : Promise.resolve(null);
 
 export const ndSearch = async (query: string, kind: "plain" | "track", fetcher?: Fetch): Promise<NdFound> =>
   (await remember(`search:${kind}:${query.toLowerCase()}`, async () => {
@@ -92,6 +93,8 @@ export const ndLyrics = async (song: NdSong, fetcher?: Fetch): Promise<string> =
     const lines = (structured?.lyricsList?.structuredLyrics?.[0]?.line ?? []).map((line: any) => str(line?.value));
     if (lines.some(Boolean)) return lines.join("\n").trim();
     const classic = await call("getLyrics", { artist: song.artist, title: song.title }, fetcher).catch(() => null);
+    // Both failing is an error (kept a minute), not "no lyrics" (kept a day).
+    if (!structured && !classic) throw new Error("navidrome lyrics failed");
     return str(classic?.lyrics?.value).trim();
   })) ?? "";
 
@@ -101,15 +104,19 @@ export const ndCover = async (coverArt: string, fetcher?: Fetch): Promise<string
   return (await remember(`cover:${coverArt}`, async () => {
     const url = endpoint("getCoverArt", { id: coverArt, size: COVER_SIZE });
     if (!url) return "";
+    let response: Response;
+    let bytes: Buffer;
     try {
       const send: Fetch = typeof fetcher === "function" ? fetcher : (input, init) => globalThis.fetch(input, init);
-      const response = await send(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-      const type = response.headers.get("content-type") ?? "";
-      if (!response.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type.split(";")[0].trim())) return "";
-      const bytes = Buffer.from(await response.arrayBuffer());
-      return bytes.length && bytes.length <= MAX_COVER_BYTES ? `data:${type.split(";")[0].trim()};base64,${bytes.toString("base64")}` : "";
+      response = await send(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      bytes = Buffer.from(await response.arrayBuffer());
     } catch {
-      return "";
+      // Plain message: the fetch error would carry the URL and its token.
+      throw new Error("navidrome cover failed");
     }
+    if (response.status >= 500) throw new Error(`navidrome cover ${response.status}`);
+    const type = (response.headers.get("content-type") ?? "").split(";")[0].trim();
+    if (!response.ok || !/^image\/(jpeg|png|webp|gif)$/.test(type)) return "";
+    return bytes.length && bytes.length <= MAX_COVER_BYTES ? `data:${type};base64,${bytes.toString("base64")}` : "";
   })) ?? "";
 };

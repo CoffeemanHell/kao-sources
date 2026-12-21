@@ -50,8 +50,9 @@ export const createDiskStore = (
     await ready;
     if (await marker.get(MARKER_KEY).catch(() => 1)) return;
     entries.clear();
+    // On disk first: a restart before a later flush would otherwise bring the cleared entries back.
+    await flush();
     await markerSet();
-    schedule();
   };
 
   return {

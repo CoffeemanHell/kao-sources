@@ -35,7 +35,7 @@ export const findLyrics = async (track: LyricsTrack, fetcher?: Fetch): Promise<L
     const text = await ndLyrics(track.nd, fetcher);
     if (text) return { text, source: "navidrome" };
   }
-  const key = `lyrics:${track.isrc}|${track.artist.toLowerCase()}|${track.title.toLowerCase()}`;
+  const key = `lyrics:${JSON.stringify([track.isrc, track.artist.toLowerCase(), track.title.toLowerCase(), track.album.toLowerCase(), Math.round(track.durationS)])}`;
   return cachedIn(state.disk, key, async (): Promise<Lyrics | null> => {
     const red = await fromLrcRed(track.isrc, fetcher).catch(() => "");
     if (red) return { text: red, source: "lrc.red" };
