@@ -8,7 +8,7 @@ import { listeners, topRecordings } from "./listenbrainz.ts";
 import { findLyrics } from "./lyrics.ts";
 import { contentLanguage } from "../../core/locale.ts";
 import {
-  albumRelease, artistDetails, groupDetails, NO_CREDITS, recordingDetails, searchAlbums, searchArtists, searchRecordings,
+  albumRelease, artistDetails, groupDetails, NO_CREDITS, recordingDetails, searchAlbums, searchArtists, searchRecordings, searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
 import { wikiSummary } from "./wiki.ts";
@@ -122,18 +122,45 @@ const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
 const pairs = (song: NdSong, recording: Recording) =>
   song.mbid ? song.mbid === recording.mbid : same(song.title, recording.title) && same(song.artist, recording.artist);
 
+/** The most listened-to recording; on a tie the earliest. */
+const mostListened = async (list: Recording[], ctx: Ctx) => {
+  const counts = await listeners("recording", list.map((r) => r.mbid), ctx?.fetch);
+  return list.toSorted((a, b) => (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0) || (a.date || "9999").localeCompare(b.date || "9999"))[0];
+};
+
+/**
+ * The song's original: the most listened-to artist among those who put it out as a single, then that artist's
+ * studio recordings of the earliest year, best first (the album take usually beats the single edit). Empty when no
+ * single has the title.
+ */
+const originalOf = async (title: string, singles: Recording[], ctx: Ctx): Promise<Recording[]> => {
+  const artists = [...new Set(singles.map((r) => r.artistMbid).filter(Boolean))];
+  if (!artists.length) return [];
+  const fame = await listeners("artist", artists, ctx?.fetch);
+  const artist = artists.toSorted((a, b) => (fame[b] ?? 0) - (fame[a] ?? 0))[0];
+  const own = (await artistRecordings(title, artist, ctx?.fetch).catch(() => [] as Recording[])).filter((r) => same(r.title, title));
+  const takes = own.length ? own : singles.filter((r) => r.artistMbid === artist);
+  const first = takes.map((r) => r.year || "9999").sort()[0];
+  const earliest = takes.filter((r) => (r.year || "9999") === first);
+  const best = earliest.length > 1 ? await mostListened(earliest, ctx) : earliest[0];
+  return [best, ...takes.filter((r) => r !== best)];
+};
+
 const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
-  const [recordings, nd] = await Promise.all([searchRecordings(title, ctx?.fetch), ndSearch(title, "track", ctx?.fetch)]);
-  const exact = recordings.filter((r) => same(r.title, title));
+  const [singles, nd] = await Promise.all([
+    searchSingles(title, ctx?.fetch).catch(() => null), ndSearch(title, "track", ctx?.fetch),
+  ]);
+  const original = singles ? await originalOf(title, singles.filter((r) => same(r.title, title)), ctx) : [];
+  // No single with this title (an album track, or only live): MusicBrainz's own top hits. A failed search (busy
+  // MusicBrainz) is not "no single": those hits would be some cover, so only the owner's copy can show.
+  const exact = original.length || !singles ? original : (await searchRecordings(title, ctx?.fetch)).filter((r) => same(r.title, title));
   const songs = nd.songs.filter((s) => same(s.title, title));
-  // The owner's copy of one of these recordings first, else the most listened-to one, else the owner's own.
+  // The owner's copy of one of these recordings first, else the original, else the owner's own.
   let base: Recording | undefined;
   let owned = songs.find((s) => exact.some((r) => pairs(s, r)));
   if (owned) base = exact.find((r) => pairs(owned!, r));
-  else if (exact.length) {
-    const counts = await listeners("recording", exact.map((r) => r.mbid), ctx?.fetch);
-    base = exact.toSorted((a, b) => (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0))[0];
-  } else owned = songs[0];
+  else if (exact.length) base = original.length ? original[0] : await mostListened(exact, ctx);
+  else owned = songs[0];
   if (!base && !owned) return [];
   const mbid = base?.mbid ?? owned?.mbid ?? "";
   const view = {

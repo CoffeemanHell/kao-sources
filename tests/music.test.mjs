@@ -517,3 +517,67 @@ test("music: a failed artist search still leaves the album card", async () => {
   const tabs = await music.tabs(query("ok computer"), { fetch: artistDown, signProxyUrl: signed });
   assert.ok(tabs.some((tab) => tab.ref.type === "album"));
 });
+
+test("song search: the most listened-to artist among the singles, then their earliest studio take", async () => {
+  const DOORS = "doors-id";
+  const rec = (id, artist, arid, date, primary = "Album") => ({
+    id, title: "Roadhouse Blues", "first-release-date": date, "artist-credit": [{ name: artist, artist: { id: arid } }],
+    releases: [{ title: "x", status: "Official", "release-group": { id: `rg-${id}`, "primary-type": primary } }],
+  });
+  const make = ({ singles, own, wide, artists = {}, recs = {} }) => {
+    const log = [];
+    const fetcher = async (url, init = {}) => {
+      const u = String(url);
+      log.push(u);
+      if (u.includes("/ws/2/recording?")) {
+        const q = new URL(u).searchParams.get("query");
+        const list = q.includes("primarytype:single") ? singles : q.includes("arid:") ? own : wide;
+        return new Response(JSON.stringify({ recordings: list }));
+      }
+      const pop = /popularity\/(artist|recording)$/.exec(u);
+      if (pop) {
+        const map = pop[1] === "artist" ? artists : recs;
+        return new Response(JSON.stringify(JSON.parse(init.body)[`${pop[1]}_mbids`].map((id) => ({ [`${pop[1]}_mbid`]: id, total_user_count: map[id] ?? 0 }))));
+      }
+      return new Response("", { status: 404 });
+    };
+    return { fetcher, log };
+  };
+  freshMusic({ showLyrics: "false" });
+  const a = make({
+    singles: [rec("quo", "Status Quo", "quo-id", "1972", "Single"), rec("single70", "The Doors", DOORS, "1970", "Single")],
+    own: [rec("live-ish-1972", "The Doors", DOORS, "1972"), rec("album70", "The Doors", DOORS, "1970-02-20"), rec("single70", "The Doors", DOORS, "1970", "Single")],
+    wide: [], artists: { [DOORS]: 90000, "quo-id": 5000 }, recs: { album70: 9000, single70: 300 },
+  });
+  const [song] = await music.tabs(query("music roadhouse blues"), { fetch: a.fetcher, signProxyUrl: signed });
+  assert.equal(song.ref.id, "album70", "the 1970 album take beats the 1970 single edit and the 1972 one");
+  assert.ok(a.log.some((u) => u.includes(encodeURIComponent(`arid:${DOORS}`))));
+
+  freshMusic({ showLyrics: "false" });
+  const b = make({ singles: [], own: [], wide: [rec("only", "Someone", "s-id", "2001")] });
+  const [fallback] = await music.tabs(query("music roadhouse blues"), { fetch: b.fetcher, signProxyUrl: signed });
+  assert.equal(fallback.ref.id, "only", "no single: MusicBrainz's own top hits");
+
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const c = make({ singles: [], own: [], wide: [rec("cover", "Someone", "s-id", "2001")] });
+  const busy = async (url, init) => (new URL(String(url)).searchParams.get("query")?.includes("primarytype:single") ? new Response("busy", { status: 503 }) : c.fetcher(url, init));
+  const got = await music.tabs(query("music roadhouse blues"), { fetch: busy, signProxyUrl: signed });
+  assert.deepEqual(got, [], "a busy MusicBrainz shows no song, not a cover");
+});
+
+test("song card: the album is the earliest own release, not a later compilation", async () => {
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const releases = [
+    { title: "Pop Classics", status: "Official", date: "1990", "release-group": { id: "rg-comp", "secondary-types": ["Compilation"] } },
+    { title: "Greatest Hits", status: "Official", date: "1981", "release-group": { id: "rg-gh", "secondary-types": ["Compilation"] } },
+    { title: "A Night at the Opera", status: "Official", date: "1975-11-21", "release-group": { id: "rg-opera" } },
+  ];
+  const fetcher = async (url) => String(url).includes("/ws/2/recording?")
+    ? new Response(JSON.stringify({ recordings: [{ id: "bo", title: "Bohemian Rhapsody", "artist-credit": [{ name: "Queen" }], releases }] }))
+    : new Response("", { status: 404 });
+  const [song] = await music.tabs(query("music bohemian rhapsody"), { fetch: fetcher, signProxyUrl: signed });
+  assert.match(song.html, /A Night at the Opera/);
+  assert.match(song.html, /release-group%2Frg-opera/);
+});

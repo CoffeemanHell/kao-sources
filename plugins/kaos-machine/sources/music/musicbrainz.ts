@@ -12,7 +12,8 @@ export type Album = {
   mbid: string; releaseMbid: string; title: string; artist: string; year: string; type: string; genres: string[];
 };
 export type Recording = {
-  mbid: string; title: string; artist: string; album: string; albumMbid: string; year: string; lengthMs: number; isrc: string;
+  mbid: string; title: string; artist: string; artistMbid: string; album: string; albumMbid: string; year: string; date: string;
+  lengthMs: number; isrc: string;
 };
 export type Track = { title: string; lengthMs: number };
 /** "producer" with names, or a performer with what they play or sing. */
@@ -84,16 +85,41 @@ export const searchAlbums = async (title: string, fetcher?: Fetch): Promise<Albu
       type: str(g["primary-type"]), genres: genresOf(g.tags),
     })), TTL.search, fetcher)) ?? [];
 
-export const searchRecordings = async (title: string, fetcher?: Fetch): Promise<Recording[]> =>
-  (await lookup(`recording:${title.toLowerCase()}`, `recording?query=${encodeURIComponent(phrase("recording", title))}&limit=10`, (data) =>
-    (data.recordings ?? []).map((r: any): Recording => {
-      const release = (r.releases ?? []).find((x: any) => x?.status === "Official") ?? r.releases?.[0];
-      return {
-        mbid: str(r.id), title: str(r.title), artist: creditOf(r["artist-credit"]), album: str(release?.title),
-        albumMbid: str(release?.["release-group"]?.id), year: yearOf(r["first-release-date"]),
-        lengthMs: Number(r.length) || 0, isrc: str(r.isrcs?.[0]),
-      };
-    }), TTL.search, fetcher)) ?? [];
+/** The album a recording came out on: the earliest official release that is not a compilation or live. */
+const homeRelease = (releases: any[]) => {
+  const official = releases.filter((x) => x?.status === "Official");
+  const own = official.filter((x) => !(x?.["release-group"]?.["secondary-types"] ?? []).some((t: string) => t === "Compilation" || t === "Live"));
+  const byDate = (list: any[]) => list.toSorted((a, b) => str(a?.date || "9999").localeCompare(str(b?.date || "9999")));
+  return byDate(own)[0] ?? byDate(official)[0] ?? releases[0];
+};
+
+const toRecording = (r: any): Recording => {
+  const release = homeRelease(r.releases ?? []);
+  return {
+    mbid: str(r.id), title: str(r.title), artist: creditOf(r["artist-credit"]), artistMbid: str(r["artist-credit"]?.[0]?.artist?.id),
+    album: str(release?.title), albumMbid: str(release?.["release-group"]?.id), year: yearOf(r["first-release-date"]),
+    date: str(r["first-release-date"]), lengthMs: Number(r.length) || 0, isrc: str(r.isrcs?.[0]),
+  };
+};
+
+/** null when MusicBrainz failed (busy), [] when it found nothing. */
+const recordingsOrNull = (key: string, query: string, limit: number, fetcher?: Fetch): Promise<Recording[] | null> =>
+  lookup(key, `recording?query=${encodeURIComponent(query)}&limit=${limit}`, (data) => (data.recordings ?? []).map(toRecording), TTL.search, fetcher);
+const recordings = async (key: string, query: string, limit: number, fetcher?: Fetch) => (await recordingsOrNull(key, query, limit, fetcher)) ?? [];
+
+const STUDIO = " AND status:official AND NOT secondarytype:live AND NOT video:true";
+
+/** Recordings with this title, as MusicBrainz ranks them (by text match, not by fame). */
+export const searchRecordings = (title: string, fetcher?: Fetch): Promise<Recording[]> =>
+  recordings(`recording:${title.toLowerCase()}`, phrase("recording", title), 10, fetcher);
+
+/** Studio recordings with this title released as singles (a known song nearly always was); null when MusicBrainz failed. */
+export const searchSingles = (title: string, fetcher?: Fetch): Promise<Recording[] | null> =>
+  recordingsOrNull(`singles:${title.toLowerCase()}`, `${phrase("recording", title)} AND primarytype:single${STUDIO}`, 100, fetcher);
+
+/** One artist's studio recordings with this title (album and single versions). */
+export const artistRecordings = (title: string, artistMbid: string, fetcher?: Fetch): Promise<Recording[]> =>
+  recordings(`by:${artistMbid}:${title.toLowerCase()}`, `${phrase("recording", title)} AND arid:${artistMbid}${STUDIO}`, 25, fetcher);
 
 // Roles shown by name, in this order; performers (instrument, vocal) are listed by person instead.
 const ROLES = ["producer", "engineer", "recording", "mix", "mastering", "arranger", "design", "art direction", "photography"];
