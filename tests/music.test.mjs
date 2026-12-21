@@ -663,3 +663,28 @@ test("review fixes: a stalled listener lookup after the wide search still gives 
   const [song] = await music.tabs(query("music some song"), { fetch: fetcher, signProxyUrl: signed });
   assert.equal(song?.ref.id, "w2", "no counts in time: the earliest");
 });
+
+test("owner's albums: details from Navidrome's release id when the search fails, credits that differ in form still pair", async () => {
+  freshMusic({ minListeners: "0", ...ND });
+  await musicState.disk.clear();
+  const nd = navidromeStub();
+  const ndAlbum = (artist, mbid) => async (url, init) => {
+    const response = await nd.fetcher(url, init);
+    if (!String(url).includes("/rest/search3")) return response;
+    const body = await response.json();
+    Object.assign(body["subsonic-response"].searchResult3.album[0], { artist, musicBrainzId: mbid });
+    return new Response(JSON.stringify(body));
+  };
+  const mb = musicStub();
+  const searchDown = async (url, init) => (/\/ws\/2\/(artist|release-group)\?/.test(String(url)) ? new Response("busy", { status: 500 }) : mb.fetcher(url, init));
+  const [album] = (await music.tabs(query("ok computer"), { fetch: both({ fetcher: searchDown }, { fetcher: ndAlbum("Radiohead", "rel-1") }), signProxyUrl: signed }))
+    .filter((tab) => tab.ref.type === "album");
+  assert.match(album.html, /Parlophone · NODATA 02/, "the owner's release gave the label");
+  assert.match(album.html, /Nigel Godrich/);
+
+  freshMusic({ minListeners: "0", ...ND });
+  await musicState.disk.clear();
+  const [paired] = (await music.tabs(query("ok computer"), { fetch: both(musicStub(), { fetcher: ndAlbum("Radiohead; Someone", "") }), signProxyUrl: signed }))
+    .filter((tab) => tab.ref.type === "album");
+  assert.equal(paired.ref.id, OK_COMPUTER, "\"Radiohead; Someone\" pairs with \"Radiohead\"");
+});
