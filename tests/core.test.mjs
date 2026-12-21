@@ -286,7 +286,7 @@ test("a MusicBrainz request woken after its timeout by a stall is never sent", a
 });
 
 test("the user agent names the plugin and how to reach its maintainer; POST sends a body", async () => {
-  assert.match(USER_AGENT, /^kaos-machine\/\d+\.\d+\.\d+ \(\+https:\/\/github\.com\/CoffeemanHell\/kao-sources\/issues; search@coffeelover\.uk\)$/);
+  assert.match(USER_AGENT, /^kaos-machine\/\d+\.\d+\.\d+ \(\+https:\/\/github\.com\/CoffeemanHell\/kao-sources\/issues\)$/);
   let seen;
   const fetcher = async (_url, init) => {
     seen = init;

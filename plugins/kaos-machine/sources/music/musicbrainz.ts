@@ -24,7 +24,7 @@ export type ArtistDetails = {
   type: string; area: string; beginArea: string; members: Member[]; links: Link[]; wikidata: string; genres: string[];
 };
 export type GroupDetails = { genres: string[]; wikidata: string };
-export type Release = { tracks: Track[]; labels: string[]; credits: Credits };
+export type Release = { groupMbid: string; tracks: Track[]; labels: string[]; credits: Credits };
 export type RecordingDetails = { isrc: string; genres: string[]; credits: Credits };
 
 export const NO_CREDITS: Credits = { roles: [], performers: [] };
@@ -50,14 +50,17 @@ const str = (value: unknown) => (typeof value === "string" ? value : "");
 const isBusy = (error: unknown) => /\b503\b|paused/.test(String((error as Error)?.message));
 
 const TRIES = 3;
+// Details are waited for only within the search's budget; past it they keep trying in the background, so the
+// answer is in the cache for the next search (MusicBrainz's global limit answers 503 to most requests at times).
+const DETAIL_TRIES = 8;
 
-/** MusicBrainz is often briefly busy (about half its answers at times): up to TRIES tries, each after the pause. */
-const getMusicbrainz = async (url: string, fetcher?: Fetch): Promise<any> => {
+/** MusicBrainz is often briefly busy (about half its answers at times): up to `tries` tries, each after the pause. */
+const getMusicbrainz = async (url: string, fetcher?: Fetch, tries = TRIES): Promise<any> => {
   for (let tried = 1; ; tried++) {
     try {
       return await getJson(url, { fetcher });
     } catch (error) {
-      if (tried >= TRIES || !isBusy(error)) throw error;
+      if (tried >= tries || !isBusy(error)) throw error;
       await new Promise((resolve) => setTimeout(resolve, musicbrainzPauseLeft() + 10));
     }
   }
@@ -65,7 +68,8 @@ const getMusicbrainz = async (url: string, fetcher?: Fetch): Promise<any> => {
 
 const lookup = <T>(key: string, path: string, read: (data: any) => T | null, policy: typeof TTL.search, fetcher?: Fetch) =>
   cachedIn(state.disk, `mb:${key}`, async () => {
-    const data = await getMusicbrainz(`${API}/${path}${path.includes("?") ? "&" : "?"}fmt=json`, fetcher);
+    const tries = policy === TTL.entity ? DETAIL_TRIES : TRIES;
+    const data = await getMusicbrainz(`${API}/${path}${path.includes("?") ? "&" : "?"}fmt=json`, fetcher, tries);
     return data ? read(data) : null;
   }, policy);
 
@@ -191,15 +195,28 @@ export const groupDetails = async (mbid: string, fetcher?: Fetch): Promise<Group
     }), TTL.entity, fetcher)
     : null;
 
+/** "Elektra · 242 080, EKS 75007-2": each label once, with its catalog numbers. */
+const labelsOf = (infos: any[]) => {
+  const byLabel = new Map<string, Set<string>>();
+  for (const info of infos) {
+    const name = str(info?.label?.name);
+    if (!name) continue;
+    if (!byLabel.has(name)) byLabel.set(name, new Set());
+    const number = str(info?.["catalog-number"]);
+    if (number) byLabel.get(name)!.add(number);
+  }
+  return [...byLabel].map(([name, numbers]) => (numbers.size ? `${name} · ${[...numbers].join(", ")}` : name));
+};
+
 /** One release of the album: tracks in order, labels with catalog numbers, and who made it. */
 export const albumRelease = async (releaseMbid: string, fetcher?: Fetch): Promise<Release | null> =>
   releaseMbid
-    ? lookup(`release:${releaseMbid}`, `release/${encodeURIComponent(releaseMbid)}?inc=recordings+labels+artist-rels+recording-level-rels`, (data): Release => {
+    ? lookup(`release:${releaseMbid}`, `release/${encodeURIComponent(releaseMbid)}?inc=recordings+labels+artist-rels+recording-level-rels+release-groups`, (data): Release => {
       const recordings = (data.media ?? []).flatMap((m: any) => m?.tracks ?? []);
       return {
+        groupMbid: str(data["release-group"]?.id),
         tracks: recordings.map((t: any): Track => ({ title: str(t.title), lengthMs: Number(t.length) || 0 })),
-        labels: [...new Set<string>((data["label-info"] ?? []).map((info: any) =>
-          [str(info?.label?.name), str(info?.["catalog-number"])].filter(Boolean).join(" · ")).filter(Boolean))],
+        labels: labelsOf(data["label-info"] ?? []),
         credits: creditsOf([...(data.relations ?? []), ...recordings.flatMap((t: any) => t?.recording?.relations ?? [])]),
       };
     }, TTL.entity, fetcher)

@@ -37,6 +37,13 @@ const same = (a: string, b: string) => {
   const left = words(a).join(" ");
   return left !== "" && left === words(b).join(" ");
 };
+/** One credit's words all in the other's: "Jim Morrison; The Doors" and "Jim Morrison, music by The Doors". */
+const sameArtist = (a: string, b: string) => {
+  const [x, y] = [words(a), words(b)];
+  if (!x.length || !y.length) return false;
+  const [short, long] = x.length <= y.length ? [x, new Set(y)] : [y, new Set(x)];
+  return short.every((w) => long.has(w));
+};
 const signed = (url: string, ctx: Ctx) => (url && typeof ctx?.signProxyUrl === "function" ? ctx.signProxyUrl(url) : "");
 const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || owner === "" || (Array.isArray(owner) && !owner.length) ? fallback : owner);
 
@@ -83,12 +90,17 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
 // Navidrome's never builds a release-group link or cover.
 const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ctx: Ctx, until: number): Promise<Tab | null> => {
   const byId = (a: Album) => Boolean(nd?.mbid) && (nd!.mbid === a.mbid || nd!.mbid === a.releaseMbid);
-  const byName = (a: Album) => Boolean(nd) && same(nd!.title, a.title) && same(nd!.artist, a.artist);
+  const byName = (a: Album) => Boolean(nd) && same(nd!.title, a.title) && sameArtist(nd!.artist, a.artist);
   const base = await choose("release_group", mbs, Boolean(nd), [byId, byName], ctx?.fetch);
   if (!base && !nd) return null;
-  const mbid = base?.mbid ?? "";
-  const releaseTask = albumRelease(base?.releaseMbid ?? "", ctx?.fetch);
-  const groupTask = groupDetails(mbid, ctx?.fetch);
+  // The owner's own edition when Navidrome has its release id: its label and credits, and details even when the
+  // MusicBrainz search failed. An id equal to the group's is the group itself.
+  const ownRelease = nd?.mbid && nd.mbid !== base?.mbid ? nd.mbid : "";
+  const releaseTask = albumRelease(ownRelease || base?.releaseMbid || "", ctx?.fetch);
+  releaseTask.catch(() => {});
+  const groupTask = base
+    ? groupDetails(base.mbid, ctx?.fetch)
+    : releaseTask.catch(() => null).then((release) => groupDetails(release?.groupMbid || nd?.mbid || "", ctx?.fetch));
   groupTask.catch(() => {});
   const [ndTracks, ndArt, release, group, summary] = await Promise.all([
     nd ? ndAlbumTracks(nd.id, ctx?.fetch) : [],
@@ -98,6 +110,7 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
     optional(groupTask, until),
     summaryOf(groupTask, ctx, until),
   ]);
+  const mbid = base?.mbid || release?.groupMbid || "";
   const view = {
     mbid, title: nd?.title ?? base!.title, artist: pick(nd?.artist, base?.artist ?? ""), year: pick(nd?.year, base?.year ?? ""),
     genres: pick(nd?.genres, pick(group?.genres, base?.genres ?? [])), tracks: ndTracks.length ? ndTracks : release?.tracks ?? [],
