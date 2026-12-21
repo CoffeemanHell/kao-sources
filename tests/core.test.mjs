@@ -269,6 +269,22 @@ test("MusicBrainz requests stay apart even when a stalled event loop wakes every
   resetMusicbrainzGate();
 });
 
+test("a MusicBrainz request woken after its timeout by a stall is never sent", async () => {
+  resetMusicbrainzGate(200, 200);
+  let sent = 0;
+  const ok = async () => {
+    sent++;
+    return new Response("{}", { status: 200 });
+  };
+  await getJson("https://musicbrainz.org/ws/2/artist?query=late1&fmt=json", { fetcher: ok });
+  const late = getJson("https://musicbrainz.org/ws/2/artist?query=late2&fmt=json", { fetcher: ok, timeoutMs: 300 });
+  const until = Date.now() + 400;
+  while (Date.now() < until);
+  await assert.rejects(late);
+  assert.equal(sent, 1);
+  resetMusicbrainzGate();
+});
+
 test("the user agent names the plugin and how to reach its maintainer; POST sends a body", async () => {
   assert.match(USER_AGENT, /^kaos-machine\/\d+\.\d+\.\d+ \(\+https:\/\/github\.com\/CoffeemanHell\/kao-sources\/issues; search@coffeelover\.uk\)$/);
   let seen;

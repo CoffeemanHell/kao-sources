@@ -421,3 +421,17 @@ test("review fixes: a Navidrome album id beats a title match on an earlier names
   const [album] = await music.tabs(query("ok computer"), { fetch: both({ fetcher: groups }, { fetcher: ndRelease }), signProxyUrl: signed });
   assert.equal(album.ref.id, second);
 });
+
+test("review fixes: a listener count that vanished between check and load is asked for, not guessed", async () => {
+  freshMusic();
+  const id = RADIOHEAD;
+  const lb = musicStub({ users: { [id]: 5000 } });
+  await musicState.disk.set(`lb:artist:${id}`, { value: 5000, freshUntil: Date.now() + 60_000, staleUntil: Date.now() + 60_000 }, 60_000);
+  const get = musicState.disk.get.bind(musicState.disk);
+  let reads = 0;
+  musicState.disk.get = async (key) => (key === `lb:artist:${id}` && ++reads === 2 ? null : get(key));
+  const counts = await listeners("artist", [id], lb.fetcher);
+  musicState.disk.get = get;
+  assert.equal(counts[id], 5000);
+  assert.ok(lb.log.some((u) => u.includes("/popularity/artist")));
+});

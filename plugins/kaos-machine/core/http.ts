@@ -153,6 +153,8 @@ const musicbrainzTurn = async (waitMs: number) => {
     if (Date.now() + left > deadline) throw queued("musicbrainz queue is full");
     await sleep(left);
   }
+  // A stall can wake this request after its timeout: it is not sent with no time left.
+  if (Date.now() >= deadline) throw queued("musicbrainz queue is full");
   musicbrainzLastSent = Date.now();
 };
 

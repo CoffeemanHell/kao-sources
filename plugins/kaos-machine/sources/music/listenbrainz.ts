@@ -23,19 +23,20 @@ const isFresh = async (key: string) => {
 export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): Promise<Record<string, number>> => {
   const ids = [...new Set(mbids.filter(Boolean))];
   const missing = (await Promise.all(ids.map(async (id) => ((await isFresh(keyOf(kind, id))) ? null : id)))).filter((id) => id !== null);
-  const batch = missing.length
-    ? getJson(`${API}/${kind.replace("_", "-")}`, {
-      fetcher, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [`${kind}_mbids`]: missing }),
-    }).then((rows: any[]) => new Map((rows ?? []).map((row) => [String(row?.[`${kind}_mbid`]), Number(row?.total_user_count) || 0])))
-    : Promise.resolve(new Map<string, number>());
+  // Every MBID asked for gets a count: one ListenBrainz leaves out is unknown, so 0.
+  const ask = async (asked: string[]) => {
+    const rows: any[] = await getJson(`${API}/${kind.replace("_", "-")}`, {
+      fetcher, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [`${kind}_mbids`]: asked }),
+    });
+    const found = new Map((rows ?? []).map((row) => [String(row?.[`${kind}_mbid`]), Number(row?.total_user_count) || 0]));
+    return new Map(asked.map((id) => [id, found.get(id) ?? 0]));
+  };
+  const batch = missing.length ? ask(missing) : Promise.resolve(new Map<string, number>());
   // Without this a failed batch would be an unhandled rejection when every MBID was already cached.
   batch.catch(() => {});
-  // An entry that expired after the check above was not in the batch: an error keeps its stale count, never a made-up 0.
-  const counts = await Promise.all(ids.map((id) => cachedIn(state.disk, keyOf(kind, id), async () => {
-    const found = await batch;
-    if (!found.has(id)) throw new Error(`listenbrainz: ${id} was not asked for`);
-    return found.get(id) ?? 0;
-  }, TTL.popularity)));
+  // An entry that expired or went away after the check above was not in the batch: it is asked for on its own.
+  const counts = await Promise.all(ids.map((id) => cachedIn(state.disk, keyOf(kind, id), async () =>
+    ((await batch).has(id) ? await batch : await ask([id])).get(id) ?? 0, TTL.popularity)));
   return Object.fromEntries(ids.map((id, i) => [id, counts[i] ?? 0]));
 };
 
