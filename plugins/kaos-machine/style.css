@@ -12,19 +12,20 @@
   padding-bottom: 0.75rem;
 }
 
+/* The image keeps the shape its source gave it (square album, 2:3 poster, wide game header): never cropped. */
 .media-poster {
   flex-shrink: 0;
+  align-self: flex-start;
   width: 100px;
-  height: 150px;
   border-radius: 12px;
   overflow: hidden;
   background: var(--bg-light);
 }
 
 .media-poster img {
+  display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
 }
 
 .media-hero-text {
@@ -120,7 +121,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* Whole photo in the tile, never cropped. */
+  object-fit: contain;
   display: block;
 }
 
@@ -180,7 +182,6 @@ a.imdb-cast-card:hover .imdb-cast-name {
 
 .media-hero--compact .media-poster {
   width: 80px;
-  height: 120px;
 }
 
 .imdb-section-heading {
@@ -251,7 +252,7 @@ a.imdb-cast-card:hover .imdb-cast-name {
 .imdb-movie-poster-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -433,8 +434,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
 .tmdb-season-poster {
   flex-shrink: 0;
   width: 52px;
+  height: auto;
   border-radius: 6px;
-  object-fit: cover;
 }
 
 .tmdb-season-info {
@@ -506,6 +507,11 @@ a.imdb-cast-card:hover .imdb-cast-name {
   overflow: hidden;
 }
 
+.media-list--plain {
+  list-style: none;
+  padding-left: 0;
+}
+
 .media-line--muted {
   margin-top: 0.15rem;
   color: var(--text-secondary);
@@ -513,7 +519,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
 
 .media-list {
   margin: 0;
-  padding-left: 1.1rem;
+  /* Room for two-digit track numbers ("10.", "11."). */
+  padding-left: 1.8rem;
   display: grid;
   gap: 0.2rem;
   font-size: 0.875rem;

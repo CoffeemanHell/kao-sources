@@ -215,7 +215,24 @@
       "lyrics": "Lyrics",
       "lyricsFrom": "Lyrics from",
       "by": "Artist",
-      "onAlbum": "Album"
+      "onAlbum": "Album",
+      "genres": "Genres",
+      "credits": "Credits",
+      "members": "Members",
+      "origin": "From",
+      "label": "Label",
+      "website": "Website",
+      "role": {
+        "producer": "Producer",
+        "engineer": "Engineer",
+        "recording": "Recording",
+        "mix": "Mix",
+        "mastering": "Mastering",
+        "arranger": "Arranger",
+        "design": "Design",
+        "artdirection": "Art direction",
+        "photography": "Photography"
+      }
     }
   }
 }

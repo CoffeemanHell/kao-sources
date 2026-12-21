@@ -15,6 +15,18 @@ export type Recording = {
   mbid: string; title: string; artist: string; album: string; albumMbid: string; year: string; lengthMs: number; isrc: string;
 };
 export type Track = { title: string; lengthMs: number };
+/** "producer" with names, or a performer with what they play or sing. */
+export type Credits = { roles: { role: string; names: string[] }[]; performers: { name: string; parts: string[] }[] };
+export type Link = { type: string; url: string };
+export type Member = { name: string; begin: string; end: string };
+export type ArtistDetails = {
+  type: string; area: string; beginArea: string; members: Member[]; links: Link[]; wikidata: string; genres: string[];
+};
+export type GroupDetails = { genres: string[]; wikidata: string };
+export type Release = { tracks: Track[]; labels: string[]; credits: Credits };
+export type RecordingDetails = { isrc: string; genres: string[]; credits: Credits };
+
+export const NO_CREDITS: Credits = { roles: [], performers: [] };
 
 type Tag = { name?: string; count?: number };
 type Credit = { name?: string; joinphrase?: string };
@@ -28,6 +40,9 @@ const phrase = (field: string, value: string) => {
 const genresOf = (tags: Tag[] | undefined) =>
   (tags ?? []).filter((tag) => tag?.name).toSorted((a, b) => (b.count ?? 0) - (a.count ?? 0)).slice(0, MAX_GENRES).map((tag) => String(tag.name));
 const creditOf = (credits: Credit[] | undefined) => (credits ?? []).map((c) => `${c?.name ?? ""}${c?.joinphrase ?? ""}`).join("").trim();
+/** Every genre MusicBrainz voters gave, most votes first. */
+const allGenres = (genres: Tag[] | undefined) =>
+  (genres ?? []).filter((g) => g?.name).toSorted((a, b) => (b.count ?? 0) - (a.count ?? 0)).map((g) => String(g.name));
 const yearOf = (date: unknown) => (typeof date === "string" ? date.slice(0, 4) : "");
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -80,13 +95,88 @@ export const searchRecordings = async (title: string, fetcher?: Fetch): Promise<
       };
     }), TTL.search, fetcher)) ?? [];
 
-/** The tracks of one release of the album, in order. */
-export const albumTracks = async (releaseMbid: string, fetcher?: Fetch): Promise<Track[]> =>
+// Roles shown by name, in this order; performers (instrument, vocal) are listed by person instead.
+const ROLES = ["producer", "engineer", "recording", "mix", "mastering", "arranger", "design", "art direction", "photography"];
+const PERFORMING = new Set(["instrument", "vocal", "performer"]);
+// Links worth a visitor's click; MusicBrainz has many more (VIAF, IMDb, Songkick…).
+const LINK_TYPES = ["official homepage", "bandcamp", "discogs", "allmusic", "soundcloud"];
+const MAX_MEMBERS = 30;
+
+type Relation = { type?: string; attributes?: string[]; artist?: { name?: string }; url?: { resource?: string } };
+
+/** Credits from artist relations, duplicates dropped; a performer's part is its instrument, or "vocals". */
+export const creditsOf = (relations: Relation[]): Credits => {
+  const roles = new Map<string, Set<string>>();
+  const performers = new Map<string, Set<string>>();
+  for (const rel of relations) {
+    const name = str(rel?.artist?.name);
+    const type = str(rel?.type);
+    if (!name || !type) continue;
+    if (PERFORMING.has(type)) {
+      const parts = (rel.attributes ?? []).filter((a) => typeof a === "string" && !["lead vocals", "additional", "guest", "solo"].includes(a));
+      const part = type === "vocal" ? (rel.attributes ?? []).find((a) => /vocal/.test(a)) ?? "vocals" : parts[0] ?? "";
+      if (!performers.has(name)) performers.set(name, new Set());
+      if (part) performers.get(name)!.add(part);
+    } else if (ROLES.includes(type)) {
+      if (!roles.has(type)) roles.set(type, new Set());
+      roles.get(type)!.add(name);
+    }
+  }
+  return {
+    roles: ROLES.filter((role) => roles.has(role)).map((role) => ({ role, names: [...roles.get(role)!] })),
+    performers: [...performers].map(([name, parts]) => ({ name, parts: [...parts] })),
+  };
+};
+
+const wikidataOf = (relations: Relation[] | undefined) =>
+  /\/(Q\d+)$/.exec(str((relations ?? []).find((r) => r?.type === "wikidata")?.url?.resource))?.[1] ?? "";
+
+export const artistDetails = async (mbid: string, fetcher?: Fetch): Promise<ArtistDetails | null> =>
+  mbid
+    ? lookup(`artist-details:${mbid}`, `artist/${encodeURIComponent(mbid)}?inc=url-rels+genres+artist-rels`, (data): ArtistDetails => {
+      const relations: any[] = data.relations ?? [];
+      return {
+        type: str(data.type), area: str(data.area?.name), beginArea: str(data["begin-area"]?.name),
+        members: relations
+          .filter((r) => r?.type === "member of band" && r?.direction === "backward" && r?.artist?.name)
+          .slice(0, MAX_MEMBERS)
+          .map((r): Member => ({ name: str(r.artist.name), begin: yearOf(r.begin), end: yearOf(r.end) })),
+        links: LINK_TYPES.flatMap((type) => {
+          const url = str(relations.find((r) => r?.type === type)?.url?.resource);
+          return /^https?:\/\//.test(url) ? [{ type, url }] : [];
+        }),
+        wikidata: wikidataOf(relations), genres: allGenres(data.genres),
+      };
+    }, TTL.entity, fetcher)
+    : null;
+
+export const groupDetails = async (mbid: string, fetcher?: Fetch): Promise<GroupDetails | null> =>
+  mbid
+    ? lookup(`group-details:${mbid}`, `release-group/${encodeURIComponent(mbid)}?inc=genres+url-rels`, (data): GroupDetails => ({
+      genres: allGenres(data.genres), wikidata: wikidataOf(data.relations),
+    }), TTL.entity, fetcher)
+    : null;
+
+/** One release of the album: tracks in order, labels with catalog numbers, and who made it. */
+export const albumRelease = async (releaseMbid: string, fetcher?: Fetch): Promise<Release | null> =>
   releaseMbid
-    ? ((await lookup(`tracks:${releaseMbid}`, `release/${encodeURIComponent(releaseMbid)}?inc=recordings`, (data) =>
-      (data.media ?? []).flatMap((m: any) => m?.tracks ?? []).map((t: any): Track => ({ title: str(t.title), lengthMs: Number(t.length) || 0 })),
-    TTL.entity, fetcher)) ?? [])
-    : [];
+    ? lookup(`release:${releaseMbid}`, `release/${encodeURIComponent(releaseMbid)}?inc=recordings+labels+artist-rels+recording-level-rels`, (data): Release => {
+      const recordings = (data.media ?? []).flatMap((m: any) => m?.tracks ?? []);
+      return {
+        tracks: recordings.map((t: any): Track => ({ title: str(t.title), lengthMs: Number(t.length) || 0 })),
+        labels: [...new Set<string>((data["label-info"] ?? []).map((info: any) =>
+          [str(info?.label?.name), str(info?.["catalog-number"])].filter(Boolean).join(" · ")).filter(Boolean))],
+        credits: creditsOf([...(data.relations ?? []), ...recordings.flatMap((t: any) => t?.recording?.relations ?? [])]),
+      };
+    }, TTL.entity, fetcher)
+    : null;
+
+export const recordingDetails = async (mbid: string, fetcher?: Fetch): Promise<RecordingDetails | null> =>
+  mbid
+    ? lookup(`recording-details:${mbid}`, `recording/${encodeURIComponent(mbid)}?inc=isrcs+genres+artist-rels`, (data): RecordingDetails => ({
+      isrc: str(data.isrcs?.[0]), genres: allGenres(data.genres), credits: creditsOf(data.relations ?? []),
+    }), TTL.entity, fetcher)
+    : null;
 
 export const recordingIsrc = async (mbid: string, fetcher?: Fetch): Promise<string> =>
   (await lookup(`isrc:${mbid}`, `recording/${encodeURIComponent(mbid)}?inc=isrcs`, (data) => str(data.isrcs?.[0]), TTL.entity, fetcher)) ?? "";

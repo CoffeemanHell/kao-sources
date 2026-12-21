@@ -17,8 +17,8 @@ export type NdFound = { artists: NdArtist[]; albums: NdAlbum[]; songs: NdSong[] 
 
 const NOTHING: NdFound = Object.freeze({ artists: [], albums: [], songs: [] }) as NdFound;
 const SEARCH_COUNT = "5";
-const COVER_SIZE = "300";
-const MAX_COVER_BYTES = 300 * 1024;
+// The original image, inlined (its URL carries the token); the cap only stops a runaway file.
+const MAX_COVER_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 4000;
 
 const str = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
@@ -102,7 +102,7 @@ export const ndLyrics = async (song: NdSong, fetcher?: Fetch): Promise<string> =
 export const ndCover = async (coverArt: string, fetcher?: Fetch): Promise<string> => {
   if (!coverArt) return "";
   return (await remember(`cover:${coverArt}`, async () => {
-    const url = endpoint("getCoverArt", { id: coverArt, size: COVER_SIZE });
+    const url = endpoint("getCoverArt", { id: coverArt });
     if (!url) return "";
     let response: Response;
     let bytes: Buffer;

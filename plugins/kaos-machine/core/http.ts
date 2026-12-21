@@ -4,7 +4,7 @@
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 // lrc.red and MusicBrainz ask for a way to reach whoever runs the client.
-export const USER_AGENT = "kaos-machine/1.13.0 (+https://github.com/CoffeemanHell/kao-sources/issues; search@coffeelover.uk)";
+export const USER_AGENT = "kaos-machine/1.14.0 (+https://github.com/CoffeemanHell/kao-sources/issues; search@coffeelover.uk)";
 
 const HTTP_TIMEOUT_MS = 5 * 1000;
 

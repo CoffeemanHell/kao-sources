@@ -216,7 +216,24 @@
       "lyrics": "Şarkı sözleri",
       "lyricsFrom": "Sözler:",
       "by": "Sanatçı",
-      "onAlbum": "Albüm"
+      "onAlbum": "Albüm",
+      "genres": "Türler",
+      "credits": "Emeği geçenler",
+      "members": "Üyeler",
+      "origin": "Köken",
+      "label": "Plak şirketi",
+      "website": "Web sitesi",
+      "role": {
+        "producer": "Yapımcı",
+        "engineer": "Ses mühendisi",
+        "recording": "Kayıt",
+        "mix": "Miks",
+        "mastering": "Mastering",
+        "arranger": "Aranjör",
+        "design": "Tasarım",
+        "artdirection": "Sanat yönetimi",
+        "photography": "Fotoğraf"
+      }
     }
   }
 }
