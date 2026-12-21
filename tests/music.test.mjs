@@ -562,6 +562,16 @@ test("song search: the most listened-to artist among the singles, then their ear
   });
   const [take] = await music.tabs(query("music roadhouse blues"), { fetch: d.fetcher, signProxyUrl: signed });
   assert.equal(take.ref.id, "lp", "the date beats listeners, and the album take beats a more listened-to single edit of that day");
+
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const e = make({
+    singles: [rec("s", "The Doors", DOORS, "1970", "Single")],
+    own: [rec("feb", "The Doors", DOORS, "1970-02-20"), rec("yearOnly", "The Doors", DOORS, "1970"), rec("dec", "The Doors", DOORS, "1970-12-01")],
+    wide: [], artists: { [DOORS]: 1 }, recs: { feb: 1, yearOnly: 2, dec: 3 },
+  });
+  const [mixed] = await music.tabs(query("music roadhouse blues"), { fetch: e.fetcher, signProxyUrl: signed });
+  assert.equal(mixed.ref.id, "feb", "mixed precision: the known earliest day, whatever the order or listeners");
   assert.ok(a.log.some((u) => u.includes(encodeURIComponent(`arid:${DOORS}`))));
 
   freshMusic({ showLyrics: "false" });
@@ -632,4 +642,24 @@ test("review fixes: a slow artist lookup leaves the song card on the singles", {
   };
   const [song] = await music.tabs(query("music roadhouse blues"), { fetch: fetcher, signProxyUrl: signed });
   assert.equal(song?.ref.id, "s");
+});
+
+test("review fixes: a stalled listener lookup after the wide search still gives the card", { timeout: 15_000 }, async () => {
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const wide = [
+    { id: "w1", title: "Some Song", "first-release-date": "1999", "artist-credit": [{ name: "A" }], releases: [] },
+    { id: "w2", title: "Some Song", "first-release-date": "1990", "artist-credit": [{ name: "B" }], releases: [] },
+  ];
+  const fetcher = async (url) => {
+    const u = String(url);
+    if (u.includes("/ws/2/recording?")) {
+      const q = new URL(u).searchParams.get("query");
+      return new Response(JSON.stringify({ recordings: q.includes("primarytype:single") ? [] : wide }));
+    }
+    if (u.includes("/popularity/recording")) return new Promise(() => {});
+    return new Response("", { status: 404 });
+  };
+  const [song] = await music.tabs(query("music some song"), { fetch: fetcher, signProxyUrl: signed });
+  assert.equal(song?.ref.id, "w2", "no counts in time: the earliest");
 });

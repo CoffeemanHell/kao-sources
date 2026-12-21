@@ -122,18 +122,20 @@ const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
 const pairs = (song: NdSong, recording: Recording) =>
   song.mbid ? song.mbid === recording.mbid : same(song.title, recording.title) && same(song.artist, recording.artist);
 
-/** The most listened-to recording; on a tie the earliest. */
-const mostListened = async (list: Recording[], ctx: Ctx) => {
-  const counts = await listeners("recording", list.map((r) => r.mbid), ctx?.fetch);
-  return list.toSorted((a, b) => (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0) || (a.date || "9999").localeCompare(b.date || "9999"))[0];
+// A partial date ("1970", "1970-02") sorts after every full date it could be: a known day beats a guess, and the
+// order stays total. No date sorts last.
+const dateKey = (r: Recording) => {
+  const date = r.date || r.year || "9999";
+  return date.length < 10 ? `${date}~` : date;
+};
+const byDate = (a: Recording, b: Recording) => dateKey(a).localeCompare(dateKey(b));
+
+/** The most listened-to recording, on a tie the earliest; past `until` the first by date. */
+const mostListened = async (list: Recording[], ctx: Ctx, until: number) => {
+  const counts = (await optional(listeners("recording", list.map((r) => r.mbid), ctx?.fetch), until)) ?? {};
+  return list.toSorted((a, b) => (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0) || byDate(a, b))[0];
 };
 
-/** Earlier first: by year, then by full date when both have one (a year-only date ties within its year). */
-const byDate = (a: Recording, b: Recording) => {
-  const years = (a.year || "9999").localeCompare(b.year || "9999");
-  if (years || a.date.length < 10 || b.date.length < 10) return years;
-  return a.date.localeCompare(b.date);
-};
 
 /**
  * The song's original: the most listened-to artist among those who put it out as a single, then that artist's
@@ -168,7 +170,7 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   let owned = songs.find((s) => exact.some((r) => pairs(s, r)))
     ?? (original.length ? songs.find((s) => same(s.artist, original[0].artist)) : undefined);
   if (owned) base = exact.find((r) => pairs(owned!, r)) ?? original[0];
-  else if (exact.length) base = original.length ? original[0] : await mostListened(exact, ctx);
+  else if (exact.length) base = original.length ? original[0] : await mostListened(exact, ctx, until);
   else owned = songs[0];
   if (!base && !owned) return [];
   const mbid = base?.mbid ?? owned?.mbid ?? "";
