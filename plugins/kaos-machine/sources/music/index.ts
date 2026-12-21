@@ -140,7 +140,7 @@ const originalOf = async (title: string, singles: Recording[], ctx: Ctx): Promis
   const artist = artists.toSorted((a, b) => (fame[b] ?? 0) - (fame[a] ?? 0))[0];
   const own = (await artistRecordings(title, artist, ctx?.fetch).catch(() => [] as Recording[])).filter((r) => same(r.title, title));
   const takes = own.length ? own : singles.filter((r) => r.artistMbid === artist);
-  const first = takes.map((r) => r.year || "9999").sort()[0];
+  const first = takes.map((r) => r.year || "9999").sort((a, b) => a.localeCompare(b))[0];
   const earliest = takes.filter((r) => (r.year || "9999") === first);
   const best = earliest.length > 1 ? await mostListened(earliest, ctx) : earliest[0];
   return [best, ...takes.filter((r) => r !== best)];
