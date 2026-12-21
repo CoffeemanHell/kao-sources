@@ -16,7 +16,7 @@
       "path": "plugins/kaos-machine",
       "name": "kaos-Machine",
       "description": "Movie, TV, book, game and music cards in one slot. TMDB (API key needed) with the source novel as a tab; books for an ISBN or \"1984 book\"; PC games from Steam, GOG or itch.io and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known; artists and albums from MusicBrainz, songs with lyrics for \"music X\", optionally enriched from your Navidrome.",
-      "version": "1.14.5",
+      "version": "1.14.6",
       "minDegoogVersion": "1.3.0",
       "type": "slot"
     }

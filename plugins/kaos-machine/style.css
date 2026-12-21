@@ -706,3 +706,12 @@ a.imdb-cast-card:hover .imdb-cast-name {
 .media-result a.media-music-link:focus-visible {
   color: var(--text-primary);
 }
+
+/* Long genre lists stop at two lines. */
+.media-line--clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}

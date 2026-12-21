@@ -153,6 +153,28 @@ const PERFORMING = new Set(["instrument", "vocal", "performer"]);
 const LINK_TYPES = ["official homepage", "bandcamp", "discogs", "allmusic", "soundcloud"];
 const MAX_MEMBERS = 30;
 
+/**
+ * Band members, once each: MusicBrainz has one relation per stint and per instrument ("Ian McDonald" five times),
+ * so a name's relations merge into its first year and last year (none while any stint is still open).
+ */
+const membersOf = (relations: any[]): Member[] => {
+  const byName = new Map<string, { name: string; begins: string[]; ends: string[]; open: boolean }>();
+  for (const r of relations) {
+    if (r?.type !== "member of band" || r?.direction !== "backward" || !r?.artist?.name) continue;
+    const name = str(r.artist.name);
+    const key = r.artist.id ? str(r.artist.id) : name;
+    const entry = byName.get(key) ?? { name, begins: [], ends: [], open: false };
+    byName.set(key, entry);
+    if (yearOf(r.begin)) entry.begins.push(yearOf(r.begin));
+    if (yearOf(r.end)) entry.ends.push(yearOf(r.end));
+    else entry.open = true;
+  }
+  const first = (years: string[]) => years.toSorted((a, b) => a.localeCompare(b))[0] ?? "";
+  const last = (years: string[]) => years.toSorted((a, b) => b.localeCompare(a))[0] ?? "";
+  return [...byName.values()].slice(0, MAX_MEMBERS)
+    .map((e): Member => ({ name: e.name, begin: first(e.begins), end: e.open ? "" : last(e.ends) }));
+};
+
 /** The links of LINK_TYPES, http(s) only, one per type. */
 const linksOf = (relations: Relation[]): Link[] => LINK_TYPES.flatMap((type) => {
   const url = str(relations.find((r) => r?.type === type)?.url?.resource);
@@ -201,10 +223,7 @@ export const artistDetails = async (mbid: string, fetcher?: Fetch): Promise<Arti
       const relations: any[] = data.relations ?? [];
       return {
         type: str(data.type), area: str(data.area?.name), beginArea: str(data["begin-area"]?.name),
-        members: relations
-          .filter((r) => r?.type === "member of band" && r?.direction === "backward" && r?.artist?.name)
-          .slice(0, MAX_MEMBERS)
-          .map((r): Member => ({ name: str(r.artist.name), begin: yearOf(r.begin), end: yearOf(r.end) })),
+        members: membersOf(relations),
         links: linksOf(relations),
         wikidata: wikidataOf(relations), genres: allGenres(data.genres),
       };

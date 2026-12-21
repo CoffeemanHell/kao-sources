@@ -7,7 +7,7 @@ import { createDiskStore, MARKER_KEY } from "../plugins/kaos-machine/sources/mus
 import { parseMusicQuery } from "../plugins/kaos-machine/sources/music/query.ts";
 import { forgetHostFailures, resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { configureMusic, initMusic, state as musicState } from "../plugins/kaos-machine/sources/music/state.ts";
-import { albumRelease, searchAlbums, searchArtists, searchRecordings } from "../plugins/kaos-machine/sources/music/musicbrainz.ts";
+import { albumRelease, artistDetails, searchAlbums, searchArtists, searchRecordings } from "../plugins/kaos-machine/sources/music/musicbrainz.ts";
 import { listeners, topRecordings } from "../plugins/kaos-machine/sources/music/listenbrainz.ts";
 import { ndAlbumTracks, ndCover, ndLyrics, ndSearch } from "../plugins/kaos-machine/sources/music/navidrome.ts";
 import { createHash } from "node:crypto";
@@ -793,10 +793,28 @@ test("links: site and Wikipedia/MusicBrainz/ListenBrainz beside the cover, store
     summary: { text: "x", url: "https://en.wikipedia.org/wiki/The_Doors" },
     links: [{ type: "official homepage", url: "https://thedoors.com" }, { type: "bandcamp", url: "https://doors.bandcamp.com" }, { type: "allmusic", url: "https://allmusic.com/a" }] });
   const [hero, rest] = html.split('class="media-hero-text"')[1].split("</div></div>");
-  assert.match(hero, /thedoors\.com[^]*Wikipedia[^]*musicbrainz\.org\/artist\/9efff43b[^]*listenbrainz\.org\/artist\/9efff43b/);
-  assert.doesNotMatch(hero, /bandcamp|allmusic/, "stores are not beside the cover");
+  assert.match(hero, /thedoors\.com[^]*Wikipedia[^]*listenbrainz\.org\/artist\/9efff43b/);
+  const line = hero.slice(hero.indexOf("media-line--muted"));
+  assert.doesNotMatch(line, /bandcamp|allmusic|MusicBrainz/, "logos and stores are not in the links line");
   const row = html.slice(html.indexOf("media-music-links"));
+  assert.match(row, /musicbrainz\.org\/artist\/9efff43b[^]*aria-label="MusicBrainz"[^]*<svg/, "MusicBrainz first, as a logo");
   assert.match(row, /doors\.bandcamp\.com[^]*<svg[^]*fill="currentColor"/, "a logo in the text colour");
   assert.match(row, /media-music-link--text[^>]*>AllMusic</, "no logo: its name");
   assert.doesNotMatch(row, /thedoors\.com/, "the site stays beside the cover only");
+});
+
+test("members: one row per person, stints merged; genres clamp to two lines", async () => {
+  const html = renderArtist({ mbid: "", name: "King Crimson", genres: ["a", "b"], country: "", begin: "", end: "", image: "", popular: [], origin: "", links: [], summary: null,
+    members: [{ name: "Ian McDonald", begin: "1968", end: "1969" }] });
+  assert.match(html, /media-line--clamp" title="a, b"/);
+
+  freshMusic();
+  await musicState.disk.clear();
+  const stint = (id, name, begin, end) => ({ type: "member of band", direction: "backward", artist: { id, name }, begin, end });
+  const fetcher = async () => new Response(JSON.stringify({ relations: [
+    stint("i", "Ian McDonald", "1968", "1969"), stint("i", "Ian McDonald", "1968", "1969"), stint("r", "Robert Fripp", "1968", "1974"),
+    stint("i", "Ian McDonald", "1974", "1974"), stint("r", "Robert Fripp", "1981", null),
+  ] }));
+  const details = await artistDetails("11111111-2222-3333-4444-555555555555", fetcher);
+  assert.deepEqual(details.members, [{ name: "Ian McDonald", begin: "1968", end: "1974" }, { name: "Robert Fripp", begin: "1968", end: "" }]);
 });
