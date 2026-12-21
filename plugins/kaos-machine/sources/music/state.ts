@@ -1,0 +1,54 @@
+import { createStore, type Ttl } from "../../core/cache.ts";
+import type { Settings, Store, UseCache } from "../../core/types.ts";
+import { createDiskStore } from "./disk-cache.ts";
+
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const ttl = (hit: number, miss: number, error: number): Ttl => ({ hit, miss, error });
+
+/** Outside data barely changes: kept for weeks so the plugin sends MusicBrainz as little as it can. */
+export const TTL = Object.freeze({
+  search: ttl(30 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
+  entity: ttl(60 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
+  popularity: ttl(30 * DAY_MS, 30 * DAY_MS, 10 * MINUTE_MS),
+  lyrics: ttl(60 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
+  // The owner's own library changes; it is never written to disk.
+  navidrome: ttl(DAY_MS, DAY_MS, MINUTE_MS),
+});
+
+export const DEFAULT_MIN_LISTENERS = 1000;
+
+export type Navidrome = { url: string; user: string; password: string };
+
+export const state: {
+  minListeners: number;
+  showLyrics: boolean;
+  navidrome: Navidrome | null;
+  disk: Store;
+  memory: Store;
+} = {
+  minListeners: DEFAULT_MIN_LISTENERS,
+  showLyrics: true,
+  navidrome: null,
+  disk: createStore(null, "ext:kaos-machine:music-disk", TTL.entity.hit),
+  memory: createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit),
+};
+
+/** degoog's useCache holds the marker that ties the disk store to degoog's "clear cache", and the Navidrome answers. */
+export const initMusic = (useCache?: UseCache | null) => {
+  const marker = createStore(useCache, "ext:kaos-machine:music", 365 * DAY_MS);
+  state.disk = createDiskStore("music", marker);
+  state.memory = createStore(useCache, "ext:kaos-machine:navidrome", TTL.navidrome.hit);
+};
+
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+
+export const configureMusic = (settings: Settings) => {
+  const listeners = Number.parseInt(String(settings?.minListeners), 10);
+  state.minListeners = listeners >= 0 ? listeners : DEFAULT_MIN_LISTENERS;
+  state.showLyrics = !(settings?.showLyrics === false || settings?.showLyrics === "false");
+  const url = text(settings?.navidromeUrl).replace(/\/+$/, "");
+  const user = text(settings?.navidromeUser);
+  const password = typeof settings?.navidromePassword === "string" ? settings.navidromePassword : "";
+  state.navidrome = /^https?:\/\//i.test(url) && user && password ? { url, user, password } : null;
+};
