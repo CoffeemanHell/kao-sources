@@ -48,7 +48,8 @@ export const configureMusic = (settings: Settings) => {
   const listeners = Number.parseInt(String(settings?.minListeners), 10);
   state.minListeners = listeners >= 0 ? listeners : DEFAULT_MIN_LISTENERS;
   state.showLyrics = !(settings?.showLyrics === false || settings?.showLyrics === "false");
-  const url = text(settings?.navidromeUrl).replace(/\/+$/, "");
+  let url = text(settings?.navidromeUrl);
+  while (url.endsWith("/")) url = url.slice(0, -1);
   const user = text(settings?.navidromeUser);
   const password = typeof settings?.navidromePassword === "string" ? settings.navidromePassword : "";
   const navidrome = /^https?:\/\//i.test(url) && user && password ? { url, user, password } : null;

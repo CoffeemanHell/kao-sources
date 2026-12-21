@@ -21,10 +21,11 @@ const COVER_SIZE = "300";
 const MAX_COVER_BYTES = 300 * 1024;
 const TIMEOUT_MS = 4000;
 
-const str = (value: unknown) => (value == null ? "" : String(value));
+const str = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 const genresOf = (item: any): string[] => {
   const named = (item?.genres ?? []).map((g: any) => str(g?.name)).filter(Boolean);
-  return named.length ? named : str(item?.genre) ? [str(item.genre)] : [];
+  if (named.length) return named;
+  return str(item?.genre) ? [str(item.genre)] : [];
 };
 
 /** The endpoint's URL with token auth (u, t = md5(password + salt), s); never logged or shown. */
@@ -33,7 +34,8 @@ const endpoint = (method: string, params: Record<string, string>) => {
   if (!server) return null;
   const salt = randomBytes(6).toString("hex");
   const query = new URLSearchParams({
-    ...params, u: server.user, s: salt, t: createHash("md5").update(server.password + salt).digest("hex"),
+    // The Subsonic protocol fixes this token as md5(password + salt); there is no other hash to choose.
+    ...params, u: server.user, s: salt, t: createHash("md5").update(server.password + salt).digest("hex"), // NOSONAR
     v: "1.16.1", c: "kaos-machine", f: "json",
   });
   return `${server.url}/rest/${method}?${query}`;

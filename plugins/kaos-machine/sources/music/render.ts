@@ -15,9 +15,20 @@ export type SongView = {
 
 const clock = (seconds: number) => (seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}` : "");
 const genres = (list: string[]) => esc(list.slice(0, 3).join(", "));
-const link = (kind: string, mbid: string) => (mbid ? `${MUSICBRAINZ}/${kind}/${mbid}` : undefined);
-const list = (items: string[]) => `<ol class="media-list">${items.map((item) => `<li>${item}</li>`).join("")}</ol>`;
-const line = (key: string, value: string) => (value ? `<div class="media-line">${labelled(t(`music.${key}`), esc(value))}</div>` : "");
+const link = (kind: string, mbid: string) => (mbid ? [MUSICBRAINZ, kind, mbid].join("/") : undefined);
+const list = (items: string[]) => {
+  const rows = items.map((item) => `<li>${item}</li>`).join("");
+  return `<ol class="media-list">${rows}</ol>`;
+};
+const line = (key: string, value: string) => {
+  if (!value) return "";
+  const label = t(`music.${key}`);
+  return `<div class="media-line">${labelled(label, esc(value))}</div>`;
+};
+const trackRow = (track: Track) => {
+  const length = track.lengthMs ? ` <span class="media-label">${clock(track.lengthMs / 1000)}</span>` : "";
+  return esc(track.title) + length;
+};
 
 export const artistLabel = (artist: ArtistView) => `${artist.name} (Artist)`;
 export const albumLabel = (album: AlbumView) => (album.year ? `${album.title} (Album, ${album.year})` : `${album.title} (Album)`);
@@ -40,8 +51,7 @@ export const renderAlbum = (album: AlbumView) =>
     href: link("release-group", album.mbid),
     lines: [line("by", album.artist)],
     body: album.tracks.length
-      ? accordion(t("music.tracks"), String(album.tracks.length), list(album.tracks.map((track) =>
-        `${esc(track.title)}${track.lengthMs ? ` <span class="media-label">${clock(track.lengthMs / 1000)}</span>` : ""}`)))
+      ? accordion(t("music.tracks"), String(album.tracks.length), list(album.tracks.map(trackRow)))
       : "",
   });
 

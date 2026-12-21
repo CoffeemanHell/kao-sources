@@ -20,12 +20,15 @@ type Tag = { name?: string; count?: number };
 type Credit = { name?: string; joinphrase?: string };
 
 /** Lucene: the phrase goes in quotes, so only quotes and backslashes need escaping. */
-const phrase = (field: string, value: string) => `${field}:"${value.replaceAll(/["\\]/g, String.raw`\$&`)}"`;
+const phrase = (field: string, value: string) => {
+  const escaped = value.replaceAll(/["\\]/g, (char) => `\\${char}`);
+  return `${field}:"${escaped}"`;
+};
 
 const genresOf = (tags: Tag[] | undefined) =>
   (tags ?? []).filter((tag) => tag?.name).toSorted((a, b) => (b.count ?? 0) - (a.count ?? 0)).slice(0, MAX_GENRES).map((tag) => String(tag.name));
 const creditOf = (credits: Credit[] | undefined) => (credits ?? []).map((c) => `${c?.name ?? ""}${c?.joinphrase ?? ""}`).join("").trim();
-const yearOf = (date: unknown) => String(date ?? "").slice(0, 4);
+const yearOf = (date: unknown) => (typeof date === "string" ? date.slice(0, 4) : "");
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 
 const isBusy = (error: unknown) => /\b503\b|paused/.test(String((error as Error)?.message));

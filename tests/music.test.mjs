@@ -113,6 +113,8 @@ test("musicbrainz and listenbrainz answers are cached on disk", async () => {
   await searchArtists("radiohead", fetcher);
   assert.equal(log.filter((u) => u.includes("/ws/2/artist?")).length, 1);
   assert.match(log[0], /query=artist%3A%22Radiohead%22/);
+  await searchArtists('Say "Hi" \\o/', fetcher);
+  assert.ok(log.at(-1).includes(encodeURIComponent('artist:"Say \\"Hi\\" \\\\o/"')), "quotes and backslashes are escaped inside the phrase");
 
   assert.deepEqual(await listeners("artist", [RADIOHEAD, "unknown"], fetcher), { [RADIOHEAD]: 500000, unknown: 0 });
   assert.deepEqual(await listeners("artist", [RADIOHEAD], fetcher), { [RADIOHEAD]: 500000 });
