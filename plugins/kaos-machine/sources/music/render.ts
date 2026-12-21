@@ -48,6 +48,16 @@ const years = (begin: string, end: string) => [begin, end].filter(Boolean).join(
 /** `label` is HTML: escaped text, or a {{ t:… }} tag degoog fills in. */
 const anchor = (href: string, label: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`;
 
+const plainList = (rows: string[]) => {
+  const items = rows.map((row) => "<li>" + row + "</li>").join("");
+  return `<ul class="media-list media-list--plain">${items}</ul>`;
+};
+
+const memberRow = (m: Member) => {
+  const span = years(m.begin, m.end);
+  return span ? esc(m.name) + ' <span class="media-label">' + esc(span) + "</span>" : esc(m.name);
+};
+
 /** The whole genre list, when the meta line had room for only the first few. */
 const genreBody = (list: string[]) =>
   list.length > TOP_GENRES ? accordion(t("music.genres"), String(list.length), `<div class="media-line">${esc(list.join(", "))}</div>`) : "";
@@ -57,7 +67,7 @@ const creditsBody = (credits: Credits) => {
     ...credits.roles.map(({ role, names }) => labelled(t(`music.role.${role.replaceAll(" ", "")}`), esc(names.join(", ")))),
     ...credits.performers.map(({ name, parts }) => labelled(esc(name), esc(parts.join(", "))) || esc(name)),
   ];
-  return rows.length ? accordion(t("music.credits"), "", `<ul class="media-list media-list--plain">${rows.map((row) => `<li>${row}</li>`).join("")}</ul>`) : "";
+  return rows.length ? accordion(t("music.credits"), "", plainList(rows)) : "";
 };
 
 const linksLine = (links: Link[], summary: Summary | null) => {
@@ -83,8 +93,7 @@ export const renderArtist = (artist: ArtistView) =>
     body: [
       artist.popular.length ? accordion(t("music.popular"), String(artist.popular.length), list(artist.popular.map((title) => esc(title)))) : "",
       artist.members.length
-        ? accordion(t("music.members"), String(artist.members.length), `<ul class="media-list media-list--plain">${artist.members
-          .map((m) => `<li>${esc(m.name)}${years(m.begin, m.end) ? ` <span class="media-label">${esc(years(m.begin, m.end))}</span>` : ""}</li>`).join("")}</ul>`)
+        ? accordion(t("music.members"), String(artist.members.length), plainList(artist.members.map(memberRow)))
         : "",
       genreBody(artist.genres),
     ].join(""),

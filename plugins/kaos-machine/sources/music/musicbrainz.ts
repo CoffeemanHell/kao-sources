@@ -104,6 +104,20 @@ const MAX_MEMBERS = 30;
 
 type Relation = { type?: string; attributes?: string[]; artist?: { name?: string }; url?: { resource?: string } };
 
+const NOT_A_PART = new Set(["lead vocals", "additional", "guest", "solo"]);
+
+/** What a performer did: the instrument, or the kind of vocals. */
+const partOf = (rel: Relation) => {
+  const attributes = (rel.attributes ?? []).filter((a) => typeof a === "string");
+  if (rel.type === "vocal") return attributes.find((a) => a.includes("vocal")) ?? "vocals";
+  return attributes.find((a) => !NOT_A_PART.has(a)) ?? "";
+};
+
+const addTo = (map: Map<string, Set<string>>, key: string, value: string) => {
+  if (!map.has(key)) map.set(key, new Set());
+  if (value) map.get(key)!.add(value);
+};
+
 /** Credits from artist relations, duplicates dropped; a performer's part is its instrument, or "vocals". */
 export const creditsOf = (relations: Relation[]): Credits => {
   const roles = new Map<string, Set<string>>();
@@ -112,15 +126,8 @@ export const creditsOf = (relations: Relation[]): Credits => {
     const name = str(rel?.artist?.name);
     const type = str(rel?.type);
     if (!name || !type) continue;
-    if (PERFORMING.has(type)) {
-      const parts = (rel.attributes ?? []).filter((a) => typeof a === "string" && !["lead vocals", "additional", "guest", "solo"].includes(a));
-      const part = type === "vocal" ? (rel.attributes ?? []).find((a) => /vocal/.test(a)) ?? "vocals" : parts[0] ?? "";
-      if (!performers.has(name)) performers.set(name, new Set());
-      if (part) performers.get(name)!.add(part);
-    } else if (ROLES.includes(type)) {
-      if (!roles.has(type)) roles.set(type, new Set());
-      roles.get(type)!.add(name);
-    }
+    if (PERFORMING.has(type)) addTo(performers, name, partOf(rel));
+    else if (ROLES.includes(type)) addTo(roles, type, name);
   }
   return {
     roles: ROLES.filter((role) => roles.has(role)).map((role) => ({ role, names: [...roles.get(role)!] })),
