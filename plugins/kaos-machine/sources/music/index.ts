@@ -23,6 +23,7 @@ const MUSIC_BUDGET_MS = 7000;
 // What MusicBrainz's first searches leave of it: a busy one (three tries, each after a pause) must not eat the time
 // the fallbacks (Wikidata, the other search) and the card's details need.
 const FALLBACK_MS = 2500;
+const NO_ND: Awaited<ReturnType<typeof ndSearch>> = { artists: [], albums: [], songs: [] };
 // The original upload, the best Cover Art Archive has; degoog's image proxy takes up to 25 MB.
 const COVER_ART = (mbid: string) => `https://coverartarchive.org/release-group/${mbid}/front`;
 
@@ -91,7 +92,7 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
   detailsTask.catch(() => {});
   const [popular, image, details, summary] = await Promise.all([
     mbid ? optional(topRecordings(mbid, ctx?.fetch), until).then((top) => top ?? []) : [],
-    nd?.coverArt ? ndCover(nd.coverArt, ctx?.fetch) : "",
+    nd?.coverArt ? optional(ndCover(nd.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
     optional(detailsTask, until),
     summaryOf("P434", mbid, detailsTask, ctx, until),
   ]);
@@ -121,8 +122,9 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
     : releaseTask.catch(() => null).then((release) => groupDetails(release?.groupMbid || nd?.mbid || "", ctx?.fetch));
   groupTask.catch(() => {});
   const [ndTracks, ndArt, release, group, summary] = await Promise.all([
-    nd ? ndAlbumTracks(nd.id, ctx?.fetch) : [],
-    nd?.coverArt ? ndCover(nd.coverArt, ctx?.fetch) : "",
+    // A slow Navidrome costs its tracks and cover, never the whole source (degoog drops it past 9 s).
+    nd ? optional(ndAlbumTracks(nd.id, ctx?.fetch), until).then((tracks) => tracks ?? []) : [],
+    nd?.coverArt ? optional(ndCover(nd.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
     // A busy MusicBrainz costs the track list and credits, never the whole card.
     optional(releaseTask, until),
     optional(groupTask, until),
@@ -143,10 +145,11 @@ const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   const searchBy = until - FALLBACK_MS;
   const [artists, albums, nd] = await Promise.all([
     optional(searchArtists(title, ctx?.fetch), searchBy), optional(searchAlbums(title, ctx?.fetch), searchBy).then((found) => found ?? []),
-    ndSearch(title, "plain", ctx?.fetch),
+    optional(ndSearch(title, "plain", ctx?.fetch), searchBy).then((found) => found ?? NO_ND),
   ]);
   // A busy MusicBrainz (null, not "none"): Wikidata names the artist and its MBID; the details come later or from the cache.
-  const fallback = artists ? null : await optional(wikiArtist(title, ctx?.fetch), until);
+  // Half the fallback time at most: the album card still needs its own lookups.
+  const fallback = artists ? null : await optional(wikiArtist(title, ctx?.fetch), until - FALLBACK_MS / 2);
   const wikiHits = fallback ? [{ mbid: fallback.mbid, name: fallback.name, country: "", type: "", begin: "", end: "", genres: [] }] : [];
   const artistHits = artists ? artists.filter((a) => same(a.name, title)) : wikiHits;
   const ndArtist = nd.artists.find((a) => same(a.name, title));
@@ -216,7 +219,7 @@ const originalOf = async (title: string, singles: Recording[], known: WikiArtist
 
 const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
   const [singles, nd, known] = await Promise.all([
-    optional(searchSingles(title, ctx?.fetch), until - FALLBACK_MS), ndSearch(title, "track", ctx?.fetch), optional(songArtist(title, ctx?.fetch), until),
+    optional(searchSingles(title, ctx?.fetch), until - FALLBACK_MS), optional(ndSearch(title, "track", ctx?.fetch), until - FALLBACK_MS).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
   ]);
   const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => same(r.title, title)), known, ctx, until) : [];
   // Neither names the original (an album track, only live, or a busy MusicBrainz): the most listened-to of
@@ -234,17 +237,18 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   else if (exact.length) base = original.length ? original[0] : await mostListened(exact, ctx, until);
   else owned = songs[0];
   if (!base && !owned) return [];
-  const mbid = base?.mbid ?? owned?.mbid ?? "";
+  // Wikidata's stand-in has no MBID ("", not undefined): the owner's tagged one then wins.
+  const mbid = base?.mbid || owned?.mbid || "";
   const view = {
     mbid, title: owned?.title ?? base!.title, artist: pick(owned?.artist, base?.artist ?? ""), album: pick(owned?.album, base?.album ?? ""),
     year: pick(owned?.year, base?.year ?? ""), durationS: owned?.durationS || Math.round((base?.lengthMs ?? 0) / 1000),
     genres: owned?.genres ?? [], cover: "", lyrics: null as Awaited<ReturnType<typeof findLyrics>>, credits: NO_CREDITS,
   };
   // Credits, genres and the ISRC lyrics need come in one lookup, inside the deadline.
-  const detailsTask = recordingDetails(base?.mbid ?? "", ctx?.fetch);
+  const detailsTask = recordingDetails(mbid, ctx?.fetch);
   detailsTask.catch(() => {});
   const [cover, lyrics, details, group] = await Promise.all([
-    owned?.coverArt ? ndCover(owned.coverArt, ctx?.fetch) : "",
+    owned?.coverArt ? optional(ndCover(owned.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
     state.showLyrics
       ? optional((async () => {
         const isrc = base?.isrc || (await detailsTask.catch(() => null))?.isrc || "";

@@ -180,6 +180,19 @@ test("a cache reset drops in-flight loads, so the next lookup runs fresh", async
   assert.equal(await cachedIn(store, "k", async () => "fresh", ttl), "fresh");
 });
 
+test("a load begun before a cache reset never writes its answer into the cleared store", async () => {
+  const { cachedIn, createStore, forgetInflight } = await import("../plugins/kaos-machine/core/cache.ts");
+  const store = createStore(null, "g", 1000);
+  const ttl = { hit: 1000, miss: 1000, error: 0 };
+  let release;
+  const old = cachedIn(store, "k", () => new Promise((resolve) => { release = resolve; }), ttl);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  forgetInflight(store);
+  release("before the clear");
+  assert.equal(await old, "before the clear", "its waiting caller still gets it");
+  assert.equal(await cachedIn(store, "k", async () => "after", ttl), "after", "but the next lookup runs fresh");
+});
+
 test("Wikimedia requests run at most four at a time; other hosts are not held back", async () => {
   let active = 0;
   let most = 0;

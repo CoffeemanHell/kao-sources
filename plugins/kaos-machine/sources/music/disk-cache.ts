@@ -1,5 +1,6 @@
 // Music lookups are kept for weeks, longer than degoog's memory cache lives (it is emptied on every restart).
 import { readStored, removeStored, writeStored } from "../../core/disk-store.ts";
+import { forgetInflight } from "../../core/cache.ts";
 import { debug } from "../../core/log.ts";
 import type { Store } from "../../core/types.ts";
 import { VERSION } from "../../core/version.ts";
@@ -60,6 +61,8 @@ export const createDiskStore = (
     await ready;
     if (await marker.get(MARKER_KEY).catch(() => 1)) return;
     entries.clear();
+    // Lookups begun before the clear must not write their answers back.
+    forgetInflight(self);
     if (timer) clearTimeout(timer);
     timer = null;
     // The file goes first: a restart would otherwise bring the cleared entries back. If it cannot be removed, the
@@ -73,7 +76,7 @@ export const createDiskStore = (
     await markerSet();
   };
 
-  return {
+  const self: Store & { flush: () => Promise<void> } = {
     async get(key) {
       await followClear();
       const entry = entries.get(key);
@@ -96,4 +99,5 @@ export const createDiskStore = (
     },
     flush,
   };
+  return self;
 };

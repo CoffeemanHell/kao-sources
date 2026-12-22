@@ -37,9 +37,16 @@ export const findLyrics = async (track: LyricsTrack, fetcher?: Fetch): Promise<L
   }
   const key = `lyrics:${JSON.stringify([track.isrc, track.artist.toLowerCase(), track.title.toLowerCase(), track.album.toLowerCase(), Math.round(track.durationS)])}`;
   return cachedIn(state.disk, key, async (): Promise<Lyrics | null> => {
-    const red = await fromLrcRed(track.isrc, fetcher).catch(() => "");
+    let failed: unknown = null;
+    const red = await fromLrcRed(track.isrc, fetcher).catch((error) => {
+      failed = error;
+      return "";
+    });
     if (red) return { text: red, source: "lrc.red" };
     const lib = await fromLrclib(track, fetcher);
-    return lib ? { text: lib, source: "lrclib" } : null;
+    if (lib) return { text: lib, source: "lrclib" };
+    // lrc.red failed and lrclib has none: a failure (retried soon, stale lyrics kept), not "no lyrics" for a week.
+    if (failed) throw failed;
+    return null;
   }, TTL.lyrics);
 };

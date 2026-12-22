@@ -41,8 +41,16 @@ export const isEntry = (value: unknown): value is { value: unknown; fetchedAt?: 
 
 const inflight = new WeakMap<Store, Map<string, Promise<unknown>>>();
 
-/** After a cache reset, lookups start fresh; a running load still settles into its own (detached) map. */
-export const forgetInflight = (store: Store) => inflight.delete(store);
+const generations = new WeakMap<Store, number>();
+
+/**
+ * After a cache reset, lookups start fresh, and a load begun before it settles without writing: its answer still
+ * reaches the callers already waiting, but never refills the cleared store.
+ */
+export const forgetInflight = (store: Store) => {
+  inflight.delete(store);
+  generations.set(store, (generations.get(store) ?? 0) + 1);
+};
 
 /**
  * The stored answer for `key`, else `load()` once (callers asking meanwhile share it).
@@ -70,6 +78,7 @@ export const cachedIn = async <T>(
   }
   const pending = running.get(key);
   if (pending) return pending as Promise<T | null>;
+  const generation = generations.get(store) ?? 0;
   const task = (async () => {
     let value: T | null = stale;
     let ms = ttl.error;
@@ -89,7 +98,8 @@ export const cachedIn = async <T>(
     const now = Date.now();
     const freshUntil = Math.min(now + ms, staleUntil ?? Infinity);
     const keep = staleUntil === undefined ? ms : staleUntil - now;
-    if (ms > 0 && keep > 0) await store.set(key, { value, freshUntil, staleUntil }, keep).catch(() => {});
+    const current = (generations.get(store) ?? 0) === generation;
+    if (current && ms > 0 && keep > 0) await store.set(key, { value, freshUntil, staleUntil }, keep).catch(() => {});
     return value;
   })().finally(() => running.delete(key));
   running.set(key, task);

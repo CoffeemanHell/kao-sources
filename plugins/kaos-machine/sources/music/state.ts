@@ -1,4 +1,4 @@
-import { createStore, type Ttl } from "../../core/cache.ts";
+import { createStore, forgetInflight, type Ttl } from "../../core/cache.ts";
 import type { Settings, Store, UseCache } from "../../core/types.ts";
 import { createDiskStore } from "./disk-cache.ts";
 
@@ -45,9 +45,11 @@ const followingClear = (store: Store, marker: Store, key: string): Store => {
   const follow = async () => {
     if (await marker.get(key).catch(() => 1)) return;
     await store.clear?.();
+    // Lookups begun before the clear must not write their answers back.
+    forgetInflight(self);
     await marker.set(key, 1, MARKER_TTL_MS).catch(() => {});
   };
-  return {
+  const self: Store = {
     async get(k) {
       await follow();
       return store.get(k);
@@ -58,6 +60,7 @@ const followingClear = (store: Store, marker: Store, key: string): Store => {
     },
     clear: async () => store.clear?.(),
   };
+  return self;
 };
 
 /** degoog's useCache holds the markers that tie the disk store and the Navidrome answers to degoog's "clear cache". */

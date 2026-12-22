@@ -354,6 +354,13 @@ test("lyrics come from Navidrome, then lrc.red by ISRC, then lrclib", async () =
   freshMusic();
   assert.equal(await findLyrics({ ...track, isrc: "" }, musicStub().fetcher), null);
 
+  freshMusic();
+  await musicState.disk.clear();
+  const flaky = async (url, init) => (String(url).startsWith("https://lrc.red/") ? new Response("", { status: 503 }) : musicStub().fetcher(url, init));
+  assert.equal(await findLyrics({ ...track, title: "Flaky" }, flaky), null);
+  const kept = await musicState.disk.get(`lyrics:${JSON.stringify([track.isrc, "radiohead", "flaky", "pablo honey", 239])}`);
+  assert.ok(kept.freshUntil - Date.now() < 60 * 60 * 1000, "a failed lrc.red is retried soon, not a week of \"no lyrics\"");
+
   freshMusic(ND);
   const nd = navidromeStub();
   const [song] = (await ndSearch("creep", "track", nd.fetcher)).songs;
