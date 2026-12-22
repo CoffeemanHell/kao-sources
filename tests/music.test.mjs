@@ -33,6 +33,8 @@ test("music query: plain searches artists and albums, a music word asks for a so
   assert.deepEqual(parseMusicQuery("album"), { kind: "plain", title: "album" }, "a lone word is a title");
 });
 
+/** By host, not substring: "evil.example/?wikidata.org" is not Wikidata. */
+const isWikidata = (url) => new URL(String(url)).hostname === "www.wikidata.org";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("music disk store survives restarts and follows degoog's cache clear", async () => {
@@ -345,7 +347,7 @@ test("lyrics come from Navidrome, then lrc.red by ISRC, then lrclib", async () =
   freshMusic();
   const lib = musicStub({ lrclib: "From lrclib" });
   assert.deepEqual(await findLyrics(track, lib.fetcher), { text: "From lrclib", source: "lrclib" });
-  const asked = new URL(lib.log.find((u) => u.startsWith("https://lrclib.net")));
+  const asked = new URL(lib.log.find((u) => u.startsWith("https://lrclib.net/")));
   assert.equal(asked.searchParams.get("track_name"), "Creep");
   assert.equal(asked.searchParams.get("duration"), "239");
 
@@ -621,7 +623,7 @@ test("review fixes: summaries without spaces keep their text, an oversized Navid
   const qid = "Q1";
   const fetcher = async (url) => {
     const u = String(url);
-    if (u.includes("wikidata.org")) return new Response(JSON.stringify({ entities: { Q1: { sitelinks: { enwiki: { title: "X" } } } } }));
+    if (isWikidata(u)) return new Response(JSON.stringify({ entities: { Q1: { sitelinks: { enwiki: { title: "X" } } } } }));
     return new Response(JSON.stringify({ type: "standard", extract: long, content_urls: { desktop: { page: "https://en.wikipedia.org/wiki/X" } } }));
   };
   const summary = await wikiSummary(qid, "en", fetcher);
@@ -851,7 +853,7 @@ test("song search: Wikidata's best-known song names the original artist, though 
   });
   const make = (busy) => async (url, init = {}) => {
     const u = String(url);
-    if (u.includes("wikidata.org")) return wiki(u);
+    if (isWikidata(u)) return wiki(u);
     if (u.startsWith("https://musicbrainz.org/") && busy) return new Response("busy", { status: 503 });
     if (u.includes("/ws/2/recording?")) {
       const q = new URL(u).searchParams.get("query");
@@ -880,7 +882,7 @@ test("plain search: a busy MusicBrainz artist search falls back on Wikidata; art
   await musicState.disk.clear();
   const busyArtists = async (url) => {
     const u = String(url);
-    if (u.includes("wikidata.org") && new URL(u).searchParams.get("action") !== "query") return wiki(u);
+    if (isWikidata(u) && new URL(u).searchParams.get("action") !== "query") return wiki(u);
     if (u.includes("/ws/2/artist?")) return new Response("busy", { status: 503 });
     if (u.includes("/ws/2/release-group?")) return new Response(JSON.stringify({ "release-groups": [] }));
     return new Response("", { status: 404 });
@@ -900,11 +902,11 @@ test("plain search: a busy MusicBrainz artist search falls back on Wikidata; art
   const busySplit = async (url, init) => {
     const u = String(url);
     const params = new URL(u).searchParams;
-    if (u.includes("wikidata.org") && params.get("list") === "search" && params.get("srsearch").includes("haswbstatement:P436 ")) return new Response("", { status: 404 });
-    if (u.includes("wikidata.org") && params.get("list") === "search") {
+    if (isWikidata(u) && params.get("list") === "search" && params.get("srsearch").includes("haswbstatement:P436 ")) return new Response("", { status: 404 });
+    if (isWikidata(u) && params.get("list") === "search") {
       return new Response(JSON.stringify({ query: { search: params.get("srsearch") === "sezen aksu gülümse haswbstatement:P436" ? [{ title: "Q1" }] : [] } }));
     }
-    if (u.includes("wikidata.org") && params.get("action") === "wbgetentities" && params.get("ids") === "Q1") {
+    if (isWikidata(u) && params.get("action") === "wbgetentities" && params.get("ids") === "Q1") {
       return new Response(JSON.stringify({ entities: { Q1: { labels: { en: { value: "Gülümse" } }, descriptions: { en: { value: "1991 studio album by Sezen Aksu" } },
         claims: { P436: [claim(GULUMSE)], P577: [claim({ time: "+1991-00-00T00:00:00Z" })] } } } }));
     }
