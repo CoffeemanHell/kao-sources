@@ -26,6 +26,8 @@ export const createDiskStore = (
 ): Store & { flush(): Promise<void> } => {
   let entries = new Map<string, Entry>();
   let timer: ReturnType<typeof setTimeout> | null = null;
+  // Clears handled so far: a write that saw another call handle one while it waited drops its answer.
+  let clears = 0;
   const markerSet = () => marker.set(MARKER_KEY, 1, MARKER_TTL_MS).catch(() => {});
   const ready = (async () => {
     await markerSet();
@@ -61,6 +63,7 @@ export const createDiskStore = (
   const followClear = async (): Promise<boolean> => {
     await ready;
     if (await marker.get(MARKER_KEY).catch(() => 1)) return false;
+    clears++;
     entries.clear();
     // Lookups begun before the clear must not write their answers back.
     forgetInflight(self);
@@ -89,7 +92,8 @@ export const createDiskStore = (
     },
     async set(key, value, ttl = MARKER_TTL_MS) {
       // A write that is the first to see a clear comes from a lookup begun before it: dropped, not restored.
-      if (await followClear()) return;
+      const before = clears;
+      if ((await followClear()) || clears !== before) return;
       entries.delete(key);
       if (entries.size >= maxEntries) entries.delete(entries.keys().next().value as string);
       entries.set(key, { value, expires: Date.now() + ttl });

@@ -44,6 +44,8 @@ const MARKER_TTL_MS = 365 * DAY_MS;
 const followingClear = (store: Store, marker: Store, key: string): Store => {
   // A missing marker before any was seen is a fresh start (a restart), not a clear.
   let seen = false;
+  // Clears handled so far: a write that saw another call handle one while it waited drops its answer.
+  let clears = 0;
   /** true when this call found and handled a clear that came after a marker was seen. */
   const follow = async () => {
     if (await marker.get(key).catch(() => 1)) {
@@ -55,6 +57,7 @@ const followingClear = (store: Store, marker: Store, key: string): Store => {
     forgetInflight(self);
     await marker.set(key, 1, MARKER_TTL_MS).catch(() => {});
     const crossed = seen;
+    if (crossed) clears++;
     seen = true;
     return crossed;
   };
@@ -65,7 +68,8 @@ const followingClear = (store: Store, marker: Store, key: string): Store => {
     },
     async set(k, value, ttlMs) {
       // A write that is the first to see a clear comes from a lookup begun before it: dropped, not restored.
-      if (await follow()) return;
+      const before = clears;
+      if ((await follow()) || clears !== before) return;
       return store.set(k, value, ttlMs);
     },
     clear: async () => store.clear?.(),

@@ -962,3 +962,38 @@ test("editions and catalog numbers: a remaster's title is the album's, MusicBrai
   const fetcher = async () => new Response(JSON.stringify({ "label-info": [{ label: { name: "Virgin" }, "catalog-number": "[none]" }], media: [] }));
   assert.deepEqual((await albumRelease("rel-none", fetcher)).labels, ["Virgin"]);
 });
+
+test("a write whose marker check is overtaken by another call's clear drops its answer, in both music stores", async () => {
+  // A marker whose next read can be held: the write reads "present", another call then handles the clear.
+  const gated = () => {
+    const inner = createStore(null, `gate-${Math.random()}`, 60_000);
+    let hold = null;
+    return {
+      holdNext() { let release; hold = new Promise((resolve) => { release = resolve; }); return () => release(); },
+      async get(key) { const value = await inner.get(key); if (hold) { const wait = hold; hold = null; await wait; } return value; },
+      set: (key, value, ttl) => inner.set(key, value, ttl),
+      clear: () => inner.clear(),
+    };
+  };
+  const ttl = { hit: 60_000, miss: 60_000, error: 0 };
+  const race = async (store, marker) => {
+    await store.get("warm");
+    const release = marker.holdNext();
+    const write = store.set("r", { value: "old" }, 60_000);
+    await sleep(0);
+    await marker.clear();
+    await store.get("other");
+    release();
+    await write;
+    return store.get("r");
+  };
+  const diskMarker = gated();
+  assert.equal(await race(createDiskStore("music-overtaken", diskMarker), diskMarker), null, "disk store");
+
+  const ndMarker = gated();
+  initMusic(() => ndMarker);
+  configureMusic(ND);
+  await musicState.memory.set("seen", 1);
+  assert.equal(await race(musicState.memory, ndMarker), null, "Navidrome memory store");
+  assert.equal(await cachedIn(musicState.memory, "r", async () => "fresh", ttl), "fresh");
+});
