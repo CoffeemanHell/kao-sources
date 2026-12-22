@@ -12,7 +12,7 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { wikidataOf, wikiSummary } from "./wiki.ts";
+import { songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
 import { parseMusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
@@ -20,6 +20,9 @@ import { configureMusic, DEFAULT_MIN_LISTENERS, initMusic, state } from "./state
 
 // Under index.ts's 9 s budget, with MusicBrainz's one request a second; lyrics get what is left.
 const MUSIC_BUDGET_MS = 7000;
+// What MusicBrainz's first searches leave of it: a busy one (three tries, each after a pause) must not eat the time
+// the fallbacks (Wikidata, the other search) and the card's details need.
+const FALLBACK_MS = 2500;
 // The original upload, the best Cover Art Archive has; degoog's image proxy takes up to 25 MB.
 const COVER_ART = (mbid: string) => `https://coverartarchive.org/release-group/${mbid}/front`;
 
@@ -45,20 +48,23 @@ const sameArtist = (a: string, b: string) => {
   const [short, long] = x.length <= y.length ? [x, new Set(y)] : [y, new Set(x)];
   return short.every((w) => long.has(w));
 };
+/** A title without its edition: "King for a Day… (2016 Remaster) [Deluxe Edition]" is the album "King for a Day…". */
+export const bare = (title: string) => title.replace(/(\s*[([][^()[\]]*[)\]])+\s*$/, "") || title;
 const signed = (url: string, ctx: Ctx) => (url && typeof ctx?.signProxyUrl === "function" ? ctx.signProxyUrl(url) : "");
 const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || owner === "" || (Array.isArray(owner) && !owner.length) ? fallback : owner);
 
 /**
  * The MusicBrainz candidate to build on: the owner's copy when Navidrome has one (no threshold), none when Navidrome
  * has an unpaired one (its card stands alone), else the first exact namesake popular enough (a threshold of 0 never asks).
+ * A query that named the artist and the album (`named`) is no namesake: its first candidate stands.
  */
 const choose = async <T extends { mbid: string }>(
-  kind: "artist" | "release_group", candidates: T[], owned: boolean, pairs: ((candidate: T) => boolean)[], fetcher?: Fetch,
+  kind: "artist" | "release_group", candidates: T[], owned: boolean, pairs: ((candidate: T) => boolean)[], until: number, fetcher?: Fetch, named = false,
 ): Promise<T | undefined> => {
   // Each rule is tried over every candidate before the next, looser one.
   if (owned) return pairs.map((rule) => candidates.find(rule)).find(Boolean);
-  if (!candidates.length || state.minListeners === 0) return candidates[0];
-  const counts = await listeners(kind, candidates.map((c) => c.mbid), fetcher);
+  if (!candidates.length || state.minListeners === 0 || named) return candidates[0];
+  const counts = (await optional(listeners(kind, candidates.map((c) => c.mbid), fetcher), until)) ?? {};
   return candidates.find((c) => (counts[c.mbid] ?? 0) >= state.minListeners);
 };
 
@@ -72,14 +78,14 @@ const summaryOf = (property: "P434" | "P436", mbid: string, details: Promise<{ w
     return qid ? wikiSummary(qid, contentLanguage(ctx?.locale), ctx?.fetch) : null;
   })(), until);
 
-const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number): Promise<Tab | null> => {
-  const base = await choose("artist", mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : same(nd?.name ?? "", a.name))], ctx?.fetch);
+const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
+  const base = await choose("artist", mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : same(nd?.name ?? "", a.name))], until, ctx?.fetch, named);
   if (!base && !nd) return null;
   const mbid = base?.mbid ?? nd?.mbid ?? "";
   const detailsTask = artistDetails(mbid, ctx?.fetch);
   detailsTask.catch(() => {});
   const [popular, image, details, summary] = await Promise.all([
-    mbid ? topRecordings(mbid, ctx?.fetch) : [],
+    mbid ? optional(topRecordings(mbid, ctx?.fetch), until).then((top) => top ?? []) : [],
     nd?.coverArt ? ndCover(nd.coverArt, ctx?.fetch) : "",
     optional(detailsTask, until),
     summaryOf("P434", mbid, detailsTask, ctx, until),
@@ -95,10 +101,10 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
 
 // Navidrome tags an album with a release id, MusicBrainz search gives release groups: the id pairs with either, and
 // Navidrome's never builds a release-group link or cover.
-const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ctx: Ctx, until: number): Promise<Tab | null> => {
+const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
   const byId = (a: Album) => Boolean(nd?.mbid) && (nd!.mbid === a.mbid || nd!.mbid === a.releaseMbid);
-  const byName = (a: Album) => Boolean(nd) && same(nd!.title, a.title) && sameArtist(nd!.artist, a.artist);
-  const base = await choose("release_group", mbs, Boolean(nd), [byId, byName], ctx?.fetch);
+  const byName = (a: Album) => Boolean(nd) && same(bare(nd!.title), bare(a.title)) && sameArtist(nd!.artist, a.artist);
+  const base = await choose("release_group", mbs, Boolean(nd), [byId, byName], until, ctx?.fetch, named);
   if (!base && !nd) return null;
   // The owner's own edition when Navidrome has its release id: its label and credits, and details even when the
   // MusicBrainz search failed. An id equal to the group's is the group itself.
@@ -129,24 +135,37 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
 
 const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
   // One failed search (a busy MusicBrainz) costs its own card only.
+  const searchBy = until - FALLBACK_MS;
   const [artists, albums, nd] = await Promise.all([
-    searchArtists(title, ctx?.fetch).catch(() => []), searchAlbums(title, ctx?.fetch).catch(() => []), ndSearch(title, "plain", ctx?.fetch),
+    optional(searchArtists(title, ctx?.fetch), searchBy), optional(searchAlbums(title, ctx?.fetch), searchBy).then((found) => found ?? []),
+    ndSearch(title, "plain", ctx?.fetch),
   ]);
-  const artistHits = artists.filter((a) => same(a.name, title));
+  // A busy MusicBrainz (null, not "none"): Wikidata names the artist and its MBID; the details come later or from the cache.
+  const fallback = artists ? null : await optional(wikiArtist(title, ctx?.fetch), until);
+  const artistHits = artists
+    ? artists.filter((a) => same(a.name, title))
+    : fallback ? [{ mbid: fallback.mbid, name: fallback.name, country: "", type: "", begin: "", end: "", genres: [] }] : [];
   const ndArtist = nd.artists.find((a) => same(a.name, title));
   let albumHits = albums.filter((a) => same(a.title, title));
-  let ndAlbum = nd.albums.find((a) => same(a.title, title));
+  let ndAlbum = nd.albums.find((a) => same(bare(a.title), title));
+  let split = false;
   // Neither an artist nor an album by that name: the artist and the album in one query, either way round ("king
   // crimson red", "red king crimson"). Only then: most plain queries are not music, and each costs a request.
   if (!artistHits.length && !ndArtist && !albumHits.length && !ndAlbum) {
-    const named = (a: { artist: string; title: string }) => same(`${a.artist} ${a.title}`, title) || same(`${a.title} ${a.artist}`, title);
+    const named = (a: { artist: string; title: string }) =>
+      same(`${a.artist} ${bare(a.title)}`, title) || same(`${bare(a.title)} ${a.artist}`, title);
     ndAlbum = nd.albums.find(named);
-    const found = ((await optional(searchArtistAlbums(title, ctx?.fetch), until)) ?? []).filter(named);
+    // A busy MusicBrainz leaves Wikidata half the fallback time to name the album.
+    const both = await optional(searchArtistAlbums(title, ctx?.fetch), until - FALLBACK_MS / 2);
+    const wiki = both ? null : await optional(wikiAlbum(title, ctx?.fetch), until);
+    const found = (both ?? (wiki ? [{ ...wiki, releaseMbid: "", type: "Album", genres: [] }] : [])).filter(named);
     albumHits = found.toSorted((a, b) => Number(b.type === "Album") - Number(a.type === "Album"));
+    split = true;
   }
   const tabs = await Promise.allSettled([
-    artistTab(title, artistHits, ndArtist, ctx, until),
-    albumTab(title, albumHits, ndAlbum, ctx, until),
+    // Wikidata's best-known namesake needs no listener count.
+    artistTab(title, artistHits, ndArtist, ctx, until, Boolean(fallback)),
+    albumTab(title, albumHits, ndAlbum, ctx, until, split),
   ]);
   return tabs.flatMap((tab) => (tab.status === "fulfilled" && tab.value ? [tab.value] : []));
 };
@@ -170,29 +189,33 @@ const mostListened = async (list: Recording[], ctx: Ctx, until: number) => {
 
 
 /**
- * The song's original: the most listened-to artist among those who put it out as a single, then that artist's
- * studio takes, earliest first, the album take before the single edit, then the most listened-to. Empty when no
- * single has the title. Past `until` the steps fall back on what is known (the singles, the first artist).
+ * The song's original: its first performer on Wikidata (`known`), else the most listened-to artist among those who
+ * put it out as a single; then that artist's studio takes, earliest first, the album take before the single edit,
+ * then the most listened-to. Empty when neither names an artist. Past `until` the steps fall back on what is known
+ * (the singles, the first artist); with MusicBrainz busy, Wikidata's artist alone still makes a card.
  */
-const originalOf = async (title: string, singles: Recording[], ctx: Ctx, until: number): Promise<Recording[]> => {
-  const artists = [...new Set(singles.map((r) => r.artistMbid).filter(Boolean))];
+const originalOf = async (title: string, singles: Recording[], known: WikiArtist | null, ctx: Ctx, until: number): Promise<Recording[]> => {
+  const artists = known ? [known.mbid] : [...new Set(singles.map((r) => r.artistMbid).filter(Boolean))];
   if (!artists.length) return [];
-  const fame = (await optional(listeners("artist", artists, ctx?.fetch), until)) ?? {};
+  const fame = known ? {} : (await optional(listeners("artist", artists, ctx?.fetch), until)) ?? {};
   const artist = artists.toSorted((a, b) => (fame[b] ?? 0) - (fame[a] ?? 0))[0];
   const own = ((await optional(artistRecordings(title, artist, ctx?.fetch), until)) ?? []).filter((r) => same(r.title, title));
-  const takes = own.length ? own : singles.filter((r) => r.artistMbid === artist);
+  const sung = singles.filter((r) => r.artistMbid === artist);
+  const takes = own.length ? own : sung.length || !known ? sung : [{
+    mbid: "", title, artist: known.name, artistMbid: known.mbid, album: "", albumMbid: "", year: "", date: "", lengthMs: 0, isrc: "", onAlbum: false,
+  }];
   const counts = (await optional(listeners("recording", takes.map((r) => r.mbid), ctx?.fetch), until)) ?? {};
   return takes.toSorted((a, b) => byDate(a, b) || Number(b.onAlbum) - Number(a.onAlbum) || (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0));
 };
 
 const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
-  const [singles, nd] = await Promise.all([
-    searchSingles(title, ctx?.fetch).catch(() => null), ndSearch(title, "track", ctx?.fetch),
+  const [singles, nd, known] = await Promise.all([
+    optional(searchSingles(title, ctx?.fetch), until - FALLBACK_MS), ndSearch(title, "track", ctx?.fetch), optional(songArtist(title, ctx?.fetch), until),
   ]);
-  const original = singles ? await originalOf(title, singles.filter((r) => same(r.title, title)), ctx, until) : [];
-  // No single with this title (an album track, or only live): MusicBrainz's own top hits. A failed search (busy
-  // MusicBrainz) is not "no single": those hits would be some cover, so only the owner's copy can show.
-  const exact = original.length || !singles
+  const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => same(r.title, title)), known, ctx, until) : [];
+  // Neither names the original (an album track, only live, or a busy MusicBrainz): the most listened-to of
+  // MusicBrainz's own hits, which is seldom a cover.
+  const exact = original.length
     ? original
     : ((await optional(searchRecordings(title, ctx?.fetch), until)) ?? []).filter((r) => same(r.title, title));
   const songs = nd.songs.filter((s) => same(s.title, title));
@@ -230,7 +253,8 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   view.genres = pick(view.genres, pick(details?.genres, group?.genres ?? []));
   view.cover = cover || (base?.albumMbid ? signed(COVER_ART(base.albumMbid), ctx) : "");
   view.lyrics = lyrics ?? null;
-  return [{ label: songLabel(view), html: renderSong(view), score: 1, ref: { type: "track", id: mbid || `nd:${owned?.id}` } }];
+  const id = mbid || (owned ? `nd:${owned.id}` : `wd:${view.artist}:${view.title}`);
+  return [{ label: songLabel(view), html: renderSong(view), score: 1, ref: { type: "track", id } }];
 };
 
 export const music: Source = {
