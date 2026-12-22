@@ -49,7 +49,12 @@ const sameArtist = (a: string, b: string) => {
   return short.every((w) => long.has(w));
 };
 /** A title without its edition: "King for a Day… (2016 Remaster) [Deluxe Edition]" is the album "King for a Day…". */
-export const bare = (title: string) => title.replace(/(\s*[([][^()[\]]*[)\]])+\s*$/, "") || title;
+export const bare = (title: string) => {
+  let text = title.trimEnd();
+  // One trailing "(…)" or "[…]" at a time: a loop, not a backtracking regex.
+  for (let match = /[([][^()[\]]*[)\]]$/.exec(text); match; match = /[([][^()[\]]*[)\]]$/.exec(text)) text = text.slice(0, match.index).trimEnd();
+  return text || title;
+};
 const signed = (url: string, ctx: Ctx) => (url && typeof ctx?.signProxyUrl === "function" ? ctx.signProxyUrl(url) : "");
 const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || owner === "" || (Array.isArray(owner) && !owner.length) ? fallback : owner);
 
@@ -142,9 +147,8 @@ const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   ]);
   // A busy MusicBrainz (null, not "none"): Wikidata names the artist and its MBID; the details come later or from the cache.
   const fallback = artists ? null : await optional(wikiArtist(title, ctx?.fetch), until);
-  const artistHits = artists
-    ? artists.filter((a) => same(a.name, title))
-    : fallback ? [{ mbid: fallback.mbid, name: fallback.name, country: "", type: "", begin: "", end: "", genres: [] }] : [];
+  const wikiHits = fallback ? [{ mbid: fallback.mbid, name: fallback.name, country: "", type: "", begin: "", end: "", genres: [] }] : [];
+  const artistHits = artists ? artists.filter((a) => same(a.name, title)) : wikiHits;
   const ndArtist = nd.artists.find((a) => same(a.name, title));
   let albumHits = albums.filter((a) => same(a.title, title));
   let ndAlbum = nd.albums.find((a) => same(bare(a.title), title));
@@ -201,9 +205,11 @@ const originalOf = async (title: string, singles: Recording[], known: WikiArtist
   const artist = artists.toSorted((a, b) => (fame[b] ?? 0) - (fame[a] ?? 0))[0];
   const own = ((await optional(artistRecordings(title, artist, ctx?.fetch), until)) ?? []).filter((r) => same(r.title, title));
   const sung = singles.filter((r) => r.artistMbid === artist);
-  const takes = own.length ? own : sung.length || !known ? sung : [{
-    mbid: "", title, artist: known.name, artistMbid: known.mbid, album: "", albumMbid: "", year: "", date: "", lengthMs: 0, isrc: "", onAlbum: false,
-  }];
+  // No recording at all (a busy MusicBrainz): Wikidata's artist alone.
+  const bareTake = known && !sung.length
+    ? [{ mbid: "", title, artist: known.name, artistMbid: known.mbid, album: "", albumMbid: "", year: "", date: "", lengthMs: 0, isrc: "", onAlbum: false }]
+    : sung;
+  const takes = own.length ? own : bareTake;
   const counts = (await optional(listeners("recording", takes.map((r) => r.mbid), ctx?.fetch), until)) ?? {};
   return takes.toSorted((a, b) => byDate(a, b) || Number(b.onAlbum) - Number(a.onAlbum) || (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0));
 };

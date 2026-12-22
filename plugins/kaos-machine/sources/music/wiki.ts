@@ -123,7 +123,9 @@ export const wikiAlbum = (text: string, fetcher?: Fetch): Promise<WikiAlbum | nu
       const description = String(item?.descriptions?.en?.value ?? "");
       const first = own.every((word, i) => query[i] === word);
       const last = own.every((word, i) => query[query.length - own.length + i] === word);
-      const rest = !own.length || own.length >= query.length ? [] : first ? query.slice(own.length) : last ? query.slice(0, -own.length) : [];
+      let rest: string[] = [];
+      if (own.length && own.length < query.length && first) rest = query.slice(own.length);
+      else if (own.length && own.length < query.length && last) rest = query.slice(0, -own.length);
       const said = new Set(words(description));
       const mbid = stringClaim(item, "P436");
       if (!rest.length || !rest.every((word) => said.has(word)) || !MBID.test(mbid)) continue;
