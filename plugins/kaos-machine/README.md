@@ -1,16 +1,18 @@
 # kaos-Machine
 
-Movie, TV, book and game cards for [degoog](https://degoog-org.github.io/docs/index.html).
+Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/docs/index.html).
 
 | Search | Shows |
 | --- | --- |
 | `the silence of the lambs` | TMDB card, with the novel it is based on as a second tab |
 | `9780451524935`, `kitap sefiller`, `1984 book` | Book card |
 | `the witcher 3`, `fallout 2`, `mario kart wii`, `god of war ps2` | Game card: PC from Steam (else GOG, else itch.io); the same game on consoles is one card (PC, else the newest console) with "Also on PS4 · Switch", which also names the platforms Wikidata lists (P400) |
+| `radiohead`, `ok computer` | Artist or album card from MusicBrainz |
+| `music creep`, `creep şarkı` | Song card with lyrics |
 | `BLUS30443`, `SLUS-00594`, `CUSA00419`, `RMCE01` (up to 4) | Console card with region, and emulator compatibility where known |
 
-- Settings: a TMDB API key (movies and TV only), a SteamGridDB API key (game covers, optional), and how popular a movie or game must be to show on a plain search (**Minimum votes**, **Minimum Steam reviews**).
-- Data: TMDB, Open Library, Wikidata, Wikipedia, Inventaire; Steam, ProtonDB, PCGamingWiki, GOG, itch.io, SteamGridDB, RPCS3, PCSX2 GameIndex, DuckStation gamedb, GameTDB, ShadPS4, Azahar compatibility list and the Cemu wiki.
+- Settings: a TMDB API key (movies and TV only), a SteamGridDB API key (game covers, optional), and how popular a movie or game must be to show on a plain search (**Minimum votes**, **Minimum Steam reviews**, **Minimum listeners**). Optional: your Navidrome server for music.
+- Data: TMDB, Open Library, Wikidata, Wikipedia, Inventaire; Steam, ProtonDB, PCGamingWiki, GOG, itch.io, SteamGridDB, RPCS3, PCSX2 GameIndex, DuckStation gamedb, GameTDB, ShadPS4, Azahar compatibility list and the Cemu wiki; MusicBrainz, ListenBrainz, Cover Art Archive, lrc.red and lrclib.
 
 ## Games
 
@@ -21,12 +23,22 @@ Movie, TV, book and game cards for [degoog](https://degoog-org.github.io/docs/in
 - Console card: name, Wikipedia summary, emulator compatibility, emulator wiki link. Only cards opened by a title ID show the region badge.
 - Every game card: its series and entry number from Wikidata ("Series  The Witcher · #3"), found through the Steam app ID or the Wikipedia summary's item. With details on, the item's description in the page's language ("2015 action role-playing video game") replaces year and genres, and one line per role lists the developer and publisher (store, else Wikidata) and the director, producer and artist (English Wikipedia infobox, else Wikidata), at most three names each.
 - Movie, TV and book cards: the Wikidata description in the page's language ("2010 film directed by Christopher Nolan", "1949 novel by George Orwell") replaces year and genres; with none in that language the line stays as it was. For films it needs "Show extra details".
-- Settings come in groups (General, Movies & TV, Books, Games, Games · PC); "Show movie and TV cards", "Show book cards" and "Show game cards" turn each category off, and a category's other settings show only while it is on.
+- Settings come in groups (General, Movies & TV, Books, Games, Games · PC, Music); "Show movie and TV cards", "Show book cards", "Show game cards" and "Show music cards" turn each category off, and a category's other settings show only while it is on.
 - Compatibility comes only from real emulator data, otherwise the card has no compatibility line: PCSX2 (PS2), RPCS3 (PS3), ShadPS4 (PS4), DuckStation (PS1, rated games only), Azahar (3DS, tested games only), Cemu wiki (Wii U). GameCube, Wii, DS and Switch never show one; GameCube and Wii cards link the Dolphin wiki.
 - Title IDs: PlayStation serials, and 6-character GameCube / Wii / Wii U disc IDs (these also let movies answer, since some look like words). DS, 3DS and Switch are found by name only.
 - Console words narrow a search: `ps1`/`psx`, `ps2`–`ps4`, `gamecube`, `wii`, `wii u`, `3ds`, `nds`/`nintendo ds`, `nintendo switch`.
   A name with a console word lists every matching game on that console, one card each (at most six; demos and region copies left out): `persona ps3` gives Persona 4 Arena, Persona 4 Arena Ultimax and Persona 5. A name that matches one game exactly (`persona 3 ps2`, `mario kart wii`) shows only that game.
 - Plain searches: the closer the name, the fewer Steam reviews it needs (exact: **Minimum Steam reviews**, default 1000; starts with the search: 3×; shares words: 8×). A trailing "game" or "oyunu" marks a game search. Console names are matched against local databases, downloaded once a day, so typed text goes to Steam and GOG (and to TMDB when its API key is set); the name of a matched Wii U game goes to the Cemu wiki.
+
+## Music
+
+- A plain search shows an artist or album card only when the name matches exactly and it has at least **Minimum listeners** ListenBrainz listeners (default 1000; 0 turns the check off). The artist and the album together also work, either way round, with or without a trailing `album`/`albüm` ("King Crimson Red", "red king crimson"); this costs one more MusicBrainz request, sent only when nothing matched by name. Songs show only with a music word first or last (`music`, `müzik`, `song`, `şarkı`), and then the original wins: the first performer of the best-known song with that title on Wikidata (the item with the most Wikipedia articles: Lennon's "Imagine", Toto's "Africa"), else, among the artists who released that title as a single, the most listened-to one (ListenBrainz); then that artist's earliest studio take (the album one over the single edit). Your Navidrome copy of that artist's song wins its fields even when it is another take; another artist's cover never replaces the original. Without either (an album track, a song Wikidata lacks while MusicBrainz is busy), the most listened-to of MusicBrainz's own hits shows.
+- When MusicBrainz is busy (it answers 503 to most requests at times), its searches get 4.5 of the 7 seconds, and Wikidata stands in: an artist by exact name with a MusicBrainz id, an album by "artist album" from its description ("1991 studio album by Sezen Aksu"), a song's artist even with no recording (the card then has the title, artist and lyrics).
+- Artist card: genres, origin, active years, members, the official site, the Wikipedia summary and the five most played songs (ListenBrainz). Album card: the full-size cover (Cover Art Archive), year, label, the Wikipedia summary, the track list and its credits (producer, engineers, players). Song card: artist, album, length, credits and, with **Show lyrics**, the lyrics. Every genre is listed in a line beside the cover. The title opens the Wikipedia page the summary comes from (else MusicBrainz); the official site stays beside the cover; MusicBrainz, ListenBrainz, Bandcamp, Discogs, SoundCloud (as plain logos: Simple Icons, ListenBrainz's own) and AllMusic go bottom right. The summary is in the visitor's language, else English.
+- Details (credits, members, summary) come from extra MusicBrainz and Wikipedia lookups: when MusicBrainz is busy, the card shows without them and they fill in from the cache on later searches.
+- Lyrics: Navidrome, else lrc.red by the recording's ISRC, else lrclib by name; lrc.red and lrclib are linked under their lyrics.
+- Navidrome (optional; any Subsonic server): the URL, user and password go in the Music settings. It is searched alongside MusicBrainz, and whatever it has (genres, year, cover, tracks, lyrics) wins; anything in the library skips the listener check. It is read on the server only: its address and token never reach a page, the image proxy, the disk or the log, and its cover comes inline (the original, or 1200 px when the original is over 2 MB). Use an `https://` URL unless degoog and Navidrome share a trusted network: the user name and token travel in the request.
+- MusicBrainz allows one request a second: requests wait their turn (1.1 s apart) and a 503 pauses them for 1.1 s. Answers are kept on disk in `data/cache/kaos-machine` for weeks (searches 30 days, artists/albums/lyrics 60 days, listener counts 30 days); degoog's "clear cache" empties that file too. An update empties it as well, and degoog's cache starts over under the new version's namespaces, so cards built by an older release never show; the first searches after an update are slower while MusicBrainz is asked again. Navidrome answers stay in this process's memory for a day (never in degoog's cache, which can be a shared Valkey).
 
 ## Layout
 
@@ -36,6 +48,7 @@ core/           shared parts: types, escaping, card layout, tabs, title match, c
 sources/tmdb/   movies, TV, people
 sources/books/  Open Library, Wikidata
 sources/games/  Steam, ProtonDB, PCGamingWiki, GOG, console databases and emulator compatibility
+sources/music/  MusicBrainz, ListenBrainz, Navidrome, lyrics
 ```
 
 A source is `{ id, wants(query), tabs(query, ctx) }` and returns `[{ label, html, score, ref? }]`.
@@ -54,6 +67,7 @@ plus one entry in `SOURCES`.
 - `ctx.useCache().get()` returns `null` on a miss; `core/cache.ts` stores `{ value }` so "not found" is cacheable, and callers asking for the same key meanwhile share one load.
 - Language: `core/locale.ts` holds the one "Use browser language" setting. Fetched text uses `contentLanguage(locale)`, labels use `translator(namespace)`; both fall back to English when the setting is off.
 - Cache lifetimes per outcome: found long, not found shorter, failure short or not at all.
+- The version lives in `core/version.ts` (User-Agent, cache namespaces, the music disk store's stamp) and in the root `package.json`: bump both.
 - A source imports only `core/`, never another source.
 - Each source sets its own title-match weights (`similarity(a, b, weights)`).
 

@@ -7,13 +7,14 @@ import { renderTabs } from "./core/tabs.ts";
 import type { Ctx, InitCtx, Query, SettingField, Settings, Source, Tab } from "./core/types.ts";
 import { books, parseIsbn, parseKeywordTitle } from "./sources/books/index.ts";
 import { GAME_SETTINGS, games } from "./sources/games/index.ts";
+import { MUSIC_SETTINGS, music } from "./sources/music/index.ts";
 import { tmdb } from "./sources/tmdb/index.ts";
 import { DEFAULT_MIN_VOTES } from "./sources/tmdb/state.ts";
 
 // Order breaks score ties. Fallback sources run only when the others found nothing.
-const SOURCES: Source[] = [tmdb, games, books];
+const SOURCES: Source[] = [tmdb, games, music, books];
 /** The setting that turns each source's cards on or off. */
-const SOURCE_TOGGLES: Readonly<Record<string, string>> = Object.freeze({ tmdb: "showMovies", books: "showBooks", games: "showGames" });
+const SOURCE_TOGGLES: Readonly<Record<string, string>> = Object.freeze({ tmdb: "showMovies", books: "showBooks", games: "showGames", music: "showMusic" });
 let active: Source[] = SOURCES;
 const MAX_TABS = 6;
 // A slow extend (Wikidata) keeps going in the background and fills its cache; degoog's slot timeout is 10 s.
@@ -80,7 +81,7 @@ export const slot = {
   position: "above-results",
   slotPositions: ["above-results", "at-a-glance", "above-sidebar", "below-sidebar"],
   description:
-    "Movie, TV, book and game cards: TMDB details with the source novel as a tab, book cards for ISBNs or \"X book\", PC games from Steam or GOG and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known.",
+    "Movie, TV, book, game and music cards: TMDB details with the source novel as a tab, book cards for ISBNs or \"X book\", artist and album cards from MusicBrainz (songs with \"music\" in the query), PC games from Steam or GOG and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known.",
 
   settingsSchema: [
     {
@@ -154,6 +155,8 @@ export const slot = {
     categoryToggle("showBooks", "Show book cards", "Books", "Book cards for ISBNs and \"X book\" searches, and the novel a film is based on."),
     categoryToggle("showGames", "Show game cards", "Games", "PC and console game cards."),
     ...GAME_SETTINGS.map((field) => inCategory(field, field.fieldset === "PC" ? "Games · PC" : "Games", "showGames")),
+    categoryToggle("showMusic", "Show music cards", "Music", "Artist and album cards from MusicBrainz; songs with \"music\" or \"song\" in the query."),
+    ...MUSIC_SETTINGS.map((field) => inCategory(field, "Music", "showMusic")),
   ],
 
   init(ctx: InitCtx) {

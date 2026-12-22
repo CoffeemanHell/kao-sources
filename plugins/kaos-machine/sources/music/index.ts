@@ -1,0 +1,286 @@
+// Artist and album cards from MusicBrainz, songs only with a music word ("music creep"). ListenBrainz listener
+// counts keep obscure namesakes out; the owner's Navidrome, when set, is searched alongside and wins every field.
+import { optional } from "../../core/http.ts";
+import { debug } from "../../core/log.ts";
+import { similarity, words } from "../../core/match.ts";
+import type { Ctx, Fetch, InitCtx, Query, SettingField, Settings, Source, Tab } from "../../core/types.ts";
+import { listeners, topRecordings } from "./listenbrainz.ts";
+import { findLyrics } from "./lyrics.ts";
+import { contentLanguage } from "../../core/locale.ts";
+import {
+  albumRelease, artistDetails, groupDetails, NO_CREDITS, recordingDetails, searchAlbums, searchArtistAlbums, searchArtists, searchRecordings,
+  searchSingles, artistRecordings,
+  type Album, type Artist, type Recording,
+} from "./musicbrainz.ts";
+import { songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
+import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
+import { parseMusicQuery } from "./query.ts";
+import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
+import { configureMusic, DEFAULT_MIN_LISTENERS, initMusic, state } from "./state.ts";
+
+// Under index.ts's 9 s budget, with MusicBrainz's one request a second; lyrics get what is left.
+const MUSIC_BUDGET_MS = 7000;
+// What MusicBrainz's first searches leave of it: a busy one (three tries, each after a pause) must not eat the time
+// the fallbacks (Wikidata, the other search) and the card's details need.
+const FALLBACK_MS = 2500;
+const NO_ND: Awaited<ReturnType<typeof ndSearch>> = { artists: [], albums: [], songs: [] };
+// The original upload, the best Cover Art Archive has; degoog's image proxy takes up to 25 MB.
+const COVER_ART = (mbid: string) => `https://coverartarchive.org/release-group/${mbid}/front`;
+
+export const MUSIC_SETTINGS: SettingField[] = [
+  {
+    key: "minListeners", label: "Minimum listeners", type: "number", min: "0", default: String(DEFAULT_MIN_LISTENERS),
+    description: "Hide artists and albums with fewer ListenBrainz listeners than this, so obscure namesakes stay out. Songs (\"music\" or \"song\" in the query) and anything in your Navidrome library skip this check. 0 shows everything.",
+  },
+  { key: "showLyrics", label: "Show lyrics", type: "toggle", default: "true", description: "Lyrics on song cards, from Navidrome, lrc.red or lrclib." },
+  { key: "navidromeUrl", label: "Navidrome URL", type: "text", default: "", placeholder: "https://music.example.com", description: "Optional. Your Navidrome (or any Subsonic) server; its tags win over MusicBrainz. Only read on the server: visitors never see the address." },
+  { key: "navidromeUser", label: "Navidrome user", type: "text", default: "" },
+  { key: "navidromePassword", label: "Navidrome password", type: "password", default: "", secret: true },
+];
+
+const same = (a: string, b: string) => {
+  const left = words(a).join(" ");
+  return left !== "" && left === words(b).join(" ");
+};
+/** One credit's words all in the other's: "Jim Morrison; The Doors" and "Jim Morrison, music by The Doors". */
+const sameArtist = (a: string, b: string) => {
+  const [x, y] = [words(a), words(b)];
+  if (!x.length || !y.length) return false;
+  const [short, long] = x.length <= y.length ? [x, new Set(y)] : [y, new Set(x)];
+  return short.every((w) => long.has(w));
+};
+/** A title without its edition: "King for a Day… (2016 Remaster) [Deluxe Edition]" is the album "King for a Day…". */
+export const bare = (title: string) => {
+  let text = title.trimEnd();
+  // One trailing "(…)" or "[…]" at a time: a loop, not a backtracking regex.
+  for (let match = /[([][^()[\]]*[)\]]$/.exec(text); match; match = /[([][^()[\]]*[)\]]$/.exec(text)) text = text.slice(0, match.index).trimEnd();
+  return text || title;
+};
+const signed = (url: string, ctx: Ctx) => (url && typeof ctx?.signProxyUrl === "function" ? ctx.signProxyUrl(url) : "");
+const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || owner === "" || (Array.isArray(owner) && !owner.length) ? fallback : owner);
+
+/**
+ * The MusicBrainz candidate to build on: the owner's copy when Navidrome has one (no threshold), none when Navidrome
+ * has an unpaired one (its card stands alone), else the first exact namesake popular enough (a threshold of 0 never asks).
+ * A query that named the artist and the album (`named`) is no namesake: its first candidate stands.
+ */
+const choose = async <T extends { mbid: string }>(
+  kind: "artist" | "release_group", candidates: T[], owned: boolean, pairs: ((candidate: T) => boolean)[], until: number, fetcher?: Fetch, named = false,
+): Promise<T | undefined> => {
+  // Each rule is tried over every candidate before the next, looser one.
+  if (owned) return pairs.map((rule) => candidates.find(rule)).find(Boolean);
+  if (!candidates.length || state.minListeners === 0 || named) return candidates[0];
+  const counts = (await optional(listeners(kind, candidates.map((c) => c.mbid), fetcher), until)) ?? {};
+  return candidates.find((c) => (counts[c.mbid] ?? 0) >= state.minListeners);
+};
+
+/**
+ * The Wikipedia summary, when there is time. The Wikidata item comes from Wikidata itself (the item that names the
+ * MBID), so it does not wait in MusicBrainz's queue; only an item without the MBID falls back on MusicBrainz's link.
+ */
+const summaryOf = (property: "P434" | "P436", mbid: string, details: Promise<{ wikidata: string } | null>, ctx: Ctx, until: number) =>
+  optional((async () => {
+    const qid = (await wikidataOf(property, mbid, ctx?.fetch).catch(() => null)) || (await details.catch(() => null))?.wikidata;
+    return qid ? wikiSummary(qid, contentLanguage(ctx?.locale), ctx?.fetch) : null;
+  })(), until);
+
+const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
+  const base = await choose("artist", mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : same(nd?.name ?? "", a.name))], until, ctx?.fetch, named);
+  if (!base && !nd) return null;
+  const mbid = base?.mbid ?? nd?.mbid ?? "";
+  const detailsTask = artistDetails(mbid, ctx?.fetch);
+  detailsTask.catch(() => {});
+  const [popular, image, details, summary] = await Promise.all([
+    mbid ? optional(topRecordings(mbid, ctx?.fetch), until).then((top) => top ?? []) : [],
+    nd?.coverArt ? optional(ndCover(nd.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
+    optional(detailsTask, until),
+    summaryOf("P434", mbid, detailsTask, ctx, until),
+  ]);
+  const view = {
+    mbid, name: nd?.name ?? base!.name, genres: pick(nd?.genres, pick(details?.genres, base?.genres ?? [])), country: base?.country ?? "",
+    begin: base?.begin ?? "", end: base?.end ?? "", image, popular: popular.map((r) => r.title).filter(Boolean),
+    origin: [details?.beginArea, details?.area].filter((place, i, all) => place && all.indexOf(place) === i).join(", "),
+    members: details?.members ?? [], links: details?.links ?? [], summary: summary ?? null,
+  };
+  return { label: artistLabel(view), html: renderArtist(view), score: similarity(title, view.name), ref: { type: "artist", id: mbid || `nd:${nd?.id}` } };
+};
+
+// Navidrome tags an album with a release id, MusicBrainz search gives release groups: the id pairs with either, and
+// Navidrome's never builds a release-group link or cover.
+const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
+  const byId = (a: Album) => Boolean(nd?.mbid) && (nd!.mbid === a.mbid || nd!.mbid === a.releaseMbid);
+  const byName = (a: Album) => Boolean(nd) && same(bare(nd!.title), bare(a.title)) && sameArtist(nd!.artist, a.artist);
+  const base = await choose("release_group", mbs, Boolean(nd), [byId, byName], until, ctx?.fetch, named);
+  if (!base && !nd) return null;
+  // The owner's own edition when Navidrome has its release id: its label and credits, and details even when the
+  // MusicBrainz search failed. An id equal to the group's is the group itself.
+  const ownRelease = nd?.mbid && nd.mbid !== base?.mbid ? nd.mbid : "";
+  const releaseTask = albumRelease(ownRelease || base?.releaseMbid || "", ctx?.fetch);
+  releaseTask.catch(() => {});
+  const groupTask = base
+    ? groupDetails(base.mbid, ctx?.fetch)
+    : releaseTask.catch(() => null).then((release) => groupDetails(release?.groupMbid || nd?.mbid || "", ctx?.fetch));
+  groupTask.catch(() => {});
+  const [ndTracks, ndArt, release, group, summary] = await Promise.all([
+    // A slow Navidrome costs its tracks and cover, never the whole source (degoog drops it past 9 s).
+    nd ? optional(ndAlbumTracks(nd.id, ctx?.fetch), until).then((tracks) => tracks ?? []) : [],
+    nd?.coverArt ? optional(ndCover(nd.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
+    // A busy MusicBrainz costs the track list and credits, never the whole card.
+    optional(releaseTask, until),
+    optional(groupTask, until),
+    summaryOf("P436", base?.mbid ?? "", groupTask, ctx, until),
+  ]);
+  const mbid = base?.mbid || release?.groupMbid || "";
+  const view = {
+    mbid, title: nd?.title ?? base!.title, artist: pick(nd?.artist, base?.artist ?? ""), year: pick(nd?.year, base?.year ?? ""),
+    genres: pick(nd?.genres, pick(group?.genres, base?.genres ?? [])), tracks: ndTracks.length ? ndTracks : release?.tracks ?? [],
+    cover: ndArt || (mbid ? signed(COVER_ART(mbid), ctx) : ""),
+    labels: release?.labels ?? [], credits: release?.credits ?? NO_CREDITS, summary: summary ?? null, links: group?.links ?? [],
+  };
+  return { label: albumLabel(view), html: renderAlbum(view), score: Math.max(similarity(title, view.title), similarity(title, `${view.artist} ${view.title}`)), ref: { type: "album", id: mbid || `nd:${nd?.id}` } };
+};
+
+const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+  // One failed search (a busy MusicBrainz) costs its own card only.
+  const searchBy = until - FALLBACK_MS;
+  const [artists, albums, nd] = await Promise.all([
+    optional(searchArtists(title, ctx?.fetch), searchBy), optional(searchAlbums(title, ctx?.fetch), searchBy).then((found) => found ?? []),
+    optional(ndSearch(title, "plain", ctx?.fetch), searchBy).then((found) => found ?? NO_ND),
+  ]);
+  // A busy MusicBrainz (null, not "none"): Wikidata names the artist and its MBID; the details come later or from the cache.
+  // Half the fallback time at most: the album card still needs its own lookups.
+  const fallback = artists ? null : await optional(wikiArtist(title, ctx?.fetch), until - FALLBACK_MS / 2);
+  const wikiHits = fallback ? [{ mbid: fallback.mbid, name: fallback.name, country: "", type: "", begin: "", end: "", genres: [] }] : [];
+  const artistHits = artists ? artists.filter((a) => same(a.name, title)) : wikiHits;
+  const ndArtist = nd.artists.find((a) => same(a.name, title));
+  let albumHits = albums.filter((a) => same(a.title, title));
+  let ndAlbum = nd.albums.find((a) => same(bare(a.title), title));
+  let split = false;
+  // Neither an artist nor an album by that name: the artist and the album in one query, either way round ("king
+  // crimson red", "red king crimson"). Only then: most plain queries are not music, and each costs a request.
+  if (!artistHits.length && !ndArtist && !albumHits.length && !ndAlbum) {
+    const named = (a: { artist: string; title: string }) =>
+      same(`${a.artist} ${bare(a.title)}`, title) || same(`${bare(a.title)} ${a.artist}`, title);
+    ndAlbum = nd.albums.find(named);
+    // A busy MusicBrainz leaves Wikidata half the fallback time to name the album.
+    const both = await optional(searchArtistAlbums(title, ctx?.fetch), until - FALLBACK_MS / 2);
+    const wiki = both ? null : await optional(wikiAlbum(title, ctx?.fetch), until);
+    const found = (both ?? (wiki ? [{ ...wiki, releaseMbid: "", type: "Album", genres: [] }] : [])).filter(named);
+    albumHits = found.toSorted((a, b) => Number(b.type === "Album") - Number(a.type === "Album"));
+    split = true;
+  }
+  const tabs = await Promise.allSettled([
+    // Wikidata's best-known namesake needs no listener count.
+    artistTab(title, artistHits, ndArtist, ctx, until, Boolean(fallback)),
+    albumTab(title, albumHits, ndAlbum, ctx, until, split),
+  ]);
+  return tabs.flatMap((tab) => (tab.status === "fulfilled" && tab.value ? [tab.value] : []));
+};
+
+const pairs = (song: NdSong, recording: Recording) =>
+  song.mbid ? song.mbid === recording.mbid : same(song.title, recording.title) && same(song.artist, recording.artist);
+
+// A partial date ("1970", "1970-02") sorts after every full date it could be: a known day beats a guess, and the
+// order stays total. No date sorts last.
+const dateKey = (r: Recording) => {
+  const date = r.date || r.year || "9999";
+  return date.length < 10 ? `${date}~` : date;
+};
+const byDate = (a: Recording, b: Recording) => dateKey(a).localeCompare(dateKey(b));
+
+/** The most listened-to recording, on a tie the earliest; past `until` the first by date. */
+const mostListened = async (list: Recording[], ctx: Ctx, until: number) => {
+  const counts = (await optional(listeners("recording", list.map((r) => r.mbid), ctx?.fetch), until)) ?? {};
+  return list.toSorted((a, b) => (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0) || byDate(a, b))[0];
+};
+
+
+/**
+ * The song's original: its first performer on Wikidata (`known`), else the most listened-to artist among those who
+ * put it out as a single; then that artist's studio takes, earliest first, the album take before the single edit,
+ * then the most listened-to. Empty when neither names an artist. Past `until` the steps fall back on what is known
+ * (the singles, the first artist); with MusicBrainz busy, Wikidata's artist alone still makes a card.
+ */
+const originalOf = async (title: string, singles: Recording[], known: WikiArtist | null, ctx: Ctx, until: number): Promise<Recording[]> => {
+  const artists = known ? [known.mbid] : [...new Set(singles.map((r) => r.artistMbid).filter(Boolean))];
+  if (!artists.length) return [];
+  const fame = known ? {} : (await optional(listeners("artist", artists, ctx?.fetch), until)) ?? {};
+  const artist = artists.toSorted((a, b) => (fame[b] ?? 0) - (fame[a] ?? 0))[0];
+  const own = ((await optional(artistRecordings(title, artist, ctx?.fetch), until)) ?? []).filter((r) => same(r.title, title));
+  const sung = singles.filter((r) => r.artistMbid === artist);
+  // No recording at all (a busy MusicBrainz): Wikidata's artist alone.
+  const bareTake = known && !sung.length
+    ? [{ mbid: "", title, artist: known.name, artistMbid: known.mbid, album: "", albumMbid: "", year: "", date: "", lengthMs: 0, isrc: "", onAlbum: false }]
+    : sung;
+  const takes = own.length ? own : bareTake;
+  const counts = (await optional(listeners("recording", takes.map((r) => r.mbid), ctx?.fetch), until)) ?? {};
+  return takes.toSorted((a, b) => byDate(a, b) || Number(b.onAlbum) - Number(a.onAlbum) || (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0));
+};
+
+const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+  const [singles, nd, known] = await Promise.all([
+    optional(searchSingles(title, ctx?.fetch), until - FALLBACK_MS), optional(ndSearch(title, "track", ctx?.fetch), until - FALLBACK_MS).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
+  ]);
+  const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => same(r.title, title)), known, ctx, until) : [];
+  // Neither names the original (an album track, only live, or a busy MusicBrainz): the most listened-to of
+  // MusicBrainz's own hits, which is seldom a cover.
+  const exact = original.length
+    ? original
+    : ((await optional(searchRecordings(title, ctx?.fetch), until)) ?? []).filter((r) => same(r.title, title));
+  const songs = nd.songs.filter((s) => same(s.title, title));
+  // The owner's copy of one of these recordings first (or of another take by the original's artist: Navidrome's
+  // tags win), else the original, else the owner's own. Another artist's cover never stands in for the original.
+  let base: Recording | undefined;
+  let owned = songs.find((s) => exact.some((r) => pairs(s, r)))
+    ?? (original.length ? songs.find((s) => same(s.artist, original[0].artist)) : undefined);
+  if (owned) base = exact.find((r) => pairs(owned!, r)) ?? original[0];
+  else if (exact.length) base = original.length ? original[0] : await mostListened(exact, ctx, until);
+  else owned = songs[0];
+  if (!base && !owned) return [];
+  // The owner's copy is the card (its tags win, even for another take): its MBID first. Wikidata's stand-in has
+  // none ("", not undefined), so `||`.
+  const mbid = owned?.mbid || base?.mbid || "";
+  const view = {
+    mbid, title: owned?.title ?? base!.title, artist: pick(owned?.artist, base?.artist ?? ""), album: pick(owned?.album, base?.album ?? ""),
+    year: pick(owned?.year, base?.year ?? ""), durationS: owned?.durationS || Math.round((base?.lengthMs ?? 0) / 1000),
+    genres: owned?.genres ?? [], cover: "", lyrics: null as Awaited<ReturnType<typeof findLyrics>>, credits: NO_CREDITS,
+  };
+  // Credits, genres and the ISRC lyrics need come in one lookup, inside the deadline.
+  const detailsTask = recordingDetails(mbid, ctx?.fetch);
+  detailsTask.catch(() => {});
+  const [cover, lyrics, details, group] = await Promise.all([
+    owned?.coverArt ? optional(ndCover(owned.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
+    state.showLyrics
+      ? optional((async () => {
+        const isrc = base?.isrc || (await detailsTask.catch(() => null))?.isrc || "";
+        return findLyrics({ title: view.title, artist: view.artist, album: view.album, durationS: view.durationS, isrc, nd: owned ?? null }, ctx?.fetch);
+      })(), until)
+      : null,
+    optional(detailsTask, until),
+    // A recording seldom has genres of its own: its album's stand in.
+    view.genres.length ? null : optional(groupDetails(base?.albumMbid ?? "", ctx?.fetch), until),
+  ]);
+  view.credits = details?.credits ?? NO_CREDITS;
+  view.genres = pick(view.genres, pick(details?.genres, group?.genres ?? []));
+  view.cover = cover || (base?.albumMbid ? signed(COVER_ART(base.albumMbid), ctx) : "");
+  view.lyrics = lyrics ?? null;
+  const id = mbid || (owned ? `nd:${owned.id}` : `wd:${view.artist}:${view.title}`);
+  return [{ label: songLabel(view), html: renderSong(view), score: 1, ref: { type: "track", id } }];
+};
+
+export const music: Source = {
+  id: "music",
+  init: (ctx: InitCtx) => initMusic(ctx?.useCache),
+  configure: (settings: Settings) => configureMusic(settings),
+  wants: (q: Query) => q.isbn === null && q.bookTitle === null && parseMusicQuery(q.raw) !== null,
+  async tabs(q: Query, ctx: Ctx) {
+    const parsed = parseMusicQuery(q.raw);
+    if (!parsed) return [];
+    try {
+      return parsed.kind === "plain" ? await plainTabs(parsed.title, ctx, Date.now() + MUSIC_BUDGET_MS) : await trackTabs(parsed.title, ctx, Date.now() + MUSIC_BUDGET_MS);
+    } catch (error) {
+      debug("music:", error);
+      return [];
+    }
+  },
+};

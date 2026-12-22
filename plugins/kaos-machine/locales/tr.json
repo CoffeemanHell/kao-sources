@@ -1,7 +1,7 @@
 {
   "kaos-machine-slot": {
     "name": "kaos-Machine",
-    "description": "Film, dizi, kitap ve oyun kartları: TMDB ayrıntıları, uyarlandığı roman ayrı sekmede; ISBN veya \"kitap sefiller\" için kitap kartı; Steam'deki PC oyunları ve emülatör uyumluluğuyla PlayStation oyun kimlikleri.",
+    "description": "Film, dizi, kitap ve oyun kartları: TMDB ayrıntıları, uyarlandığı roman ayrı sekmede; ISBN veya \"kitap sefiller\" için kitap kartı; Steam'deki PC oyunları ve emülatör uyumluluğuyla PlayStation oyun kimlikleri. MusicBrainz'den sanatçı ve albüm kartları; \"müzik X\" için sözleriyle şarkılar.",
     "keywords": "dizi, dizisi, filmi, oyuncu, oyuncular, oyuncuları, yönetmen, yönetmeni, sezon, bölüm, fragman, fragmanı, izle, belgesel, çizgi film, devam filmi, dublaj, altyazı, altyazılı, film müziği",
     "settings": {
       "apiKey": {
@@ -92,6 +92,29 @@
       "itchMinRatings": {
         "label": "En az itch.io oyu",
         "description": "Yalnız itch.io'da satılan bir oyun en az bu kadar oyla kart alır. Steam ve GOG kartlarındaki itch.io ikonunda sınır yoktur."
+      },
+      "showMusic": {
+        "label": "Müzik kartlarını göster",
+        "description": "MusicBrainz'den sanatçı ve albüm kartları; sorguda \"müzik\" ya da \"şarkı\" varsa şarkılar."
+      },
+      "minListeners": {
+        "label": "En az dinleyici",
+        "description": "ListenBrainz dinleyici sayısı bundan az olan sanatçı ve albümleri gizler, böylece aynı adlı az bilinen kayıtlar çıkmaz. Şarkılar (sorguda \"müzik\" ya da \"şarkı\") ve Navidrome arşivinizdekiler bu kontrolü atlar. 0 hepsini gösterir."
+      },
+      "showLyrics": {
+        "label": "Şarkı sözlerini göster",
+        "description": "Şarkı kartlarında Navidrome, lrc.red ya da lrclib'den sözler."
+      },
+      "navidromeUrl": {
+        "label": "Navidrome adresi",
+        "placeholder": "https://music.example.com",
+        "description": "İsteğe bağlı. Navidrome (ya da herhangi bir Subsonic) sunucunuz; etiketleri MusicBrainz'in önüne geçer. Yalnız sunucu tarafında okunur: ziyaretçiler adresi görmez."
+      },
+      "navidromeUser": {
+        "label": "Navidrome kullanıcısı"
+      },
+      "navidromePassword": {
+        "label": "Navidrome şifresi"
       }
     },
     "template": {
@@ -182,6 +205,35 @@
       "viewGog": "GOG (DRM'siz)",
       "viewItch": "itch.io",
       "alsoOn": "Ayrıca:"
+    },
+    "music": {
+      "artist": "Sanatçı",
+      "album": "Albüm",
+      "song": "Şarkı",
+      "popular": "Popüler şarkılar",
+      "tracks": "Parçalar",
+      "trackCount": "parça",
+      "lyrics": "Şarkı sözleri",
+      "lyricsFrom": "Sözler:",
+      "by": "Sanatçı",
+      "onAlbum": "Albüm",
+      "genres": "Türler",
+      "credits": "Emeği geçenler",
+      "members": "Üyeler",
+      "origin": "Köken",
+      "label": "Plak şirketi",
+      "website": "Web sitesi",
+      "role": {
+        "producer": "Yapımcı",
+        "engineer": "Ses mühendisi",
+        "recording": "Kayıt",
+        "mix": "Miks",
+        "mastering": "Mastering",
+        "arranger": "Aranjör",
+        "design": "Tasarım",
+        "artdirection": "Sanat yönetimi",
+        "photography": "Fotoğraf"
+      }
     }
   }
 }

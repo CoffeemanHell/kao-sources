@@ -12,19 +12,20 @@
   padding-bottom: 0.75rem;
 }
 
+/* The image keeps the shape its source gave it (square album, 2:3 poster, wide game header): never cropped. */
 .media-poster {
   flex-shrink: 0;
+  align-self: flex-start;
   width: 100px;
-  height: 150px;
   border-radius: 12px;
   overflow: hidden;
   background: var(--bg-light);
 }
 
 .media-poster img {
+  display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
 }
 
 .media-hero-text {
@@ -120,7 +121,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* Whole photo in the tile, never cropped. */
+  object-fit: contain;
   display: block;
 }
 
@@ -180,7 +182,11 @@ a.imdb-cast-card:hover .imdb-cast-name {
 
 .media-hero--compact .media-poster {
   width: 80px;
-  height: 120px;
+}
+
+/* Square art (music covers) is shorter than a 2:3 poster at the same width: wider, it fills the space beside the lines. */
+.media-hero--square .media-poster {
+  width: 130px;
 }
 
 .imdb-section-heading {
@@ -251,7 +257,7 @@ a.imdb-cast-card:hover .imdb-cast-name {
 .imdb-movie-poster-img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -433,8 +439,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
 .tmdb-season-poster {
   flex-shrink: 0;
   width: 52px;
+  height: auto;
   border-radius: 6px;
-  object-fit: cover;
 }
 
 .tmdb-season-info {
@@ -506,6 +512,11 @@ a.imdb-cast-card:hover .imdb-cast-name {
   overflow: hidden;
 }
 
+.media-list--plain {
+  list-style: none;
+  padding-left: 0;
+}
+
 .media-line--muted {
   margin-top: 0.15rem;
   color: var(--text-secondary);
@@ -513,7 +524,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
 
 .media-list {
   margin: 0;
-  padding-left: 1.1rem;
+  /* Room for two-digit track numbers ("10.", "11."). */
+  padding-left: 1.8rem;
   display: grid;
   gap: 0.2rem;
   font-size: 0.875rem;
@@ -661,4 +673,45 @@ a.imdb-cast-card:hover .imdb-cast-name {
 
 .media-game-more i {
   font-size: 0.75em;
+}
+
+.media-lyrics {
+  white-space: pre-line;
+  margin: 0;
+}
+
+/* Music: stores and catalogues as logos, bottom right, like the game cards' store icons. */
+.media-music-links {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.media-result a.media-music-link {
+  display: inline-flex;
+  text-decoration: none;
+  color: var(--text-secondary);
+  border-radius: 4px;
+}
+
+.media-result a.media-music-link--text {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.media-result a.media-music-link:hover,
+.media-result a.media-music-link:focus-visible {
+  color: var(--text-primary);
+}
+
+/* Long genre lists stop at two lines. */
+.media-line--clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
