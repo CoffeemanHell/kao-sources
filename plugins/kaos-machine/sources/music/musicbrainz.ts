@@ -73,12 +73,13 @@ const lookup = <T>(key: string, path: string, read: (data: any) => T | null, pol
     return data ? read(data) : null;
   }, policy);
 
-export const searchArtists = async (name: string, fetcher?: Fetch): Promise<Artist[]> =>
-  (await lookup(`artist:${name.toLowerCase()}`, `artist?query=${encodeURIComponent(phrase("artist", name))}&limit=5`, (data) =>
+/** Artists by name; null when MusicBrainz failed (busy), [] when it found none. */
+export const searchArtists = (name: string, fetcher?: Fetch): Promise<Artist[] | null> =>
+  lookup(`artist:${name.toLowerCase()}`, `artist?query=${encodeURIComponent(phrase("artist", name))}&limit=5`, (data) =>
     (data.artists ?? []).map((a: any): Artist => ({
       mbid: str(a.id), name: str(a.name), country: str(a.country), type: str(a.type),
       begin: yearOf(a["life-span"]?.begin), end: yearOf(a["life-span"]?.end), genres: genresOf(a.tags),
-    })), TTL.search, fetcher)) ?? [];
+    })), TTL.search, fetcher);
 
 const toAlbum = (g: any): Album => ({
   mbid: str(g.id),
@@ -92,21 +93,22 @@ export const searchAlbums = async (title: string, fetcher?: Fetch): Promise<Albu
     (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher)) ?? [];
 
 /** Most words a query is split at: past it "artist album" queries are not tried. */
-export const MAX_SPLIT_WORDS = 8;
+export const MAX_SPLIT_WORDS = 12;
 
 /**
  * "king crimson red": every split into artist and album ("king" + "crimson red", "king crimson" + "red"), and the
  * same with the album first ("red king crimson"), in one request, so MusicBrainz is asked once whatever the split.
+ * null when MusicBrainz failed (busy).
  */
-export const searchArtistAlbums = async (text: string, fetcher?: Fetch): Promise<Album[]> => {
+export const searchArtistAlbums = async (text: string, fetcher?: Fetch): Promise<Album[] | null> => {
   const parts = text.trim().split(/\s+/);
   if (parts.length < 2 || parts.length > MAX_SPLIT_WORDS) return [];
   const splits = parts.slice(1).flatMap((_, i) => {
     const [left, right] = [parts.slice(0, i + 1).join(" "), parts.slice(i + 1).join(" ")];
     return [`(${phrase("artist", left)} AND ${phrase("releasegroup", right)})`, `(${phrase("releasegroup", left)} AND ${phrase("artist", right)})`];
   });
-  return (await lookup(`artist-album:${text.toLowerCase()}`, `release-group?query=${encodeURIComponent(splits.join(" OR "))}&limit=10`, (data) =>
-    (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher)) ?? [];
+  return lookup(`artist-album:${text.toLowerCase()}`, `release-group?query=${encodeURIComponent(splits.join(" OR "))}&limit=10`, (data) =>
+    (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher);
 };
 
 /** The album a recording came out on: the earliest official release that is not a compilation or live. */
@@ -245,7 +247,8 @@ const labelsOf = (infos: any[]) => {
     if (!name) continue;
     if (!byLabel.has(name)) byLabel.set(name, new Set());
     const number = str(info?.["catalog-number"]);
-    if (number) byLabel.get(name)!.add(number);
+    // MusicBrainz writes "[none]" for a release without one.
+    if (number && number !== "[none]") byLabel.get(name)!.add(number);
   }
   return [...byLabel].map(([name, numbers]) => (numbers.size ? `${name} · ${[...numbers].join(", ")}` : name));
 };

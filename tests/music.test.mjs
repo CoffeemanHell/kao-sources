@@ -12,7 +12,7 @@ import { listeners, topRecordings } from "../plugins/kaos-machine/sources/music/
 import { ndAlbumTracks, ndCover, ndLyrics, ndSearch } from "../plugins/kaos-machine/sources/music/navidrome.ts";
 import { createHash } from "node:crypto";
 import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
-import { music } from "../plugins/kaos-machine/sources/music/index.ts";
+import { bare, music } from "../plugins/kaos-machine/sources/music/index.ts";
 import { renderAlbum, renderArtist } from "../plugins/kaos-machine/sources/music/render.ts";
 import { wikidataOf, wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
 
@@ -215,7 +215,7 @@ test("a MusicBrainz 503 is tried again (three tries in all), it never marks the 
 
   freshMusic();
   const down = musicStub({ busy: true });
-  assert.deepEqual(await searchArtists("Blur", down.fetcher), []);
+  assert.equal(await searchArtists("Blur", down.fetcher), null, "a failure is null, not \"no artist\"");
   assert.equal(down.log.length, 3);
   await searchArtists("Blur", down.fetcher);
   assert.equal(down.log.length, 6, "the failure was not kept: the next search tries three times again");
@@ -593,10 +593,10 @@ test("song search: the most listened-to artist among the singles, then their ear
 
   freshMusic({ showLyrics: "false" });
   await musicState.disk.clear();
-  const c = make({ singles: [], own: [], wide: [rec("cover", "Someone", "s-id", "2001")] });
+  const c = make({ singles: [], own: [], wide: [rec("cover", "Someone", "s-id", "2001"), rec("hit", "The Doors", DOORS, "1970")], recs: { cover: 3, hit: 9000 } });
   const busy = async (url, init) => (new URL(String(url)).searchParams.get("query")?.includes("primarytype:single") ? new Response("busy", { status: 503 }) : c.fetcher(url, init));
-  const got = await music.tabs(query("music roadhouse blues"), { fetch: busy, signProxyUrl: signed });
-  assert.deepEqual(got, [], "a busy MusicBrainz shows no song, not a cover");
+  const [got] = await music.tabs(query("music roadhouse blues"), { fetch: busy, signProxyUrl: signed });
+  assert.equal(got.ref.id, "hit", "a busy singles search: the most listened-to of the plain hits, not the first cover");
 });
 
 test("song card: the album is the earliest own release, not a later compilation", async () => {
@@ -787,20 +787,22 @@ test("an update starts with an empty cache: the disk store drops another release
   assert.ok(namespaces.length && namespaces.every((ns) => /@\d+\.\d+\.\d+$/.test(ns)), "degoog's cache namespaces carry the release");
 });
 
-test("links: site and Wikipedia/MusicBrainz/ListenBrainz beside the cover, stores as plain logos bottom right", () => {
+test("links: the title opens Wikipedia, the site stays beside the cover, MusicBrainz/ListenBrainz and stores are plain logos bottom right", () => {
   const mbid = "9efff43b-3b29-4082-824e-bc82f646f93d";
-  const html = renderArtist({ mbid, name: "The Doors", genres: [], country: "", begin: "", end: "", image: "", popular: [], origin: "", members: [],
+  const view = { mbid, name: "The Doors", genres: [], country: "", begin: "", end: "", image: "", popular: [], origin: "", members: [],
     summary: { text: "x", url: "https://en.wikipedia.org/wiki/The_Doors" },
-    links: [{ type: "official homepage", url: "https://thedoors.com" }, { type: "bandcamp", url: "https://doors.bandcamp.com" }, { type: "allmusic", url: "https://allmusic.com/a" }] });
-  const [hero, rest] = html.split('class="media-hero-text"')[1].split("</div></div>");
-  assert.match(hero, /thedoors\.com[^]*Wikipedia[^]*listenbrainz\.org\/artist\/9efff43b/);
-  const line = hero.slice(hero.indexOf("media-line--muted"));
-  assert.doesNotMatch(line, /bandcamp|allmusic|MusicBrainz/, "logos and stores are not in the links line");
+    links: [{ type: "official homepage", url: "https://thedoors.com" }, { type: "bandcamp", url: "https://doors.bandcamp.com" }, { type: "allmusic", url: "https://allmusic.com/a" }] };
+  const html = renderArtist(view);
+  const [hero] = html.split('class="media-hero-text"')[1].split("</div></div>");
+  assert.match(hero, /href="https:\/\/en\.wikipedia\.org\/wiki\/The_Doors"[^>]*class="media-title-link"/, "the title is the Wikipedia link");
+  assert.match(hero, /thedoors\.com/);
+  assert.doesNotMatch(hero, />Wikipedia<|ListenBrainz|MusicBrainz|bandcamp|allmusic/, "only the site beside the cover");
   const row = html.slice(html.indexOf("media-music-links"));
-  assert.match(row, /musicbrainz\.org\/artist\/9efff43b[^]*aria-label="MusicBrainz"[^]*<svg/, "MusicBrainz first, as a logo");
+  assert.match(row, /musicbrainz\.org\/artist\/9efff43b[^]*aria-label="MusicBrainz"[^]*<svg[^]*listenbrainz\.org\/artist\/9efff43b[^]*aria-label="ListenBrainz"[^]*<svg/, "MusicBrainz, then ListenBrainz, as logos");
   assert.match(row, /doors\.bandcamp\.com[^]*<svg[^]*fill="currentColor"/, "a logo in the text colour");
   assert.match(row, /media-music-link--text[^>]*>AllMusic</, "no logo: its name");
   assert.doesNotMatch(row, /thedoors\.com/, "the site stays beside the cover only");
+  assert.match(renderArtist({ ...view, summary: null }), /href="https:\/\/musicbrainz\.org\/artist\/9efff43b[^"]*"[^>]*class="media-title-link"/, "no summary: MusicBrainz");
 });
 
 test("members: one row per person, stints merged; genres clamp to two lines", async () => {
@@ -817,4 +819,111 @@ test("members: one row per person, stints merged; genres clamp to two lines", as
   ] }));
   const details = await artistDetails("11111111-2222-3333-4444-555555555555", fetcher);
   assert.deepEqual(details.members, [{ name: "Ian McDonald", begin: "1968", end: "1974" }, { name: "Robert Fripp", begin: "1968", end: "" }]);
+});
+
+/** Wikidata's search and entities by id: `labels` maps a search to its hits, `items` an id to its entity. */
+const wikidataStub = ({ labels = {}, items = {} }) => async (url) => {
+  const params = new URL(String(url)).searchParams;
+  if (params.get("action") === "wbsearchentities") {
+    return new Response(JSON.stringify({ search: (labels[params.get("search")] ?? []).map((id) => ({ id, match: { text: params.get("search") } })) }));
+  }
+  if (params.get("action") === "wbgetentities") {
+    return new Response(JSON.stringify({ entities: Object.fromEntries(params.get("ids").split("|").map((id) => [id, items[id] ?? {}])) }));
+  }
+  return new Response("", { status: 404 });
+};
+const claim = (value) => ({ mainsnak: { datavalue: { value } } });
+const sitelinks = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`w${i}wiki`, { title: "x" }]));
+
+test("song search: Wikidata's best-known song names the original artist, though covers fill MusicBrainz's singles", async () => {
+  const LENNON = "4d5447d7-c61c-4120-ba1b-d7f471d385b9";
+  const rec = (id, artist, arid, date) => ({
+    id, title: "Imagine", "first-release-date": date, "artist-credit": [{ name: artist, artist: { id: arid } }],
+    releases: [{ title: "x", status: "Official", "release-group": { id: `rg-${id}`, "primary-type": "Album" } }],
+  });
+  const wiki = wikidataStub({
+    labels: { imagine: ["Q2", "Q1"] },
+    items: {
+      Q1: { claims: { P31: [claim({ id: "Q7366" })], P175: [claim({ id: "Q1203" })] }, sitelinks: sitelinks(51) },
+      Q2: { claims: { P31: [claim({ id: "Q134556" })], P175: [claim({ id: "Q151892" })] }, sitelinks: sitelinks(14) },
+      Q1203: { claims: { P434: [claim(LENNON)] }, labels: { mul: { value: "John Lennon" } } },
+    },
+  });
+  const make = (busy) => async (url, init = {}) => {
+    const u = String(url);
+    if (u.includes("wikidata.org")) return wiki(u);
+    if (u.startsWith("https://musicbrainz.org/") && busy) return new Response("busy", { status: 503 });
+    if (u.includes("/ws/2/recording?")) {
+      const q = new URL(u).searchParams.get("query");
+      const list = q.includes(`arid:${LENNON}`) ? [rec("lennon71", "John Lennon", LENNON, "1971-09-09")] : [rec("cover", "Famous Cover", "cover-id", "2014")];
+      return new Response(JSON.stringify({ recordings: list }));
+    }
+    const pop = /popularity\/(artist|recording)$/.exec(u);
+    if (pop) return new Response(JSON.stringify(JSON.parse(init.body)[`${pop[1]}_mbids`].map((id) => ({ [`${pop[1]}_mbid`]: id, total_user_count: id === "cover-id" ? 99999 : 1 }))));
+    return new Response("", { status: 404 });
+  };
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const [song] = await music.tabs(query("music imagine"), { fetch: make(false), signProxyUrl: signed });
+  assert.equal(song.ref.id, "lennon71", "the most linked song's performer, not the most listened-to cover");
+
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const [stub] = await music.tabs(query("music imagine"), { fetch: make(true), signProxyUrl: signed });
+  assert.match(stub.html, /John Lennon/, "a busy MusicBrainz still leaves Wikidata's artist on the card");
+});
+
+test("plain search: a busy MusicBrainz artist search falls back on Wikidata; artist and album named together skip the threshold", async () => {
+  const BJORK = "87c5dedd-371d-4a53-9f7f-80522fb7f3cb";
+  const wiki = wikidataStub({ labels: { "Björk": ["Q42455"] }, items: { Q42455: { claims: { P434: [claim(BJORK)] }, labels: { en: { value: "Björk" } }, sitelinks: sitelinks(9) } } });
+  freshMusic({ minListeners: "0" });
+  await musicState.disk.clear();
+  const busyArtists = async (url) => {
+    const u = String(url);
+    if (u.includes("wikidata.org") && new URL(u).searchParams.get("action") !== "query") return wiki(u);
+    if (u.includes("/ws/2/artist?")) return new Response("busy", { status: 503 });
+    if (u.includes("/ws/2/release-group?")) return new Response(JSON.stringify({ "release-groups": [] }));
+    return new Response("", { status: 404 });
+  };
+  const tabs = await music.tabs(query("Björk"), { fetch: busyArtists, signProxyUrl: signed });
+  assert.equal(tabs.find((tab) => tab.ref.type === "artist")?.ref.id, BJORK);
+
+  freshMusic({ minListeners: "1000" });
+  await musicState.disk.clear();
+  const quiet = musicStub({ users: { [OK_COMPUTER]: 232, [RADIOHEAD]: 5 } });
+  const named = await music.tabs(query("radiohead ok computer"), { fetch: quiet.fetcher, signProxyUrl: signed });
+  assert.equal(named.find((tab) => tab.ref.type === "album")?.ref.id, OK_COMPUTER, "232 listeners, but the query named both");
+
+  freshMusic({ minListeners: "1000" });
+  await musicState.disk.clear();
+  const GULUMSE = "6422322e-c901-3de0-ad38-3645f8bae359";
+  const busySplit = async (url, init) => {
+    const u = String(url);
+    const params = new URL(u).searchParams;
+    if (u.includes("wikidata.org") && params.get("list") === "search" && params.get("srsearch").includes("haswbstatement:P436 ")) return new Response("", { status: 404 });
+    if (u.includes("wikidata.org") && params.get("list") === "search") {
+      return new Response(JSON.stringify({ query: { search: params.get("srsearch") === "sezen aksu gülümse haswbstatement:P436" ? [{ title: "Q1" }] : [] } }));
+    }
+    if (u.includes("wikidata.org") && params.get("action") === "wbgetentities" && params.get("ids") === "Q1") {
+      return new Response(JSON.stringify({ entities: { Q1: { labels: { en: { value: "Gülümse" } }, descriptions: { en: { value: "1991 studio album by Sezen Aksu" } },
+        claims: { P436: [claim(GULUMSE)], P577: [claim({ time: "+1991-00-00T00:00:00Z" })] } } } }));
+    }
+    if (u.includes("/ws/2/release-group?") && decodeURIComponent(u).includes(" OR ")) return new Response("busy", { status: 503 });
+    if (u.includes("/ws/2/")) return new Response(JSON.stringify({ artists: [], "release-groups": [] }));
+    return new Response("", { status: 404 });
+  };
+  const wikiTabs = await music.tabs(query("sezen aksu gülümse"), { fetch: busySplit, signProxyUrl: signed });
+  const album = wikiTabs.find((tab) => tab.ref.type === "album");
+  assert.equal(album?.ref.id, GULUMSE, "a busy artist-album search: Wikidata names the album");
+  assert.match(album.label, /Gülümse.*1991/);
+});
+
+test("editions and catalog numbers: a remaster's title is the album's, MusicBrainz's \"[none]\" is no number", async () => {
+  assert.equal(bare("King for a Day, Fool for a Lifetime (2016 Remaster) [Deluxe Edition]"), "King for a Day, Fool for a Lifetime");
+  assert.equal(bare("(What's the Story) Morning Glory?"), "(What's the Story) Morning Glory?");
+  assert.equal(bare("[none]"), "[none]");
+  freshMusic();
+  await musicState.disk.clear();
+  const fetcher = async () => new Response(JSON.stringify({ "label-info": [{ label: { name: "Virgin" }, "catalog-number": "[none]" }], media: [] }));
+  assert.deepEqual((await albumRelease("rel-none", fetcher)).labels, ["Virgin"]);
 });
