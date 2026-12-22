@@ -52,13 +52,14 @@ const followingClear = (store: Store, marker: Store, key: string): Store => {
       seen = true;
       return false;
     }
-    await store.clear?.();
+    // Counted before any await: a write waiting on an older marker read sees the clear at once.
+    const crossed = seen;
+    seen = true;
+    if (crossed) clears++;
     // Lookups begun before the clear must not write their answers back.
     forgetInflight(self);
+    await store.clear?.();
     await marker.set(key, 1, MARKER_TTL_MS).catch(() => {});
-    const crossed = seen;
-    if (crossed) clears++;
-    seen = true;
     return crossed;
   };
   const self: Store = {

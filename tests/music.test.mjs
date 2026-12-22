@@ -971,6 +971,7 @@ test("a write whose marker check is overtaken by another call's clear drops its 
     return {
       holdNext() { let release; hold = new Promise((resolve) => { release = resolve; }); return () => release(); },
       async get(key) { const value = await inner.get(key); if (hold) { const wait = hold; hold = null; await wait; } return value; },
+      holdSet() { let release; const wait = new Promise((resolve) => { release = resolve; }); const set = inner.set.bind(inner); inner.set = async (...args) => { await wait; return set(...args); }; return () => { inner.set = set; release(); }; },
       set: (key, value, ttl) => inner.set(key, value, ttl),
       clear: () => inner.clear(),
     };
@@ -996,4 +997,18 @@ test("a write whose marker check is overtaken by another call's clear drops its 
   await musicState.memory.set("seen", 1);
   assert.equal(await race(musicState.memory, ndMarker), null, "Navidrome memory store");
   assert.equal(await cachedIn(musicState.memory, "r", async () => "fresh", ttl), "fresh");
+
+  // The clearing call is still waiting on its marker write when the old read returns.
+  const release = ndMarker.holdNext();
+  const write = musicState.memory.set("late", { value: "old" }, 60_000);
+  await sleep(0);
+  await ndMarker.clear();
+  const releaseSet = ndMarker.holdSet();
+  const clearing = musicState.memory.get("other");
+  await sleep(0);
+  release();
+  await write;
+  releaseSet();
+  await clearing;
+  assert.equal(await musicState.memory.get("late"), null, "a delayed marker write does not let the old answer in");
 });
