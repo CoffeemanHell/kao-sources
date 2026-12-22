@@ -237,8 +237,9 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   else if (exact.length) base = original.length ? original[0] : await mostListened(exact, ctx, until);
   else owned = songs[0];
   if (!base && !owned) return [];
-  // Wikidata's stand-in has no MBID ("", not undefined): the owner's tagged one then wins.
-  const mbid = base?.mbid || owned?.mbid || "";
+  // The owner's copy is the card (its tags win, even for another take): its MBID first. Wikidata's stand-in has
+  // none ("", not undefined), so `||`.
+  const mbid = owned?.mbid || base?.mbid || "";
   const view = {
     mbid, title: owned?.title ?? base!.title, artist: pick(owned?.artist, base?.artist ?? ""), album: pick(owned?.album, base?.album ?? ""),
     year: pick(owned?.year, base?.year ?? ""), durationS: owned?.durationS || Math.round((base?.lengthMs ?? 0) / 1000),

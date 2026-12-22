@@ -1,7 +1,7 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createStore } from "../plugins/kaos-machine/core/cache.ts";
+import { cachedIn, createStore } from "../plugins/kaos-machine/core/cache.ts";
 import { writeStored } from "../plugins/kaos-machine/core/disk-store.ts";
 import { createDiskStore, MARKER_KEY } from "../plugins/kaos-machine/sources/music/disk-cache.ts";
 import { parseMusicQuery } from "../plugins/kaos-machine/sources/music/query.ts";
@@ -61,6 +61,17 @@ test("music disk store survives restarts and follows degoog's cache clear", asyn
   for (const key of ["a", "b", "c"]) await small.set(key, key, 60_000);
   assert.equal(await small.get("a"), null);
   assert.equal(await small.get("c"), "c");
+
+  // A lookup begun before the clear, whose write is the first to see it, does not restore its answer.
+  const racing = createDiskStore("music-race", marker);
+  await racing.get("warm");
+  let finish;
+  const old = cachedIn(racing, "r", () => new Promise((resolve) => { finish = resolve; }), { hit: 60_000, miss: 60_000, error: 0 });
+  await sleep(0);
+  await marker.clear();
+  finish("before the clear");
+  assert.equal(await old, "before the clear");
+  assert.equal(await cachedIn(racing, "r", async () => "after", { hit: 60_000, miss: 60_000, error: 0 }), "after", "the next lookup loads fresh");
 
   await writeStored("music-bad", "{not json");
   assert.equal(await createDiskStore("music-bad", marker).get("x"), null);
@@ -432,6 +443,13 @@ test("review fixes: Navidrome failures are retried soon, answers stay in this pr
   assert.equal(await musicState.memory.get("k"), "old");
   await degoog.clear();
   assert.equal(await musicState.memory.get("k"), null);
+  let finish;
+  const racing = cachedIn(musicState.memory, "r", () => new Promise((resolve) => { finish = resolve; }), { hit: 60_000, miss: 60_000, error: 0 });
+  await sleep(0);
+  await degoog.clear();
+  finish("before the clear");
+  assert.equal(await racing, "before the clear");
+  assert.equal(await cachedIn(musicState.memory, "r", async () => "after", { hit: 60_000, miss: 60_000, error: 0 }), "after", "a write crossing the clear is dropped");
 
   freshMusic(ND);
   const first = navidromeStub();
@@ -880,6 +898,14 @@ test("song search: Wikidata's best-known song names the original artist, though 
   await musicState.disk.clear();
   const [stub] = await music.tabs(query("music imagine"), { fetch: make(true), signProxyUrl: signed });
   assert.match(stub.html, /John Lennon/, "a busy MusicBrainz still leaves Wikidata's artist on the card");
+
+  freshMusic({ ...ND, showLyrics: "false" });
+  await musicState.disk.clear();
+  const owner = async (url, init) => (String(url).startsWith("https://nd.example.test/")
+    ? ndOk({ searchResult3: { song: [{ id: "so-9", title: "Imagine", artist: "John Lennon", album: "Imagine", year: 1971, duration: 183, musicBrainzId: "nd-take" }] } })
+    : make(false)(url, init));
+  const [mine] = await music.tabs(query("music imagine"), { fetch: owner, signProxyUrl: signed });
+  assert.equal(mine.ref.id, "nd-take", "the owner's own take of the original's artist: its MBID, not the original's");
 });
 
 test("plain search: a busy MusicBrainz artist search falls back on Wikidata; artist and album named together skip the threshold", async () => {

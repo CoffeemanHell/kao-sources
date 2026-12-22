@@ -57,9 +57,10 @@ export const createDiskStore = (
     timer = setTimeout(() => void flush(), flushMs);
     timer.unref?.();
   };
-  const followClear = async () => {
+  /** true when this call found and handled a clear. */
+  const followClear = async (): Promise<boolean> => {
     await ready;
-    if (await marker.get(MARKER_KEY).catch(() => 1)) return;
+    if (await marker.get(MARKER_KEY).catch(() => 1)) return false;
     entries.clear();
     // Lookups begun before the clear must not write their answers back.
     forgetInflight(self);
@@ -71,9 +72,10 @@ export const createDiskStore = (
       await remove(name);
     } catch (error) {
       debug(`music cache: could not remove ${name}:`, error);
-      return;
+      return true;
     }
     await markerSet();
+    return true;
   };
 
   const self: Store & { flush: () => Promise<void> } = {
@@ -86,7 +88,8 @@ export const createDiskStore = (
       return null;
     },
     async set(key, value, ttl = MARKER_TTL_MS) {
-      await followClear();
+      // A write that is the first to see a clear comes from a lookup begun before it: dropped, not restored.
+      if (await followClear()) return;
       entries.delete(key);
       if (entries.size >= maxEntries) entries.delete(entries.keys().next().value as string);
       entries.set(key, { value, expires: Date.now() + ttl });

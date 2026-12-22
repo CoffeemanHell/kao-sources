@@ -42,12 +42,21 @@ const MARKER_TTL_MS = 365 * DAY_MS;
 
 /** A store that empties when degoog's "clear cache" has removed its marker since the last look. */
 const followingClear = (store: Store, marker: Store, key: string): Store => {
+  // A missing marker before any was seen is a fresh start (a restart), not a clear.
+  let seen = false;
+  /** true when this call found and handled a clear that came after a marker was seen. */
   const follow = async () => {
-    if (await marker.get(key).catch(() => 1)) return;
+    if (await marker.get(key).catch(() => 1)) {
+      seen = true;
+      return false;
+    }
     await store.clear?.();
     // Lookups begun before the clear must not write their answers back.
     forgetInflight(self);
     await marker.set(key, 1, MARKER_TTL_MS).catch(() => {});
+    const crossed = seen;
+    seen = true;
+    return crossed;
   };
   const self: Store = {
     async get(k) {
@@ -55,7 +64,8 @@ const followingClear = (store: Store, marker: Store, key: string): Store => {
       return store.get(k);
     },
     async set(k, value, ttlMs) {
-      await follow();
+      // A write that is the first to see a clear comes from a lookup begun before it: dropped, not restored.
+      if (await follow()) return;
       return store.set(k, value, ttlMs);
     },
     clear: async () => store.clear?.(),
