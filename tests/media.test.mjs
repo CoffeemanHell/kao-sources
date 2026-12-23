@@ -344,6 +344,64 @@ test("a slow TMDB chain is cut at the slot budget, not at degoog's timeout", asy
   assert.ok(result, "answered within 9.5 s");
 });
 
+test("a card that is already there waits three seconds for a busy MusicBrainz, a search without one waits it out", async (t) => {
+  resetMusicbrainzGate(0, 0);
+  slot.init({ template: "{{content}}", useCache: memoryCache });
+  slot.configure({ apiKey: "test-key", showMusic: "true", showGames: "false", showBooks: "false" });
+  const mbid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  // The mocked clock moves only once the music cache's real file reads had time to finish.
+  const realTimeout = setTimeout;
+  const tick = async () => {
+    await new Promise((resolve) => realTimeout(resolve, 3));
+    t.mock.timers.tick(100);
+  };
+  const late = (body, ms = 4000) => new Promise((resolve) => setTimeout(() => resolve(jsonResponse(body)), ms));
+  // Milliseconds until the answer, and which cards it has; MusicBrainz's searches take 4 s, Wikidata half a second a request.
+  const search = async (query, { name, film, onWikidata = false }) => {
+    const asked = [];
+    const fetch = async (url) => {
+      const u = String(url);
+      asked.push(u);
+      if (onWikidata && u.includes("action=wbsearchentities")) return late({ search: [{ id: "Q1", label: name }] }, 500);
+      if (onWikidata && u.includes("action=wbgetentities")) {
+        return late({ entities: { Q1: { labels: { en: { value: name } }, claims: { P434: [{ mainsnak: { datavalue: { value: mbid } } }] } } } }, 500);
+      }
+      if (u.includes("/search/multi")) return jsonResponse({ results: film ? [{ id: 7, media_type: "movie", title: film, popularity: 90, vote_count: 9000 }] : [] });
+      if (u.includes("api.themoviedb.org")) return jsonResponse({ id: 7, title: film, credits: { cast: [] } });
+      if (u.includes("/ws/2/artist?")) return late({ artists: [{ id: mbid, name, tags: [{ name: "rock", count: 1 }] }] });
+      if (u.includes("/ws/2/recording?")) return late({ recordings: [{ id: mbid, title: name, "artist-credit": [{ name: "Someone", artist: { id: mbid } }] }] });
+      if (u.includes("/popularity/artist")) return jsonResponse([{ artist_mbid: mbid, total_user_count: 2100 }]);
+      return jsonResponse({});
+    };
+    let result = null;
+    slot.execute(query, { fetch }).then((r) => (result = r));
+    let ms = 0;
+    for (; ms < 9500 && !result; ms += 100) await tick();
+    const links = { film: "themoviedb.org/movie/7", artist: "musicbrainz.org/artist/", song: "musicbrainz.org/recording/" };
+    assert.deepEqual(asked.filter((u, i) => asked.indexOf(u) !== i), [], "nothing is asked twice");
+    return { ms, cards: Object.keys(links).filter((card) => result?.html.includes(links[card])) };
+  };
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+
+  const both = { name: "Slow Band", film: "Slow Band" };
+  const first = await search("slow band", both);
+  assert.deepEqual(first.cards, ["film"]);
+  assert.ok(first.ms <= 3300, `the film card waited ${first.ms} ms`);
+  // The dropped lookup goes on: once it is answered, the next search has the artist too, without waiting.
+  for (let i = 0; i < 30; i++) await tick();
+  const second = await search("slow band", both);
+  assert.deepEqual(second.cards, ["film", "artist"]);
+  assert.ok(second.ms <= 300, `the cached artist took ${second.ms} ms`);
+
+  // What the live server meets most: MusicBrainz too busy to name the artist, Wikidata there.
+  const known = await search("known band", { name: "Known Band", film: "Known Band", onWikidata: true });
+  assert.deepEqual(known.cards, ["film", "artist"], "Wikidata names the artist in time");
+  assert.ok(known.ms <= 3300, `the film card waited ${known.ms} ms`);
+
+  assert.deepEqual((await search("lone band", { name: "Lone Band" })).cards, ["artist"], "nothing else to show: the artist is waited for");
+  assert.deepEqual((await search("slow tune song", { name: "Slow Tune", film: "Slow Tune Song" })).cards, ["film", "song"], "a music word asks for the song: it is waited for");
+});
+
 test("a title with its year finds the film of that year", async () => {
   slot.init({ template: "{{content}}", useCache: memoryCache, signProxyUrl: (url) => url });
   slot.configure({ apiKey: "test-key", pcPlainSearch: "false" });

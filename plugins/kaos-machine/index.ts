@@ -22,6 +22,8 @@ const MAX_TABS = 6;
 const EXTEND_WAIT_MS = 3000;
 // The whole answer, slow sources (games: 8 s) plus extend, stays under that 10 s.
 const BUDGET_MS = 9000;
+// What a film, person or game card waits for the artist or album of that name, counted from the start of the search.
+const EXTRA_WAIT_MS = 3000;
 const EMPTY = Object.freeze({ title: "", html: "" });
 
 let template = "{{content}}";
@@ -47,8 +49,8 @@ const toQuery = (raw: string): Query => {
 const within = <T>(task: Promise<T>, ms: number, fallback: T): Promise<T> => withTimeout(task, ms).catch(() => fallback);
 
 // A source still working at the deadline is dropped, so it cannot take the other sources' tabs with it.
-const collect = async (sources: Source[], q: Query, ctx: Ctx, t: unknown, deadline: number): Promise<Tab[]> =>
-  (await Promise.all(sources.map((s) => within(s.tabs(q, ctx, t), Math.max(0, deadline - Date.now()), [])))).flat();
+const collect = async (sources: Source[], q: Query, ctx: Ctx, t: unknown, deadline: number, ms?: number): Promise<Tab[]> =>
+  (await Promise.all(sources.map((s) => within(s.tabs(q, ctx, t, ms), Math.max(0, deadline - Date.now()), [])))).flat();
 
 /** Sorted tabs from every source that wants the query; fallback sources run only when the others found nothing. */
 const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
@@ -58,7 +60,14 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const wanted = active.filter((s) => s.wants(q));
   const only = wanted.find((s) => s.exclusive?.(q));
   const wanting = only ? [only] : wanted;
-  let tabs = await collect(wanting.filter((s) => !s.fallback), q, ctx, t, deadline);
+  const main = wanting.filter((s) => !s.fallback);
+  const extras = main.filter((s) => s.extra?.(q));
+  // Both from the start: which one counts depends on the other sources. They share their requests (one cache), and
+  // the full one goes on in the background, so the next search has what the brief one missed.
+  const brief = collect(extras, q, ctx, t, deadline, EXTRA_WAIT_MS);
+  const full = collect(extras, q, ctx, t, deadline);
+  let tabs = await collect(main.filter((s) => !s.extra?.(q)), q, ctx, t, deadline);
+  tabs = tabs.concat(await (tabs.length ? brief : full));
   if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline);
   // An actor with a few recordings needs no artist card beside the filmography; a singer who acts keeps both.
   if (tabs.some((tab) => tab.ref?.type === "person")) tabs = tabs.filter((tab) => !tab.noMusician);

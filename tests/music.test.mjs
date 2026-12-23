@@ -770,6 +770,45 @@ test("listener counts ListenBrainz leaves out are not kept for a month", async (
   for (const id of [gap, empty]) assert.ok((await entry(id)).freshUntil - Date.now() <= day, "an unknown count is asked again within a day");
 });
 
+test("a ListenBrainz that does not answer hides no well-known artist or album: Wikidata stands in", async () => {
+  const id = (digit) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
+  // MusicBrainz lists an obscure namesake first.
+  const [obscure, QUEEN, obscureAlbum, ALBUM] = ["1", "2", "3", "4"].map(id);
+  const wiki = wikidataStub({ labels: { queen: ["Q1", "Q2"] }, items: {
+    Q1: { claims: { P434: [claim(obscure)] }, labels: { en: { value: "Queen" } }, sitelinks: sitelinks(2) },
+    Q2: { claims: { P434: [claim(QUEEN)] }, labels: { en: { value: "Queen" } }, sitelinks: sitelinks(150) },
+  } });
+  const cards = async (listenBrainz, ms) => {
+    freshMusic({ minListeners: "1000" });
+    await musicState.disk.clear();
+    forgetHostFailures();
+    const fetch = async (url, init) => {
+      const u = String(url);
+      const json = (body) => new Response(JSON.stringify(body));
+      if (isWikidata(u)) await sleep(50);
+      if (isWikidata(u) && new URL(u).searchParams.get("action") !== "query") return wiki(u);
+      if (isWikidata(u)) return json({ query: { search: u.includes(ALBUM) ? [{ title: "Q3" }] : [] } });
+      if (u.includes("/ws/2/artist?")) return json({ artists: [obscure, QUEEN].map((mbid) => ({ id: mbid, name: "Queen" })) });
+      if (u.includes("/ws/2/release-group?")) {
+        return json({ "release-groups": [obscureAlbum, ALBUM].map((mbid) => ({ id: mbid, title: "Queen", "artist-credit": [{ name: "Queen", artist: { id: QUEEN } }] })) });
+      }
+      if (u.endsWith("/popularity/artist") || u.endsWith("/popularity/release-group")) return listenBrainz(Object.entries(JSON.parse(init.body))[0]);
+      return new Response("", { status: 404 });
+    };
+    return (await music.tabs(query("queen"), { fetch, signProxyUrl: signed }, undefined, ms)).map((tab) => tab.ref.id);
+  };
+  const counts = (users) => ([key, mbids]) => new Response(JSON.stringify(mbids.filter((mbid) => mbid in users).map((mbid) => ({ [key.slice(0, -1)]: mbid, total_user_count: users[mbid] }))));
+
+  assert.deepEqual(await cards(() => new Response("", { status: 500 })), [QUEEN, ALBUM], "down");
+  const waiting = [];
+  assert.deepEqual(await cards(() => new Promise((resolve) => waiting.push(resolve)), 1000), [QUEEN, ALBUM], "too slow");
+  for (const answer of waiting) answer(new Response("[]"));
+
+  assert.deepEqual(await cards(counts({ [obscure]: 3, [QUEEN]: 10, [obscureAlbum]: 0, [ALBUM]: 10 })), [], "few listeners is an answer: the threshold holds");
+  assert.deepEqual(await cards(counts({})), [], "so is an MBID it leaves out");
+  assert.deepEqual(await cards(counts({ [QUEEN]: 398012, [ALBUM]: 5000 })), [QUEEN, ALBUM]);
+});
+
 test("genres: every one in a line beside the cover, none in the top line, no drawer", () => {
   const html = renderAlbum({ mbid: "", title: "Red", artist: "King Crimson", year: "1974", genres: ["progressive rock", "art rock", "jazz rock", "hard rock"],
     cover: "", tracks: [], labels: [], credits: { roles: [], performers: [] }, summary: null, links: [] });

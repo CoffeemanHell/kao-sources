@@ -17,30 +17,29 @@ const isFresh = async (key: string) => {
 };
 
 /**
- * How many ListenBrainz users listened to each MBID (0 when unknown). Only the MBIDs not in the cache are asked
- * for, all in one request.
+ * How many ListenBrainz users listened to each MBID; null when ListenBrainz did not answer. Only the MBIDs not in the
+ * cache are asked for, all in one request.
  */
-export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): Promise<Record<string, number>> => {
+export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): Promise<Record<string, number | null>> => {
   const ids = [...new Set(mbids.filter(Boolean))];
   const missing = (await Promise.all(ids.map(async (id) => ((await isFresh(keyOf(kind, id))) ? null : id)))).filter((id) => id !== null);
-  // One ListenBrainz leaves out or gives no count is unknown (null): counted as 0 now, but kept only for the short miss time, since
+  // One ListenBrainz leaves out or gives no count is counted as 0 now, but any 0 is kept only for the short miss time, since
   // ListenBrainz sometimes leaves out well-known MBIDs and a stored 0 would hide their cards for a month.
   const ask = async (asked: string[]) => {
     const rows: any[] = await getJson(`${API}/${kind.replace("_", "-")}`, {
       fetcher, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [`${kind}_mbids`]: asked }),
     });
-    // A row without a count (null) is as unknown as a missing row.
+    // A row without a count (null) says no more than a missing row.
     const found = new Map((rows ?? []).filter((row) => row?.total_user_count != null)
       .map((row) => [String(row?.[`${kind}_mbid`]), Number(row.total_user_count) || 0]));
-    return new Map(asked.map((id) => [id, found.get(id) ?? null]));
+    return new Map(asked.map((id) => [id, found.get(id) ?? 0]));
   };
-  const batch = missing.length ? ask(missing) : Promise.resolve(new Map<string, number | null>());
-  // Without this a failed batch would be an unhandled rejection when every MBID was already cached.
-  batch.catch(() => {});
+  // Sent by the first lookup that needs it: another search already asking for the same MBIDs shares its answer.
+  let batch: ReturnType<typeof ask> | undefined;
   // An entry that expired or went away after the check above was not in the batch: it is asked for on its own.
   const counts = await Promise.all(ids.map((id) => cachedIn(state.disk, keyOf(kind, id), async () =>
-    ((await batch).has(id) ? await batch : await ask([id])).get(id) ?? null, TTL.popularity)));
-  return Object.fromEntries(ids.map((id, i) => [id, counts[i] ?? 0]));
+    (await (missing.includes(id) ? (batch ??= ask(missing)) : ask([id]))).get(id) ?? null, TTL.popularity, (count) => (count ? "hit" : "miss"))));
+  return Object.fromEntries(ids.map((id, i) => [id, counts[i]]));
 };
 
 export const topRecordings = async (artistMbid: string, fetcher?: Fetch): Promise<TopRecording[]> =>
