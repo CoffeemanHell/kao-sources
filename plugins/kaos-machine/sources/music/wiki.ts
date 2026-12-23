@@ -102,6 +102,9 @@ const yearIn = (item: Entity | undefined) =>
 /** What Wikidata has by exactly this name, the best known of each; `kind` is what the best-known music of all is. */
 type Named = { kind: MusicQuery["kind"]; artist: WikiArtist | null; album: WikiAlbum | null };
 
+/** Keeps an answer that came with another one. */
+const remember = <T>(key: string, value: T) => cachedIn(state.disk, key, () => Promise.resolve(value), TTL.wiki);
+
 const wikiNamed = (name: string, fetcher?: Fetch, timeoutMs?: number): Promise<Named | null> =>
   cachedIn(state.disk, `wd:named:${name.toLowerCase()}`, async () => {
     const items = await labelled(name, fetcher, timeoutMs);
@@ -113,10 +116,10 @@ const wikiNamed = (name: string, fetcher?: Fetch, timeoutMs?: number): Promise<N
     const album = items.find((item) => MBID.test(stringClaim(item, "P436")) && !isSong(item) && sameWords(nameOf(item), name));
     // The item at hand answers what wikidataOf and isMusician would ask next.
     if (artist) {
-      await cachedIn(state.disk, `wd:P434:${stringClaim(artist, "P434")}`, async () => artist.id, TTL.wiki);
-      await cachedIn(state.disk, `wd:musician:${artist.id}`, async () => musicianBy(artist.claims), TTL.wiki);
+      await remember(`wd:P434:${stringClaim(artist, "P434")}`, artist.id);
+      await remember(`wd:musician:${artist.id}`, musicianBy(artist.claims));
     }
-    if (album) await cachedIn(state.disk, `wd:P436:${stringClaim(album, "P436")}`, async () => album.id, TTL.wiki);
+    if (album) await remember(`wd:P436:${stringClaim(album, "P436")}`, album.id);
     return {
       kind: isSong(best) ? "track" : "plain",
       artist: artist ? { mbid: stringClaim(artist, "P434"), name: nameOf(artist, name) } : null,
