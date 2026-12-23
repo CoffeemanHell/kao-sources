@@ -73,6 +73,7 @@ BLUS40004 = Test Game 4
 BLUS40005 = Test Game 5
 BLUS40006 = Test Game 6
 BLUS40007 = Test Game 7
+NPUA80077 = Flower Garden
 NOTANID = ignored
 `;
 const tdb = (type, rows) => `TITLES = https://www.gametdb.com (type: ${type} language: EN version: 1)\n${rows}`;
@@ -583,6 +584,7 @@ test("searchPc strict keeps exact, popular matches", async () => {
   assert.deepEqual(games[0], {
     appid: 367520,
     name: "Hollow Knight",
+    matchedName: "Hollow Knight",
     year: "2017",
     tags: ["Metroidvania", "Platformer", "Souls-like"],
     platforms: { linux: true, mac: true, windows: true },
@@ -1701,6 +1703,18 @@ test("infobox credits: lists, links, notes and comments are cleaned", () => {
   assert.deepEqual(_internals.parseInfoboxCredits("no infobox here"), {});
 });
 
+test("infobox names inside a template that only formats or links them are kept", () => {
+  const credits = (fields) => _internals.parseInfoboxCredits(`{{Infobox video game\n${fields}\n}}`);
+  assert.deepEqual(
+    credits("| director = {{ill|Yoko Taro|ja|横尾太郎}}\n| producer = {{ubl|{{nowrap|Yosuke Saito}}|Jane&nbsp;Doe}}\n| artist = {{nowrap|Akihiko Yoshida}}"),
+    { director: ["Yoko Taro"], producer: ["Yosuke Saito", "Jane Doe"], artist: ["Akihiko Yoshida"] },
+  );
+  assert.deepEqual(credits("| director = {{Interlanguage link|lt=Shown|Hideo Baba|ja}}, {{nowrap|1=A = B}}\n| artist = {{nihongo|Kazuma Kaneko|金子一馬}}{{efn|{{nowrap|a note}}}}"),
+    { director: ["Hideo Baba", "A = B"], artist: ["Kazuma Kaneko"] });
+  assert.deepEqual(credits("| director = {{nowrap|Ari Gibson<br>\nWilliam Pellen}}\n| producer = {{ill|2=ja|3=横尾太郎|1=Yoko Taro}}\n| artist = {{ill|2=ja}}"),
+    { director: ["Ari Gibson", "William Pellen"], producer: ["Yoko Taro"] }, "a line break inside a value parts no values, and only the value named 1 is the name");
+});
+
 const INFOBOXES = {
   "Hollow Knight": "{{Infobox video game\n| director = {{ubl|Ari Gibson|William Pellen|Third Person|Fourth Person}}\n| artist = Ari Gibson\n}}",
 };
@@ -1878,4 +1892,74 @@ test("a game only on itch.io gets its own card when it has enough ratings", asyn
   assert.equal(nameOf((await run("celeste")).html), "Celeste", "the limit is a setting");
   await itchSetup([CELESTE_ITCH], { wikidataSitelinks: { enwiki: "Skate 3" }, wikidataPlatform: "Q16338" });
   assert.equal(titleHref((await run("celeste")).html), "https://maddymakesgamesinc.itch.io/celeste", "Wikidata's game of another name is not this one");
+});
+
+test("PS3 ids of every region and store are known", async () => {
+  await setup({ settings: { showCompatibility: "false" } });
+  for (const query of ["flower garden", "flower garden ps3", "NPUA80077", "npua-80077"]) {
+    assert.equal(nameOf((await run(query)).html), "Flower Garden", query);
+  }
+  for (const query of ["NPUA8007", "BLOB12345", "NAPA12345"]) assert.equal((await run(query)).html, "", `${query} names nothing`);
+  // An id keeps every other source from answering, so a word with five digits must not pass for one.
+  for (const word of ["BLOB12345", "BLUE12345", "BLAH12345"]) assert.equal(_internals.identify(word), null, word);
+  for (const id of ["BLJS10001", "BCAS20001", "BLET70001", "NPUP00001", "NPHK00001", "XCES00001"]) assert.equal(_internals.identify(id)?.platform, "ps3", id);
+});
+
+test("words in another alphabet count, and so do names", async () => {
+  await setup({ settings: { showDescription: "false" } });
+  assert.equal(nameOf((await run("bloodborne")).html), "Bloodborne");
+  for (const query of ["bloodborne перевод на русский", "bloodborne 攻略"]) assert.equal((await run(query)).html, "", query);
+  const steamApps = { 1: pcApp("鬼谷八荒 Tale of Immortal", 90000, 2021), 2: pcApp("三国志", 9000, 2020) };
+  await setup({ settings: { showDescription: "false", pcLooseMatches: "false" }, steamApps });
+  assert.equal(nameOf((await run("tale of immortal")).html), "鬼谷八荒 Tale of Immortal", "its Latin half names the game too");
+  assert.equal(nameOf((await run("三国志")).html), "三国志");
+  assert.deepEqual(_internals.nameWords("Kızıl Elma"), ["kizil", "elma"], "a dotless ı is an i, as in every other source");
+  const { normalizeName, nameWords } = _internals;
+  assert.notEqual(normalizeName("ゼルダ"), normalizeName("セルタ"), "a voiced kana is another letter");
+  assert.equal(normalizeName("ゼルダ"), normalizeName("ゼルダ".normalize("NFD")), "however it is encoded");
+  for (const [a, b] of [["Мой", "Мои"], ["їжак", "іжак"], ["ЎС", "УС"]]) assert.notEqual(normalizeName(a), normalizeName(b), `${a} is not ${b}`);
+  assert.deepEqual(nameWords("हिन्दी खेल"), ["हिन्दी", "खेल"], "a vowel sign does not end a word");
+  assert.deepEqual(nameWords("Pokémon Ёлка İzmir ❤️ 7"), ["pokemon", "елка", "izmir", "7"], "accents still go");
+});
+
+test("a Steam game under two names counts as the name searched for", async () => {
+  const steamApps = { 1: pcApp("鬼谷八荒: Tale of Immortal", 90000, 2021) };
+  const fetcher = await setupWithTmdb("Tale of Immortal", { steamApps });
+  const { html } = await slot.execute("tale of immortal", { ...context, fetch: fetcher });
+  assert.match(html, /themoviedb\.org\/movie\/7/);
+  assert.match(html, /store\.steampowered\.com\/app\/1\//, "not a mere subtitle: the film does not replace it");
+
+  await setup({ steamApps: { 2161700: { ...PERSONA_ON_STEAM[2161700], name: "女神異聞録 Persona 3" } }, settings: { showDescription: "false" } });
+  const persona = (await run("persona 3")).html;
+  assert.deepEqual(tabLabels(persona), [], "one game, one card");
+  assert.equal(alsoOn(persona), "PS2 · PS3");
+});
+
+test("a slow cover does not hold back the card's other lookups", async () => {
+  const fetcher = await setup({ settings: { steamGridDbApiKey: "key" }, delays: { "www.steamgriddb.com": 1700 }, sgdbGames: [{ id: 2, name: "PERSONA 3" }] });
+  const card = run("SLUS-21621");
+  await new Promise((resolve) => setTimeout(resolve, 1400));
+  assert.ok(fetcher.to("en.wikipedia.org") > 0, "Wikipedia was asked while SteamGridDB still answers");
+  const { html } = await card;
+  assert.equal(nameOf(html), "Persona 3", "the list's name: SteamGridDB's came too late");
+  assert.match(html, /cdn2\.steamgriddb\.com/, "the cover still arrives");
+});
+
+test("an ISBN is no game search", async () => {
+  const { games } = await import("../plugins/kaos-machine/sources/games/index.ts");
+  await setup();
+  assert.equal(games.wants({ raw: "9780451524935", isbn: "9780451524935", bookTitle: null }), false);
+  assert.equal(games.wants({ raw: "hades", isbn: null, bookTitle: null }), true);
+});
+
+test("a film whose name ends in 'Game' gets no tabs for games named after the rest", async () => {
+  const steamApps = { 1: pcApp("Spy", 1, 2020), 2: pcApp("Spy Bros Prologue", 3, 2021) };
+  const search = async (film) => {
+    const fetcher = await setupWithTmdb(film, { steamApps });
+    return (await slot.execute("spy game", { ...context, fetch: fetcher })).html;
+  };
+  const alone = await search("Spy Game");
+  assert.match(alone, /themoviedb\.org\/movie\/7/);
+  assert.doesNotMatch(alone, /store\.steampowered\.com/);
+  assert.ok(tabLabels(await search("Another Film")).includes("Spy (PC, 2020)"), "without the film, 'game' asks for the game Spy");
 });

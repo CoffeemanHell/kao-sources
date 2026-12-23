@@ -13,7 +13,7 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 export const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
+    timer = setTimeout(() => reject(Object.assign(new Error(`timed out after ${ms}ms`), { timedOut: true })), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
@@ -167,6 +167,17 @@ const noteAnswer = (host: string, failed: boolean) => {
   hostFailures.set(host, { count, until: count >= BREAK_AFTER ? Date.now() + BREAK_MS : 0 });
 };
 
+/**
+ * The transport's error by host and reason only: Bun puts the whole URL in `path`, others in the message, a URL can
+ * carry an API key, and errors reach the debug log.
+ */
+const withoutUrl = (error: unknown, host: string) => {
+  const { code, message, name } = (error ?? {}) as { code?: unknown; message?: unknown; name?: unknown };
+  const text = String(message ?? error);
+  const reason = text.includes(host) || text.includes("?") ? name : text;
+  return new Error(`${host}: ${typeof code === "string" ? code : reason}`);
+};
+
 export const httpGet = async (url: string, options: HttpOptions = {}) => {
   const host = hostOf(url);
   const broken = hostFailures.get(host);
@@ -179,11 +190,17 @@ export const httpGet = async (url: string, options: HttpOptions = {}) => {
     noteAnswer(host, response.status >= 500 && !busy);
     return response;
   } catch (error) {
-    // A wait in our own Wikimedia or MusicBrainz queue never reached the host.
-    if (!(error as { queued?: boolean })?.queued) noteAnswer(host, true);
-    throw error;
+    // Not the host's failure: a wait in our own Wikimedia or MusicBrainz queue, or a request cut too early.
+    const { queued: waiting, cut } = (error ?? {}) as { queued?: boolean; cut?: boolean };
+    if (!waiting && !cut) noteAnswer(host, true);
+    throw waiting || cut ? error : withoutUrl(error, host);
   }
 };
+
+/** What a request keeps for the host after a wait in our own queue (half its timeout when that is less); past it, it is not sent. */
+const ANSWER_MS = 1000;
+/** A host that did not answer within less than this is slow at most, not down. */
+const FAIR_MS = 2000;
 
 const sendRequest = async (url: string, options: HttpOptions) => {
   const {
@@ -196,12 +213,14 @@ const sendRequest = async (url: string, options: HttpOptions) => {
   } = options;
   const requestHeaders = { "User-Agent": USER_AGENT, ...headers };
   const send: Fetch = typeof fetcher === "function" ? fetcher : (input, init) => globalThis.fetch(input, init);
-  // timeoutMs covers the wait for a slot too. The slot is given back when the timeout fires: a fetch
-  // that ignores its abort signal cannot hold it.
+  // timeoutMs covers the wait for a slot too, all but the time the host then needs. The slot is given back when the
+  // timeout fires: a fetch that ignores its abort signal cannot hold it.
   const deadline = Date.now() + timeoutMs;
-  if (isMusicbrainz(url)) await musicbrainzTurn(timeoutMs);
-  const release = isWikimedia(url) ? await wikimediaSlot(timeoutMs) : null;
+  const waitMs = timeoutMs - Math.min(ANSWER_MS, timeoutMs / 2);
+  if (isMusicbrainz(url)) await musicbrainzTurn(waitMs);
+  const release = isWikimedia(url) ? await wikimediaSlot(waitMs) : null;
   const left = Math.max(1, deadline - Date.now());
+  const signal = AbortSignal.timeout(left);
   try {
     return await withTimeout(
       (async () =>
@@ -210,13 +229,18 @@ const sendRequest = async (url: string, options: HttpOptions) => {
             method,
             headers: requestHeaders,
             ...(body === undefined ? {} : { body }),
-            signal: AbortSignal.timeout(left),
+            signal,
           }),
           maxBytes,
           method === "HEAD",
         ))(),
       left,
     );
+  } catch (error) {
+    // Our own timer, whichever of the two fired first; the host's own late error stays its error.
+    const timedOut = signal.aborted || (error as { timedOut?: boolean } | null)?.timedOut;
+    if (left < FAIR_MS && timedOut) throw Object.assign(new Error(`timed out after ${left}ms`), { cut: true });
+    throw error;
   } finally {
     release?.();
   }

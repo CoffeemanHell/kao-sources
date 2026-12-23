@@ -30,6 +30,8 @@ export type ConsoleCard = {
 export type PcGame = {
   appid: number;
   name: string;
+  /** The name the search went by: `name`, or only its Latin half ("Tale of Immortal" of "鬼谷八荒 Tale of Immortal"). */
+  matchedName: string;
   year: string;
   tags: string[];
   platforms: { linux: boolean; mac: boolean; windows: boolean };

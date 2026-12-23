@@ -150,6 +150,7 @@ const steamItems = async (appids: number[], fetcher: Fetch | null, language = "e
       return {
         appid: item.appid,
         name: String(item.name),
+        matchedName: String(item.name),
         year: released > 0 ? String(new Date(released * 1000).getUTCFullYear()) : "",
         tags: (item.tagids ?? []).flatMap((id) => tagNames?.[id] ?? []).slice(0, 3),
         platforms: {
@@ -184,6 +185,17 @@ const pcSimilarity = (query: string, name: string) => {
   return subtitleMatch ? Math.max(overlap, PC_MIN_SIMILARITY) : overlap;
 };
 
+/** "鬼谷八荒 Tale of Immortal" → "Tale of Immortal": Steam lists some games under both names. */
+const latinPart = (name: string) =>
+  /\p{Script=Latin}/u.test(name) ? name.replaceAll(/[^\p{Script=Latin}\P{L}]+/gu, " ").replace(/^[\s\p{P}]+/u, "") : name;
+
+/** How well a Steam name fits the search, and by which name: the whole one unless its Latin half fits better. */
+const bestMatch = (title: string, name: string) => {
+  const latin = latinPart(name);
+  const [whole, half] = [pcSimilarity(title, name), pcSimilarity(title, latin)];
+  return half > whole ? { similarity: half, matchedName: latin } : { similarity: whole, matchedName: name };
+};
+
 const isConfidentPcMatch = (similarity: number, reviews: number, { minReviews, intent }: Plain) =>
   (similarity >= 1 && reviews >= minReviews) ||
   (similarity >= PC_PREFIX_SIMILARITY && reviews >= minReviews * PC_PREFIX_REVIEW_FACTOR) ||
@@ -201,7 +213,7 @@ export const searchPc = async (
   const term = stripEdition(title.trim()).replaceAll(/\s[–—-]\s/g, " ");
   const found = (await steamSearch(term, fetcher)) ?? [];
   const ranked = found
-    .map((app) => ({ ...app, similarity: pcSimilarity(title, app.name) }))
+    .map((app) => ({ ...app, ...bestMatch(title, app.name) }))
     .filter((app) => app.similarity >= (state.settings.pcLooseMatches ? PC_MIN_SIMILARITY : 1))
     .sort((a, b) => b.similarity - a.similarity)
     .slice(0, MAX_TABS);
@@ -210,7 +222,7 @@ export const searchPc = async (
   const byId = new Map(items.map((game) => [game.appid, game]));
   return ranked
     .filter((app) => byId.has(app.appid))
-    .map((app) => ({ game: { ...byId.get(app.appid)!, name: app.name }, similarity: app.similarity }))
+    .map((app) => ({ game: { ...byId.get(app.appid)!, name: app.name, matchedName: app.matchedName }, similarity: app.similarity }))
     .filter(({ game, similarity }) => isConfidentPcMatch(similarity, game.reviews, plain))
     .sort((a, b) => b.similarity - a.similarity || b.game.reviews - a.game.reviews)
     .map(({ game }) => game);

@@ -24,6 +24,8 @@ const EXTEND_WAIT_MS = 3000;
 const BUDGET_MS = 9000;
 // What a film, person or game card waits for the artist or album of that name, counted from the start of the search.
 const EXTRA_WAIT_MS = 3000;
+// What a source told to answer by the deadline keeps for putting its card together.
+const RENDER_MS = 500;
 const EMPTY = Object.freeze({ title: "", html: "" });
 
 let template = "{{content}}";
@@ -69,11 +71,11 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   let tabs = await collect(main.filter((s) => !s.extra?.(q)), q, ctx, t, deadline);
   // Slow other sources can leave the full one time to finish: then it counts.
   tabs = tabs.concat(await (tabs.length ? within(full, 0, await brief) : full));
-  if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline);
+  if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline, deadline - Date.now() - RENDER_MS);
   // An actor with a few recordings needs no artist card beside the filmography; a singer who acts keeps both.
   if (tabs.some((tab) => tab.ref?.type === "person")) tabs = tabs.filter((tab) => !tab.noMusician);
   // "red dragon" is the film, not "Wargame: Red Dragon"; "world at war" has no film and keeps its game.
-  if (tabs.some((tab) => tab.namesake)) tabs = tabs.filter((tab) => !tab.subtitleOnly);
+  if (tabs.some((tab) => tab.namesake)) tabs = tabs.filter((tab) => !tab.otherName);
   const sorted = tabs.toSorted((a, b) => b.score - a.score);
   // Whatever extend has not finished when the budget runs out is dropped.
   const extended = await Promise.race([extend(sorted, ctx), budget]).finally(() => clearTimeout(budgetTimer));

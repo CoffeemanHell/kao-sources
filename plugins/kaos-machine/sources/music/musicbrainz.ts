@@ -88,9 +88,10 @@ const toAlbum = (g: any): Album => ({
   type: str(g["primary-type"]), genres: genresOf(g.tags),
 });
 
-export const searchAlbums = async (title: string, fetcher?: Fetch): Promise<Album[]> =>
-  (await lookup(`album:${title.toLowerCase()}`, `release-group?query=${encodeURIComponent(phrase("releasegroup", title))}&limit=5`, (data) =>
-    (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher)) ?? [];
+/** Albums by title; null when MusicBrainz failed (busy), [] when it found none. */
+export const searchAlbums = (title: string, fetcher?: Fetch): Promise<Album[] | null> =>
+  lookup(`album:${title.toLowerCase()}`, `release-group?query=${encodeURIComponent(phrase("releasegroup", title))}&limit=5`, (data) =>
+    (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher);
 
 /** Most words a query is split at: past it "artist album" queries are not tried. */
 export const MAX_SPLIT_WORDS = 12;
