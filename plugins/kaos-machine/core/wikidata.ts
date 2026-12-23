@@ -5,7 +5,7 @@ import { wikiCode } from "./locale.ts";
 export const WIKIDATA_API = "https://www.wikidata.org/w/api.php";
 
 type Snak = { datavalue?: { value?: unknown } };
-export type Claim = { mainsnak?: Snak; qualifiers?: Record<string, Snak[]> };
+export type Claim = { rank?: string; mainsnak?: Snak; qualifiers?: Record<string, Snak[]> };
 export type Entity = {
   claims?: Record<string, Claim[]>;
   labels?: Record<string, { value?: string }>;

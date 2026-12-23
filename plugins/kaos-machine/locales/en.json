@@ -26,7 +26,7 @@
       },
       "personBio": {
         "label": "Show person biography",
-        "description": "Photo, birth date, place of birth and biography above a person's filmography."
+        "description": "Photo, birth date and place, career and biography above a person's filmography."
       },
       "exactTitle": {
         "label": "Exact title match",
@@ -122,6 +122,14 @@
       "createdBy": "Created by",
       "born": "Born",
       "died": "Died",
+      "yearsActive": "Years active",
+      "yearsOld": "years old",
+      "film": "film",
+      "films": "films",
+      "show": "TV show",
+      "shows": "TV shows",
+      "oscar": "Oscar",
+      "oscars": "Oscars",
       "hoursShort": "h",
       "minutesShort": "m",
       "season": "season",
