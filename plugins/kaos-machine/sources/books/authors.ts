@@ -12,7 +12,10 @@ import { API, COVER, searchDocs, type Doc } from "./openlibrary.ts";
 import { t } from "./render.ts";
 import { earliestYear, wdOptions } from "./wikidata.ts";
 
-const anyOf = (property: string, ids: string[]) => `haswbstatement:${ids.map((id) => `${property}=${id}`).join("|")}`;
+const anyOf = (property: string, ids: string[]) => {
+  const terms = ids.map((id) => `${property}=${id}`);
+  return `haswbstatement:${terms.join("|")}`;
+};
 // Writer, novelist, poet, playwright, children's writer, essayist, short story, science fiction, author, non-fiction.
 const WRITERS = anyOf("P106", ["Q36180", "Q6625963", "Q49757", "Q214917", "Q4853732", "Q11774202", "Q15949613", "Q18844224", "Q482980", "Q15980158"]);
 // Literary work, written work, book, book series, novel series, novel, short stories, play, novella, graphic novel, poems, dramatic work.
@@ -36,13 +39,16 @@ const isName = (text: string) => NAME.test(text) && words(text).length <= 5 && !
 type Author = { qid: string; name: string; description: string; born: string; died: string; photo: string; olids: string[]; pages: WikiPage[] };
 type Book = { titles: string[]; year: string; keys: string[]; href: string };
 
-const text = (claim: Claim | undefined) => String(claim?.mainsnak?.datavalue?.value ?? "");
+const text = (claim: Claim | undefined) => {
+  const value = claim?.mainsnak?.datavalue?.value;
+  return typeof value === "string" ? value : "";
+};
 
 /** The Open Library ids Wikidata still holds valid: "OL…A" for an author, "OL…W" for a work. */
 const openLibraryIds = (item: Entity | undefined, kind: "A" | "W") =>
   (item?.claims?.P648 ?? []).filter((claim) => claim.rank !== "deprecated").map(text).filter((id) => /^OL\d+[AW]$/.test(id) && id.endsWith(kind));
 
-const JULIAN = /\/Q1985786$/;
+const JULIAN = "/Q1985786";
 
 /**
  * A Julian day in today's calendar. From 1753 on only Russia and its neighbours still used it, and their writers' days
@@ -63,7 +69,7 @@ const dateOf = (claims: Claim[] | undefined) => {
   if (!time.startsWith("+") || precision < 9) return "";
   if (precision < 11) return time.slice(1, 5);
   const day = time.slice(1, 11);
-  return JULIAN.test(calendarmodel) ? modernDay(day) : day;
+  return calendarmodel.endsWith(JULIAN) ? modernDay(day) : day;
 };
 
 /** Whether a search names this writer: the whole name or an alias, or for the best known the surname alone. */
