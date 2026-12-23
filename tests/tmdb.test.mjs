@@ -128,6 +128,27 @@ test("a less famous actor gets a card for a full name and a known title, after t
   assert.deepEqual(await labels("john carter film"), ["John Carter (Movie)"], "an unknown namesake stays out");
 });
 
+test("a person card's department and heading are translated in every language", async () => {
+  const locale = (lang) => JSON.parse(readFileSync(new URL(`../plugins/kaos-machine/locales/${lang}.json`, import.meta.url), "utf8"));
+  const label = (lang, key) => key.split(".").reduce((node, part) => node?.[part], locale(lang));
+  const card = async (dept) => {
+    tmdb.init(memory());
+    tmdb.configure({ apiKey: "k" });
+    const person = { id: 8, media_type: "person", name: "Şener Şen", popularity: 20, known_for_department: dept };
+    const fetch = async (url) =>
+      new URL(url).pathname.endsWith("/search/multi") ? json({ results: [person] }) : json({ movie_credits: { cast: [{ id: 5, title: "Eşkıya", release_date: "1996-11-29" }] } });
+    return (await tmdb.tabs({ raw: "şener şen", isbn: null, bookTitle: null }, { fetch }))[0].html;
+  };
+  const departments = ["Acting", "Directing", "Writing", "Production", "Camera", "Editing", "Art", "Sound", "Lighting", "Costume & Make-Up", "Visual Effects", "Crew"];
+  for (const dept of departments) {
+    const keys = [...(await card(dept)).matchAll(/{{ t:([\w.-]+) }}/g)].map((m) => m[1]);
+    assert.equal(keys.length, 2, `${dept}: the department and the heading`);
+    assert.equal(label("en", keys[0]), dept);
+    for (const lang of ["en", "tr", "it"]) for (const key of keys) assert.equal(typeof label(lang, key), "string", `${lang}: ${key}`);
+  }
+  assert.match(await card("Stunts & <b>"), /Stunts &amp; &lt;b&gt;/, "an unknown department shows as TMDB writes it");
+});
+
 test("a TMDB id cannot break out of the season link", async () => {
   tmdb.init(memory());
   tmdb.configure({ apiKey: "k" });

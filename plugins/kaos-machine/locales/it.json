@@ -130,7 +130,22 @@
       "episode": "episodio",
       "episodes": "episodi",
       "topBilledCast": "Cast principale",
-      "seriesCast": "Cast della serie"
+      "seriesCast": "Cast della serie",
+      "filmography": "Filmografia",
+      "department": {
+        "acting": "Recitazione",
+        "directing": "Regia",
+        "writing": "Sceneggiatura",
+        "production": "Produzione",
+        "camera": "Fotografia",
+        "editing": "Montaggio",
+        "art": "Scenografia",
+        "sound": "Suono",
+        "lighting": "Illuminazione",
+        "costumemakeup": "Costumi e trucco",
+        "visualeffects": "Effetti visivi",
+        "crew": "Troupe"
+      }
     }
   },
   "plugin-media": {

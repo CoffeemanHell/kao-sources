@@ -129,7 +129,22 @@
       "episode": "episode",
       "episodes": "episodes",
       "topBilledCast": "Top Billed Cast",
-      "seriesCast": "Series Cast"
+      "seriesCast": "Series Cast",
+      "filmography": "Filmography",
+      "department": {
+        "acting": "Acting",
+        "directing": "Directing",
+        "writing": "Writing",
+        "production": "Production",
+        "camera": "Camera",
+        "editing": "Editing",
+        "art": "Art",
+        "sound": "Sound",
+        "lighting": "Lighting",
+        "costumemakeup": "Costume & Make-Up",
+        "visualeffects": "Visual Effects",
+        "crew": "Crew"
+      }
     }
   },
   "plugin-media": {
