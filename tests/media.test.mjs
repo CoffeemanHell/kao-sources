@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
+import { state as musicState } from "../plugins/kaos-machine/sources/music/state.ts";
 
 const memoryCache = () => {
   const m = new Map();
@@ -348,6 +349,8 @@ test("a card that is already there waits three seconds for a busy MusicBrainz, a
   resetMusicbrainzGate(0, 0);
   slot.init({ template: "{{content}}", useCache: memoryCache });
   slot.configure({ apiKey: "test-key", showMusic: "true", showGames: "false", showBooks: "false" });
+  // The disk cache reads its file first: done before the clock is mocked.
+  await musicState.disk.get("ready");
   const mbid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   // The mocked clock moves only once the music cache's real file reads had time to finish.
   const realTimeout = setTimeout;
@@ -357,7 +360,7 @@ test("a card that is already there waits three seconds for a busy MusicBrainz, a
   };
   const late = (body, ms = 4000) => new Promise((resolve) => setTimeout(() => resolve(jsonResponse(body)), ms));
   // Milliseconds until the answer, and which cards it has; MusicBrainz's searches take 4 s, Wikidata half a second a request.
-  const search = async (query, { name, film, onWikidata = false }) => {
+  const search = async (query, { name, film, filmMs = 0, onWikidata = false }) => {
     const asked = [];
     const fetch = async (url) => {
       const u = String(url);
@@ -366,7 +369,7 @@ test("a card that is already there waits three seconds for a busy MusicBrainz, a
       if (onWikidata && u.includes("action=wbgetentities")) {
         return late({ entities: { Q1: { labels: { en: { value: name } }, claims: { P434: [{ mainsnak: { datavalue: { value: mbid } } }] } } } }, 500);
       }
-      if (u.includes("/search/multi")) return jsonResponse({ results: film ? [{ id: 7, media_type: "movie", title: film, popularity: 90, vote_count: 9000 }] : [] });
+      if (u.includes("/search/multi")) return late({ results: film ? [{ id: 7, media_type: "movie", title: film, popularity: 90, vote_count: 9000 }] : [] }, filmMs);
       if (new URL(u).hostname === "api.themoviedb.org") return jsonResponse({ id: 7, title: film, credits: { cast: [] } });
       if (u.includes("/ws/2/artist?")) return late({ artists: [{ id: mbid, name, tags: [{ name: "rock", count: 1 }] }] });
       if (u.includes("/ws/2/recording?")) return late({ recordings: [{ id: mbid, title: name, "artist-credit": [{ name: "Someone", artist: { id: mbid } }] }] });
@@ -397,6 +400,8 @@ test("a card that is already there waits three seconds for a busy MusicBrainz, a
   const known = await search("known band", { name: "Known Band", film: "Known Band", onWikidata: true });
   assert.deepEqual(known.cards, ["film", "artist"], "Wikidata names the artist in time");
   assert.ok(known.ms <= 3300, `the film card waited ${known.ms} ms`);
+
+  assert.deepEqual((await search("early band", { name: "Early Band", film: "Early Band", filmMs: 4500 })).cards, ["film", "artist"], "the film took longer than the full music lookup: that one counts");
 
   assert.deepEqual((await search("lone band", { name: "Lone Band" })).cards, ["artist"], "nothing else to show: the artist is waited for");
   assert.deepEqual((await search("slow tune song", { name: "Slow Tune", film: "Slow Tune Song" })).cards, ["film", "song"], "a music word asks for the song: it is waited for");

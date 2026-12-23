@@ -149,6 +149,50 @@ test("a famous person and a film of that name share the card, the more popular f
   assert.deepEqual(await labels("john carter movies", 60), ["John Carter", "John Carter (Movie)"], "no film that only starts with the name");
 });
 
+test("a famous person is weighed against the film whose card is there, not one whose details failed", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const person = { id: 9, media_type: "person", name: "John Carter", popularity: 60 };
+  const films = [80, 40].map((popularity, i) => ({ id: i + 1, media_type: "movie", title: "John Carter", popularity, vote_count: 9000 }));
+  const refs = async (failed) => {
+    const fetch = async (url) => {
+      const p = new URL(url).pathname;
+      if (p.endsWith("/search/multi")) return json({ results: [person, ...films] });
+      if (p.includes("/person/")) return json({ movie_credits: { cast: [{ id: 5, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } });
+      return p.endsWith(`/movie/${failed}`) ? new Response("busy", { status: 503 }) : json({ title: "John Carter", credits: { cast: [] } });
+    };
+    return (await tmdb.tabs({ raw: "john carter", isbn: null, bookTitle: null }, { fetch })).map((t) => `${t.ref.type}/${t.ref.id}`);
+  };
+  assert.deepEqual(await refs(1), ["person/9", "movie/2"], "60 against 40");
+  assert.deepEqual(await refs(0), ["movie/1", "movie/2", "person/9"], "60 against 80");
+  forgetHostFailures();
+});
+
+test("a person's card does not wait for a late film of that name", async (t) => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const person = { id: 9, media_type: "person", name: "John Carter", popularity: 60 };
+  const film = { id: 3, media_type: "movie", title: "John Carter", popularity: 40, vote_count: 9000 };
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const after = (ms, body) => new Promise((resolve) => setTimeout(() => resolve(json(body)), ms));
+  // 4.5 s, then the person at 5.5 s and the film at 9.3 s: past the 9 s the whole card has.
+  const fetch = (url) => {
+    const p = new URL(url).pathname;
+    if (p.endsWith("/search/multi")) return after(4500, { results: [person, film] });
+    if (p.includes("/person/")) return after(1000, { movie_credits: { cast: [{ id: 5, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } });
+    return after(4800, { ...film, credits: { cast: [] } });
+  };
+  let tabs = null;
+  tmdb.tabs({ raw: "john carter", isbn: null, bookTitle: null }, { fetch }).then((found) => (tabs = found));
+  let ms = 0;
+  for (; ms < 10_000 && !tabs; ms += 100) {
+    for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(100);
+  }
+  assert.deepEqual(tabs?.map((tab) => tab.label), ["John Carter"]);
+  assert.ok(ms <= 7700, `the person waited ${ms} ms`);
+});
+
 test("a film does not wait for the person of that name", { timeout: 3000 }, async () => {
   tmdb.init(memory());
   tmdb.configure({ apiKey: "k" });

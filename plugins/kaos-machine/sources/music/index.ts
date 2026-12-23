@@ -59,7 +59,8 @@ const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || o
  * The MusicBrainz candidate to build on: the owner's copy when Navidrome has one (no threshold), none when Navidrome
  * has an unpaired one (its card stands alone), else the first exact namesake popular enough (a threshold of 0 never asks).
  * A query that named the artist and the album (`named`) is no namesake: its first candidate stands.
- * A ListenBrainz that is down or late says nothing about fame: the candidate Wikidata knows (`fame.known`) stands in.
+ * A ListenBrainz that is down or late says nothing about fame: the candidate Wikidata knows (`fame.known`) stands in,
+ * unless its own count is there after all and too low.
  */
 const choose = async <T extends { mbid: string }>(
   fame: { kind: "artist" | "release_group"; known: () => Promise<string | undefined> }, candidates: T[], owned: boolean, pairs: ((candidate: T) => boolean)[], until: number, fetcher?: Fetch, named = false,
@@ -74,7 +75,9 @@ const choose = async <T extends { mbid: string }>(
   const chosen = popular(counts);
   if (chosen || (counts && candidates.every((c) => counts[c.mbid] !== null))) return chosen;
   const known = await optional(fame.known(), until);
-  return candidates.find((c) => c.mbid === known) ?? popular(await optional(asked, until));
+  const byNow = await optional(asked, Date.now());
+  const standIn = candidates.find((c) => c.mbid === known && (byNow?.[c.mbid] ?? null) === null);
+  return standIn ?? popular(await optional(asked, until));
 };
 
 /**
@@ -89,7 +92,7 @@ const summaryOf = (property: "P434" | "P436", mbid: string, details: Promise<{ w
 
 const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
   const known = async () => (await wikiArtist(title, ctx?.fetch))?.mbid;
-  const base = await choose({ kind: "artist", known }, mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : sameWords(nd?.name ?? "", a.name))], until, ctx?.fetch, named);
+  const base = await choose({ kind: "artist", known }, mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : sameWords(nd?.name ?? "", a.name))], until, ctx?.fetch);
   if (!base && !nd) return null;
   const mbid = base?.mbid ?? nd?.mbid ?? "";
   const detailsTask = artistDetails(mbid, ctx?.fetch);
@@ -194,7 +197,6 @@ const plainTabs = async (title: string, ctx: Ctx, ms: number): Promise<Tab[]> =>
     split = true;
   }
   const tabs = await Promise.allSettled([
-    // Wikidata's best-known namesake needs no listener count.
     artistTab(title, artistHits, ndArtist, ctx, until, fromWikidata),
     albumTab(title, albumHits, ndAlbum, ctx, until, split),
   ]);

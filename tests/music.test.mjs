@@ -778,14 +778,16 @@ test("a ListenBrainz that does not answer hides no well-known artist or album: W
     Q1: { claims: { P434: [claim(obscure)] }, labels: { en: { value: "Queen" } }, sitelinks: sitelinks(2) },
     Q2: { claims: { P434: [claim(QUEEN)] }, labels: { en: { value: "Queen" } }, sitelinks: sitelinks(150) },
   } });
-  const cards = async (listenBrainz, ms) => {
+  const cards = async (listenBrainz, ms, { cached = {}, busy = false, wikidataMs = 50 } = {}) => {
     freshMusic({ minListeners: "1000" });
     await musicState.disk.clear();
+    for (const [key, value] of Object.entries(cached)) await musicState.disk.set(key, { value, freshUntil: Date.now() + 60_000 }, 60_000);
     forgetHostFailures();
     const fetch = async (url, init) => {
       const u = String(url);
       const json = (body) => new Response(JSON.stringify(body));
-      if (isWikidata(u)) await sleep(50);
+      if (busy && u.startsWith("https://musicbrainz.org/")) return new Response("busy", { status: 503 });
+      if (isWikidata(u)) await sleep(wikidataMs);
       if (isWikidata(u) && new URL(u).searchParams.get("action") !== "query") return wiki(u);
       if (isWikidata(u)) return json({ query: { search: u.includes(ALBUM) ? [{ title: "Q3" }] : [] } });
       if (u.includes("/ws/2/artist?")) return json({ artists: [obscure, QUEEN].map((mbid) => ({ id: mbid, name: "Queen" })) });
@@ -799,7 +801,8 @@ test("a ListenBrainz that does not answer hides no well-known artist or album: W
   };
   const counts = (users) => ([key, mbids]) => new Response(JSON.stringify(mbids.filter((mbid) => mbid in users).map((mbid) => ({ [key.slice(0, -1)]: mbid, total_user_count: users[mbid] }))));
 
-  assert.deepEqual(await cards(() => new Response("", { status: 500 })), [QUEEN, ALBUM], "down");
+  const down = () => new Response("", { status: 500 });
+  assert.deepEqual(await cards(down), [QUEEN, ALBUM], "down");
   const waiting = [];
   assert.deepEqual(await cards(() => new Promise((resolve) => waiting.push(resolve)), 1000), [QUEEN, ALBUM], "too slow");
   for (const answer of waiting) answer(new Response("[]"));
@@ -807,6 +810,13 @@ test("a ListenBrainz that does not answer hides no well-known artist or album: W
   assert.deepEqual(await cards(counts({ [obscure]: 3, [QUEEN]: 10, [obscureAlbum]: 0, [ALBUM]: 10 })), [], "few listeners is an answer: the threshold holds");
   assert.deepEqual(await cards(counts({})), [], "so is an MBID it leaves out");
   assert.deepEqual(await cards(counts({ [QUEEN]: 398012, [ALBUM]: 5000 })), [QUEEN, ALBUM]);
+
+  const few = { [obscure]: 3, [QUEEN]: 10, [obscureAlbum]: 0, [ALBUM]: 10 };
+  assert.deepEqual(await cards(down, undefined, { cached: { [`lb:artist:${QUEEN}`]: 10, [`lb:release_group:${ALBUM}`]: 10 } }), [], "a count known from before still holds");
+  const slowly = async (request) => (await sleep(1300), counts(few)(request));
+  assert.deepEqual(await cards(slowly, 2000, { wikidataMs: 300 }), [], "so does one that came while Wikidata was asked");
+  assert.deepEqual(await cards(counts(few), undefined, { busy: true }), [], "an artist only Wikidata could name needs the listeners too");
+  assert.deepEqual(await cards(down, undefined, { busy: true }), [QUEEN], "unless ListenBrainz is silent as well");
 });
 
 test("genres: every one in a line beside the cover, none in the top line, no drawer", () => {

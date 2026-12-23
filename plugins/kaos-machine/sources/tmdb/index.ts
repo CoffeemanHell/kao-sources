@@ -110,6 +110,13 @@ const findTitles = async (s: Search, namesakes: boolean): Promise<Found & { item
 const personDetails = (person: TmdbItem, { view, until, fetch }: Search) =>
   optional(apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits,external_ids${view.locale.lang ? ",translations" : ""}`, fetch), until);
 
+/** Whether the person's card comes first: no title has a card, or they are famous and at least as popular as the first that has. */
+const goesFirst = (person: TmdbItem, famous: boolean, { tabs, items }: Found & { items: TmdbItem[] }) => {
+  const first = tabs[0]?.ref;
+  const rival = items.find((item) => (item.media_type || "movie") === first?.type && String(item.id) === first.id);
+  return !rival || (famous && popularity(person) >= popularity(rival));
+};
+
 /** A person's card with the films and shows of that name. */
 const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise<Found> => {
   // Beside the person's own requests: a slow person must not cost a film its card.
@@ -120,17 +127,20 @@ const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise
   const oscars = famous || known || s.intent ? await oscarsFor(info, s.until, s.fetch) : 0;
   const name = person.name || s.term;
   const html = personPanel(info, person, name, s.view, oscars ?? 0);
-  let titles = await titlesTask;
+  const ready = Boolean(html) && (famous || known);
+  const card = (score: number) => tab(name, html ?? "", score, { type: "person", id: String(person.id) });
+  // A card that is ready does not wait past the deadline for the titles; without one they are all there is.
+  let titles = await (ready ? optional(titlesTask, s.until) : titlesTask);
+  if (!titles) return { tabs: [card(1)], complete: false };
   // No card for the famous person after all: the search goes on without them.
   if (famous && !html && !titles.items.length) titles = await findTitles(s, false);
   // A failed person request, or Oscars that came too late, are not cached: the next search asks again.
   const complete = titles.complete && info !== null && oscars !== null;
   // Someone less famous must be known from a title, or be all "X movies" found.
-  if (!html || !(famous || known || (s.intent && !titles.items.length))) return { tabs: titles.tabs, complete };
+  if (!ready && !(html && s.intent && !titles.items.length)) return { tabs: titles.tabs, complete };
   // They come after the titles of that name ("John Carter"), and so does a famous person who is less popular.
-  const leads = !titles.tabs.length || (famous && popularity(person) >= popularity(titles.items[0]));
-  const card = tab(name, html, leads ? 1 : 0.9, { type: "person", id: String(person.id) });
-  return { tabs: leads ? [card, ...titles.tabs] : [...titles.tabs, card], complete };
+  const leads = goesFirst(person, famous, titles);
+  return { tabs: leads ? [card(1), ...titles.tabs] : [...titles.tabs, card(0.9)], complete };
 };
 
 const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean): Promise<Found> => {
