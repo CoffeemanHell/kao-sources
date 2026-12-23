@@ -25,6 +25,8 @@ export type TmdbCredit = TmdbItem & {
   order?: number;
   /** How many episodes of a show the person was in. */
   episode_count?: number;
+  /** When the person's first episode of a show aired; `first_air_date` is the show's own start. */
+  first_credit_air_date?: string | null;
 };
 
 export type TmdbCredits = { cast?: TmdbCredit[]; crew?: TmdbCredit[] };
