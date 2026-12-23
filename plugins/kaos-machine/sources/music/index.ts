@@ -310,6 +310,10 @@ export const music: Source = {
   wants: (q: Query) => q.isbn === null && q.bookTitle === null && parseMusicQuery(q.raw) !== null,
   // "creep song" asks for the song itself: that one is waited for.
   extra: (q: Query) => parseMusicQuery(q.raw)?.kind === "plain",
+  // MusicBrainz is often busy, and has nothing to add to a writer who makes no music. Someone TMDB knows for anything
+  // else can be a namesake of that writer (John Williams, the composer and the novelist).
+  beside: (tabs: Tab[]) =>
+    !tabs.some((tab) => tab.ref?.type === "author" && !tab.musician) || tabs.some((tab) => tab.ref?.type === "person" && tab.books !== "before"),
   async tabs(q: Query, ctx: Ctx, _t?: unknown, ms = MUSIC_BUDGET_MS) {
     const parsed = parseMusicQuery(q.raw);
     if (!parsed) return [];

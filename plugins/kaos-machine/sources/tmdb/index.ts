@@ -8,7 +8,7 @@ import { optional, type HttpOptions } from "../../core/http.ts";
 import { description as wikidataDescription, isQid } from "../../core/wikidata.ts";
 import { castTerm, findPerson, hasMediaIntent, hasKnownTitle, hasTitle, keywordPatterns, mediaMatches, popularity, stripKeywords } from "./match.ts";
 import { oscarWins } from "./oscars.ts";
-import { castPanel, creditsKey, itemPanel, localeInfo, personPanel, tabLabel, type View } from "./render.ts";
+import { castPanel, creditsKey, itemPanel, knownFor, localeInfo, personPanel, tabLabel, type View } from "./render.ts";
 import { DEFAULT_MIN_VOTES, state, TTL, type Opts } from "./state.ts";
 import type { TmdbCollection, TmdbCredits, TmdbDetails, TmdbItem, TmdbList } from "./types.ts";
 
@@ -121,6 +121,12 @@ const goesFirst = (person: TmdbItem, famous: boolean, { tabs, items }: Found & {
   return !rival || (famous && popularity(person) >= popularity(rival));
 };
 
+/** An actor or a director who wrote a few books keeps the films only; Zülfü Livaneli ("Sound") has both. */
+const booksBeside = (department: string): Tab["books"] => {
+  if (department === "Acting" || department === "Directing") return undefined;
+  return department === "Writing" ? "before" : "after";
+};
+
 /** A person's card with the films and shows of that name. */
 const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise<Found> => {
   // Beside the person's own requests: a slow person must not cost a film its card.
@@ -132,7 +138,7 @@ const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise
   const name = person.name || s.term;
   const html = personPanel(info, person, name, s.view, oscars ?? 0);
   const ready = Boolean(html) && (famous || known);
-  const card = (score: number) => tab(name, html ?? "", score, { type: "person", id: String(person.id) });
+  const card = (score: number): Tab => ({ ...tab(name, html ?? "", score, { type: "person", id: String(person.id) }), books: booksBeside(knownFor(info, person)) });
   // A card that is ready does not wait past the deadline for the titles; without one they are all there is.
   let titles = await (ready ? optional(titlesTask, s.until) : titlesTask);
   if (!titles) return { tabs: [card(1)], complete: false };

@@ -1,9 +1,8 @@
 import { cached } from "./util/cache.ts";
 import {
-  claimIds, claimItem, entities, isQid, label, pagesOf, searchItems, siteFilter, wikisFor, type Claim, type Entity,
+  claimIds, claimItem, entities, isQid, label, pagesOf, pageUrl, searchItems, siteFilter, wikisFor, type Claim, type Entity,
 } from "../../core/wikidata.ts";
 import { TTL } from "./state.ts";
-import { wikiSlug } from "./wiki.ts";
 import { MAX_CREDIT_NAMES, type Credits, type Role } from "./credits.ts";
 import type { Fetch } from "./types.ts";
 import { safeUrl } from "./util/url.ts";
@@ -43,8 +42,6 @@ type GameItem = {
 /** At most this many genres: "action role-playing game, hack and slash" fits the meta line. */
 const MAX_GENRES = 3;
 
-const wikipediaUrl = (wiki: string, page: string) => `https://${wiki}.wikipedia.org/wiki/${wikiSlug(page)}`;
-
 const loadGameItem = async (qid: string, fetcher: Fetch | null, language: string): Promise<GameItem> => {
   const wikis = wikisFor(language);
   const game = (await entities([qid], { props: "claims|descriptions|sitelinks", languages: language, sitefilter: siteFilter(wikis) }, { fetcher }))[qid];
@@ -54,7 +51,7 @@ const loadGameItem = async (qid: string, fetcher: Fetch | null, language: string
     // Only the page's language: a Turkish card never gets an English description.
     description: String(game?.descriptions?.[language]?.value ?? "").trim(),
     enwiki: String(game?.sitelinks?.enwiki?.title ?? ""),
-    wikiUrl: article ? wikipediaUrl(article.wiki, article.page) : "",
+    wikiUrl: article ? pageUrl(article) : "",
     itchUrl: safeUrl(game?.claims?.P7294?.[0]?.mainsnak?.datavalue?.value, "itch.io"),
     platforms: claimIds(game?.claims?.P400),
     seriesId: claim ? String(claimItem(claim)) : "",
@@ -127,8 +124,8 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
   const anchor = name && named.wiki
     ? ((await optional(cached("series-section", `${named.wiki}:${named.page}`, () => loadGamesSection(named.wiki, named.page, fetcher), TTL.wiki), sectionDeadline)) ?? "")
     : "";
-  const pageUrl = named?.wiki ? wikipediaUrl(named.wiki, named.page) : `https://www.wikidata.org/wiki/${item.seriesId}`;
-  const series = name ? { name, ordinal: item.ordinal, url: anchor ? `${pageUrl}#${encodeURIComponent(anchor)}` : pageUrl } : null;
+  const seriesUrl = named?.wiki ? pageUrl(named) : `https://www.wikidata.org/wiki/${item.seriesId}`;
+  const series = name ? { name, ordinal: item.ordinal, url: anchor ? `${seriesUrl}#${encodeURIComponent(anchor)}` : seriesUrl } : null;
   const genres = genreIds.map((id) => names[id]?.label ?? "").filter(Boolean);
   return { series, description: item.description, genres, enwiki: item.enwiki, wikiUrl: item.wikiUrl, itchUrl: item.itchUrl, platforms: item.platforms ?? [], credits };
 };

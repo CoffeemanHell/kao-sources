@@ -6,23 +6,23 @@ import { setBrowserLanguage } from "./core/locale.ts";
 import { toggle } from "./core/settings.ts";
 import { renderTabs } from "./core/tabs.ts";
 import type { Ctx, InitCtx, Query, SettingField, Settings, Source, Tab } from "./core/types.ts";
-import { books, parseIsbn, parseKeywordTitle } from "./sources/books/index.ts";
+import { authors, books, parseIsbn, parseKeywordTitle } from "./sources/books/index.ts";
 import { GAME_SETTINGS, games } from "./sources/games/index.ts";
 import { MUSIC_SETTINGS, music } from "./sources/music/index.ts";
 import { tmdb } from "./sources/tmdb/index.ts";
 import { DEFAULT_MIN_VOTES } from "./sources/tmdb/state.ts";
 
-// Order breaks score ties. Fallback sources run only when the others found nothing.
-const SOURCES: Source[] = [tmdb, games, music, books];
+// Order breaks score ties, and an `extra` source joins the cards of those before it. Fallback sources run only when the others found nothing.
+const SOURCES: Source[] = [tmdb, games, authors, music, books];
 /** The setting that turns each source's cards on or off. */
-const SOURCE_TOGGLES: Readonly<Record<string, string>> = Object.freeze({ tmdb: "showMovies", books: "showBooks", games: "showGames", music: "showMusic" });
+const SOURCE_TOGGLES: Readonly<Record<string, string>> = Object.freeze({ tmdb: "showMovies", authors: "showBooks", books: "showBooks", games: "showGames", music: "showMusic" });
 let active: Source[] = SOURCES;
 const MAX_TABS = 6;
 // A slow extend (Wikidata) keeps going in the background and fills its cache; degoog's slot timeout is 10 s.
 const EXTEND_WAIT_MS = 3000;
 // The whole answer, slow sources (games: 8 s) plus extend, stays under that 10 s.
 const BUDGET_MS = 9000;
-// What a film, person or game card waits for the artist or album of that name, counted from the start of the search.
+// What a film, person, game or author card waits for the artist or album (a person's card: the author) of that name, counted from the start of the search.
 const EXTRA_WAIT_MS = 3000;
 // What a source told to answer by the deadline keeps for putting its card together.
 const RENDER_MS = 500;
@@ -54,6 +54,17 @@ const within = <T>(task: Promise<T>, ms: number, fallback: T): Promise<T> => wit
 const collect = async (sources: Source[], q: Query, ctx: Ctx, t: unknown, deadline: number, ms?: number): Promise<Tab[]> =>
   (await Promise.all(sources.map((s) => within(s.tabs(q, ctx, t, ms), Math.max(0, deadline - Date.now()), [])))).flat();
 
+/** An author card goes right before or after the card of a person of that name, or is left out, as that card says. */
+const besidePerson = (tabs: Tab[]): Tab[] => {
+  const person = tabs.find((tab) => tab.ref?.type === "person");
+  if (!person) return tabs;
+  return tabs.flatMap((tab) => {
+    if (tab.ref?.type !== "author") return [tab];
+    if (!person.books) return [];
+    return [{ ...tab, score: person.score + (person.books === "before" ? 0.001 : -0.001) }];
+  });
+};
+
 /** Sorted tabs from every source that wants the query; fallback sources run only when the others found nothing. */
 const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const deadline = Date.now() + BUDGET_MS;
@@ -63,17 +74,25 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const only = wanted.find((s) => s.exclusive?.(q));
   const wanting = only ? [only] : wanted;
   const main = wanting.filter((s) => !s.fallback);
-  const extras = main.filter((s) => s.extra?.(q));
   // Both from the start: which one counts depends on the other sources. They share their requests (one cache), and
   // the full one goes on in the background, so the next search has what the brief one missed.
-  const brief = collect(extras, q, ctx, t, deadline, EXTRA_WAIT_MS);
-  const full = collect(extras, q, ctx, t, deadline);
+  const extras = main.filter((s) => s.extra?.(q)).map((source) => ({
+    source, brief: collect([source], q, ctx, t, deadline, EXTRA_WAIT_MS), full: collect([source], q, ctx, t, deadline),
+  }));
   let tabs = await collect(main.filter((s) => !s.extra?.(q)), q, ctx, t, deadline);
-  // Slow other sources can leave the full one time to finish: then it counts.
-  tabs = tabs.concat(await (tabs.length ? within(full, 0, await brief) : full));
+  for (const { source, brief, full } of extras) {
+    if (!tabs.length) {
+      tabs = await full;
+      continue;
+    }
+    const early = source.beside?.(tabs) === false ? [] : await brief;
+    // Slow other sources can leave the full one time to finish: then it counts.
+    tabs = tabs.concat(await within(full, 0, early));
+  }
   if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline, deadline - Date.now() - RENDER_MS);
-  // An actor with a few recordings needs no artist card beside the filmography; a singer who acts keeps both.
-  if (tabs.some((tab) => tab.ref?.type === "person")) tabs = tabs.filter((tab) => !tab.noMusician);
+  // An actor or a writer with a few recordings needs no artist card beside theirs; a singer who acts keeps both.
+  if (tabs.some((tab) => tab.ref?.type === "person" || tab.ref?.type === "author")) tabs = tabs.filter((tab) => !tab.noMusician);
+  tabs = besidePerson(tabs);
   // "red dragon" is the film, not "Wargame: Red Dragon"; "world at war" has no film and keeps its game.
   if (tabs.some((tab) => tab.namesake)) tabs = tabs.filter((tab) => !tab.otherName);
   const sorted = tabs.toSorted((a, b) => b.score - a.score);
@@ -96,7 +115,7 @@ export const slot = {
   position: "above-results",
   slotPositions: ["above-results", "at-a-glance", "above-sidebar", "below-sidebar"],
   description:
-    "Movie, TV, book, game and music cards: TMDB details with the source novel as a tab, book cards for ISBNs or \"X book\", artist and album cards from MusicBrainz (songs with \"music\" in the query), PC games from Steam or GOG and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known.",
+    "Movie, TV, book, game and music cards: TMDB details with the source novel as a tab, book cards for ISBNs or \"X book\", a writer's life and books, artist and album cards from MusicBrainz (songs with \"music\" in the query), PC games from Steam or GOG and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known.",
 
   settingsSchema: [
     {
@@ -167,7 +186,7 @@ export const slot = {
         "Hide movies and TV shows with fewer TMDB votes than this, so obscure titles that only share a name stay out. Words like \"movie\" or \"series\" in the query skip this check. Upcoming titles always show. 0 shows everything.",
     },
     ] as SettingField[]).map((field) => inCategory(field, "Movies & TV", "showMovies")),
-    categoryToggle("showBooks", "Show book cards", "Books", "Book cards for ISBNs and \"X book\" searches, and the novel a film is based on."),
+    categoryToggle("showBooks", "Show book cards", "Books", "Book cards for ISBNs and \"X book\" searches, the novel a film is based on, and a writer's life and books."),
     categoryToggle("showGames", "Show game cards", "Games", "PC and console game cards."),
     ...GAME_SETTINGS.map((field) => inCategory(field, field.fieldset === "PC" ? "Games · PC" : "Games", "showGames")),
     categoryToggle("showMusic", "Show music cards", "Music", "Artist and album cards from MusicBrainz; songs with \"music\" or \"song\" in the query."),

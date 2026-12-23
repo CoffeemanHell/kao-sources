@@ -1,6 +1,7 @@
 import { parseLocale, translator } from "../../core/locale.ts";
-import { accordion, card, labelled, titleLink } from "../../core/card.ts";
+import { accordion, card, tileStrip, titleLink } from "../../core/card.ts";
 import { esc } from "../../core/html.ts";
+import { lifeLine, today } from "../../core/life.ts";
 import { state } from "./state.ts";
 import type { TmdbCollection, TmdbCredit, TmdbCredits, TmdbDetails, TmdbItem, TmdbRating, TmdbTranslations } from "./types.ts";
 
@@ -51,8 +52,6 @@ const department = (name: string) => {
   const key = DEPARTMENTS.get(name);
   return key ? t(key) : esc(name);
 };
-const formatDate = (iso: string, locale: string) =>
-  new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso));
 
 export const tabLabel = (item: TmdbItem, mediaType: string) => {
   const title = item.title || item.name || "";
@@ -81,18 +80,12 @@ const castStrip = (cast: TmdbCredit[]) =>
 
 const castBlock = (cast: TmdbCredit[]) => `<div class="imdb-cast-scroll"><div class="imdb-cast-strip">${castStrip(cast)}</div></div>`;
 
-const movieCards = (movies: TmdbItem[]) =>
-  movies
-    .slice(0, 30)
-    .map((m) => {
-      const title = esc(m.title || m.name || "");
-      const poster = imgUrl(m.poster_path, POSTER_SIZE);
-      const posterInner = poster
-        ? `<img src="${esc(poster)}" alt="" loading="lazy" class="imdb-movie-poster-img">`
-        : `<span class="imdb-movie-poster-placeholder">${(title || "?").charAt(0)}</span>`;
-      return `<a href="https://www.themoviedb.org/${esc(m.media_type || "movie")}/${esc(m.id)}" target="_blank" rel="noopener" class="imdb-movie-card"><div class="imdb-movie-poster">${posterInner}</div><span class="imdb-movie-title">${title}</span><span class="imdb-movie-year">${year(m)}</span></a>`;
-    })
-    .join("");
+const movieTile = (m: TmdbItem) => ({
+  href: `https://www.themoviedb.org/${m.media_type || "movie"}/${m.id}`,
+  image: imgUrl(m.poster_path, POSTER_SIZE),
+  title: m.title || m.name || "",
+  year: year(m),
+});
 
 const seasons = (details: TmdbDetails, tmdbId: number | undefined) => {
   const list = (details?.seasons || []).filter((s) => (s.season_number ?? 0) > 0);
@@ -213,9 +206,12 @@ const REGULAR_EPISODES = 10;
 const fame = (c: TmdbCredit) =>
   ((c.vote_count || 0) * Math.min(1, (c.episode_count ?? REGULAR_EPISODES) / REGULAR_EPISODES)) / (1 + (c.order ?? 0));
 
+/** The department TMDB knows a person for. */
+export const knownFor = (info: TmdbDetails | null, person: TmdbItem) => info?.known_for_department || person.known_for_department || "Acting";
+
 /** A person's credits in their department (cast for actors): all films, all shows, and the 30 best known of both. */
 export const filmography = (info: TmdbDetails | null, person: TmdbItem) => {
-  const dept = info?.known_for_department || person.known_for_department || "Acting";
+  const dept = knownFor(info, person);
   const inDept = (c: TmdbCredit) => c.department === dept;
   const useCrew = dept !== "Acting" && [info?.movie_credits, info?.tv_credits].some((l) => l?.crew?.some(inDept));
   const credits = (list?: TmdbCredits) => {
@@ -227,14 +223,6 @@ export const filmography = (info: TmdbDetails | null, person: TmdbItem) => {
   const shows = credits(info?.tv_credits).map((c) => ({ ...c, media_type: "tv" })).filter((c) => c.name && date(c));
   const best = (a: TmdbCredit, b: TmdbCredit) => fame(b) - fame(a) || date(b).localeCompare(date(a));
   return { dept, movies, shows, items: [...movies, ...shows].toSorted(best).slice(0, 30) };
-};
-
-const today = () => new Date().toISOString().slice(0, 10);
-
-/** Whole years between two ISO dates, as " (88 years old)"; "" when either is unusable. */
-const age = (birthday: string, on: string) => {
-  const years = Number(on.slice(0, 4)) - Number(birthday.slice(0, 4)) - (on.slice(5) < birthday.slice(5) ? 1 : 0);
-  return years > 0 ? ` (${years} ${t("yearsOld")})` : "";
 };
 
 // Talk shows, award nights and old clips are no part someone played.
@@ -251,15 +239,10 @@ export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: st
   const { dept, movies, shows, items } = filmography(info, person);
   if (!items.length) return null;
   const href = `https://www.themoviedb.org/person/${person.id}`;
-  const strip = `<h4 class="imdb-section-heading">${t("filmography")}</h4><div class="imdb-filmography-scroll"><div class="imdb-filmography-strip">${movieCards(items)}</div></div>`;
+  const strip = tileStrip(t("filmography"), items.map(movieTile));
   if (!state.opts.personBio) return `${titleLink(href, name)}${strip}`;
   const bio = localized(info, "biography", locale);
-  const { birthday, deathday } = info ?? {};
-  const ageNow = birthday && !deathday ? age(birthday, today()) : "";
-  const ageThen = birthday && deathday ? age(birthday, deathday) : "";
-  const born = birthday ? [esc(formatDate(birthday, dateLocale)) + ageNow, esc(info?.place_of_birth ?? "")].filter(Boolean).join(", ") : "";
-  const died = deathday ? esc(formatDate(deathday, dateLocale)) + ageThen : "";
-  const life = [labelled(t("born"), born), labelled(t("died"), died)].filter(Boolean).join(" · ");
+  const life = lifeLine({ born: info?.birthday, died: info?.deathday, place: info?.place_of_birth }, dateLocale);
   return card({
     poster: imgUrl(info?.profile_path || person.profile_path, PROFILE_SIZE),
     meta: [department(dept)],

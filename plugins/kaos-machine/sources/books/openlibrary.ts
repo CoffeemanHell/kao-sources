@@ -68,7 +68,7 @@ export function confidentMatch(typed: string, doc: Doc, work: { qid?: string } |
   return sim >= 1 || (sim >= 0.9 && (doc.edition_count ?? 0) >= POPULAR_EDITIONS);
 }
 
-const searchPath = (params: Record<string, string>) => `/search.json?${new URLSearchParams({ ...params, fields: FIELDS })}`;
+const searchPath = (params: Record<string, string>) => `/search.json?${new URLSearchParams({ fields: FIELDS, ...params })}`;
 
 /** Uncached; throws when Open Library fails, so a caller can tell "no such book" from "no answer". */
 export const searchDocs = async (params: Record<string, string>, fetcher?: Fetch): Promise<Doc[]> =>

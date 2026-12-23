@@ -7,6 +7,7 @@ Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/
 | `the silence of the lambs` | TMDB card, with the novel it is based on as a second tab |
 | `şener şen`, `tom hanks movies` | The person's age, number of films and shows, Oscars (Wikidata), biography and filmography, best known titles first; someone less famous needs a title that passes **Minimum votes**. A film of the same name ("john carter") keeps its own tab |
 | `9780451524935`, `kitap sefiller`, `1984 book` | Book card |
+| `orhan pamuk`, `dostoyevski` | Author card: photo, dates, biography and books, best known first |
 | `the witcher 3`, `fallout 2`, `mario kart wii`, `god of war ps2` | Game card: PC from Steam (else GOG, else itch.io); the same game on consoles is one card (PC, else the newest console) with "Also on PS4 · Switch", which also names the platforms Wikidata lists (P400) |
 | `radiohead`, `ok computer` | Artist or album card from MusicBrainz |
 | `music creep`, `creep şarkı` | Song card with lyrics |
@@ -31,6 +32,14 @@ Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/
   A name with a console word lists every matching game on that console, one card each (at most six; demos and region copies left out): `persona ps3` gives Persona 4 Arena, Persona 4 Arena Ultimax and Persona 5. A name that matches one game exactly (`persona 3 ps2`, `mario kart wii`) shows only that game.
 - Plain searches: the closer the name, the fewer Steam reviews it needs (exact: **Minimum Steam reviews**, default 1000; starts with the search: 3×; shares words: 8×). A game with the searched name only after its colon ("Wargame: Red Dragon") gives way to a film or show of that name. A trailing "game" or "oyunu" marks a game search. Console names are matched against local databases, downloaded once a day, so typed text goes to Steam and GOG (and to TMDB when its API key is set); the name of a matched Wii U game goes to the Cemu wiki.
 
+## Authors
+
+- A plain search for a writer's exact name (or an alias on Wikidata) shows their card when at least three of their books have a Wikipedia page, so an actor who wrote one book has none. A pen name of one word ("voltaire") needs a page on 30 Wikimedia wikis, a surname alone ("dostoyevski", "kafka") on 200.
+- The books come from Wikidata: one entry per title, in the page's language, with the first year. Their covers come from Open Library, by its work id or the same title; a book without one shows its first letter. A book opens its Wikipedia page, else Open Library.
+- Beside a TMDB person card the author card comes first for someone TMDB knows for writing, and after the person for any other work (Zülfü Livaneli: sound); a director or an actor keeps the filmography only.
+- An author card does not wait for MusicBrainz, which is often busy: an artist of the same name shows only when already there. For a writer who makes music too (Leonard Cohen; the rule is under Music) it waits up to 3 seconds, like a film card.
+- Every plain search that looks like a name (letters only, up to five words) sends one search to Wikidata. A cover or a biography that is late is left out and is there on the next search. "Show book cards" turns the card off.
+
 ## Music
 
 - A plain search shows an artist or album card only when the name matches exactly and it has at least **Minimum listeners** ListenBrainz listeners (default 1000; 0 turns the check off). When ListenBrainz does not answer in time, one that Wikidata lists with its MusicBrainz id shows without a count; an answer that leaves it out counts as 0. The artist and the album together also work, either way round, with or without a trailing `album`/`albüm` ("King Crimson Red", "red king crimson"); this costs one more MusicBrainz request, sent only when nothing matched by name. Songs show only with a music word first or last (`music`, `müzik`, `song`, `şarkı`); when Wikidata knows music by the whole text, that is looked up instead ("Roxy Music", "The Black Album", "Your Song"). For a song the original wins: the first performer of the best-known song with that title on Wikidata (the item with the most Wikipedia articles: Lennon's "Imagine", Toto's "Africa"), else, among the artists who released that title as a single, the most listened-to one (ListenBrainz); then that artist's earliest studio take (the album one over the single edit). Your Navidrome copy of that artist's song wins its fields even when it is another take; another artist's cover never replaces the original. Without either (an album track, a song Wikidata lacks while MusicBrainz is busy), the most listened-to of MusicBrainz's own hits shows.
@@ -48,7 +57,7 @@ Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/
 index.ts        the slot: runs the sources, merges their tabs, draws them
 core/           shared parts: types, escaping, card layout, tabs, title match, cache, HTTP, locale, debug log
 sources/tmdb/   movies, TV, people
-sources/books/  Open Library, Wikidata
+sources/books/  Open Library, Wikidata: books and authors
 sources/games/  Steam, ProtonDB, PCGamingWiki, GOG, console databases and emulator compatibility
 sources/music/  MusicBrainz, ListenBrainz, Navidrome, lyrics
 ```

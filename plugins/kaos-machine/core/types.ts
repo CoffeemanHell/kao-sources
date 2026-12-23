@@ -4,8 +4,11 @@ export type Ref = { type: string; id: string };
  * `noMusician`: an artist card for someone nothing says is a musician; a person card of that search replaces it.
  * `otherName`: a game with only part of its name searched for ("Wargame: Red Dragon"), or named by only part of the
  * search ("Spy" for "spy game"); a film or show of the searched name (`namesake`) replaces it.
+ * `books`: where an author card of that name goes beside this person's: before a writer's, after anyone else's, and
+ * nowhere for an actor or a director.
+ * `musician`: the card of an author who makes music too; an artist card of that name is worth waiting for.
  */
-export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean; otherName?: boolean; namesake?: boolean };
+export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean; otherName?: boolean; namesake?: boolean; books?: "before" | "after"; musician?: boolean };
 
 export type Query = { raw: string; isbn: string | null; bookTitle: string | null };
 
@@ -48,6 +51,8 @@ export interface Source {
   fallback?: boolean;
   /** True when a card from another source need not wait long for this one's tabs: it is asked with a short `ms` too. */
   extra?(query: Query): boolean;
+  /** For an `extra` source: whether its tabs are worth waiting for beside these; without it they always are. */
+  beside?(tabs: Tab[]): boolean;
 }
 
 /** A degoog settings field (the subset this plugin uses); several visibleWhen rules must all hold. */

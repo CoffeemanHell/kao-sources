@@ -44,6 +44,20 @@ export const labelled = (label: string, value: string) => (value ? `<span class=
 export const accordion = (summary: string, meta: string, body: string, open = false) =>
   `<details class="media-accordion"${open ? " open" : ""}><summary class="media-accordion-summary">${summary}<span class="media-accordion-meta">${meta}</span></summary><div class="media-accordion-body">${body}</div></details>`;
 
+/** A film or a book in a card's strip: its picture (or the first letter), title and year. */
+export type Tile = { href: string; image: string; title: string; year: string };
+
+const tile = ({ href, image, title, year }: Tile) => {
+  const picture = image
+    ? `<img src="${esc(image)}" alt="" loading="lazy" class="imdb-movie-poster-img">`
+    : `<span class="imdb-movie-poster-placeholder">${esc(title.charAt(0) || "?")}</span>`;
+  return `<a href="${esc(href)}" target="_blank" rel="noopener" class="imdb-movie-card"><div class="imdb-movie-poster">${picture}</div><span class="imdb-movie-title">${esc(title)}</span><span class="imdb-movie-year">${esc(year)}</span></a>`;
+};
+
+/** A heading (HTML) and a row of tiles that scrolls sideways: a filmography, an author's books. */
+export const tileStrip = (heading: string, tiles: Tile[]) =>
+  `<h4 class="imdb-section-heading">${heading}</h4><div class="imdb-filmography-scroll"><div class="imdb-filmography-strip">${tiles.map(tile).join("")}</div></div>`;
+
 // One layout for every source: poster, "TYPE · YEAR · …" line, title, short lines, then the text.
 export const card = ({ poster = "", meta, title, href, lines = [], plot = "", body = "", compact = false, square = false }: Card) => {
   const heading = href ? titleLink(href, title) : `<h3 class="media-title">${esc(title)}</h3>`;
