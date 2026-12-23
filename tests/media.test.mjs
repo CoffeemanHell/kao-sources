@@ -244,7 +244,7 @@ test("an actor who is no musician gets no artist tab beside the filmography", as
   // The gap itself is tested in core.test.mjs.
   resetMusicbrainzGate(0, 0);
   // A name of its own for each case: MusicBrainz searches are cached on disk.
-  const cards = async ({ name, mbid, tags = [], genres = [], person = true, detailsUp = true, jobs = [], labels = [] }) => {
+  const cards = async ({ name, mbid, tags = [], genres = [], person = true, detailsUp = true, jobs = [], labels = [], more = {} }) => {
     slot.init({ template: "{{content}}", useCache: memoryCache });
     slot.configure({ apiKey: "test-key", showMusic: "true", showGames: "false", showBooks: "false" });
     const fetch = async (url) => {
@@ -254,7 +254,10 @@ test("an actor who is no musician gets no artist tab beside the filmography", as
       if (u.includes("/ws/2/artist?")) return json({ artists: [{ id: mbid, name, tags: tags.map((tag) => ({ name: tag, count: 1 })) }] });
       if (u.includes(`/ws/2/artist/${mbid}`)) return detailsUp ? json({ genres: genres.map((genre) => ({ name: genre, count: 1 })), relations: [] }) : json({}, 404);
       if (u.includes("list=search")) return json({ query: { search: jobs.length || labels.length ? [{ title: "Q9" }] : [] } });
-      if (u.includes("action=wbgetentities")) return json({ entities: { Q9: { claims: { P106: jobs.map(claim), P264: labels.map(claim) } } } });
+      if (u.includes("action=wbgetentities")) {
+        const extra = Object.fromEntries(Object.entries(more).map(([property, items]) => [property, items.map(claim)]));
+        return json({ entities: { Q9: { claims: { P106: jobs.map(claim), P264: labels.map(claim), ...extra } } } });
+      }
       if (u.includes("/popularity/artist")) return json([{ artist_mbid: mbid, total_user_count: 2100 }]);
       return json({});
     };
@@ -266,10 +269,13 @@ test("an actor who is no musician gets no artist tab beside the filmography", as
   assert.deepEqual(await cards({ name: "Sam Player", mbid: id("1"), tags: ["actor"] }), ["person"], "a tag that is no genre does not count");
   assert.deepEqual(await cards({ name: "Sam Singer", mbid: id("2"), tags: ["arabesk"], genres: ["arabesk"] }), ["person", "artist"], "a singer who acts keeps both");
   assert.deepEqual(await cards({ name: "Sam Alone", mbid: id("3"), person: false }), ["artist"], "without a person card the artist card stays");
-  assert.deepEqual(await cards({ name: "Sam Unsure", mbid: id("4"), tags: ["arabesk"], detailsUp: false }), ["person", "artist"], "no details: the search's tags decide");
+  assert.deepEqual(await cards({ name: "Sam Unsure", mbid: id("4"), tags: ["arabesk"], detailsUp: false }), ["person"], "no answer in time: nothing says this is a musician");
   // What the live server meets most: MusicBrainz busy, Wikidata there.
   assert.deepEqual(await cards({ name: "Sam Busy", mbid: id("5"), tags: ["actor"], detailsUp: false, jobs: [actor, composer, musician] }), ["person"], "Wikidata calls many actors a musician or composer");
-  assert.deepEqual(await cards({ name: "Sam Sings", mbid: id("6"), detailsUp: false, jobs: [actor, singer] }), ["person", "artist"], "Wikidata knows a singer");
+  assert.deepEqual(await cards({ name: "Sam Sings", mbid: id("6"), detailsUp: false, jobs: [actor, singer] }), ["person"], "a singer without a genre, discography or label sang in a film (Meryl Streep)");
+  assert.deepEqual(await cards({ name: "Sam Genre", mbid: id("a"), detailsUp: false, jobs: [actor, singer], more: { P136: ["Q6"] } }), ["person", "artist"], "Wikidata knows a singer by the genre");
+  assert.deepEqual(await cards({ name: "Sam Records", mbid: id("b"), detailsUp: false, jobs: [actor, singer], more: { P358: ["Q7"] } }), ["person", "artist"], "or the discography");
+  assert.deepEqual(await cards({ name: "Sam Fan", mbid: id("c"), detailsUp: false, jobs: [actor], more: { P136: ["Q6"] } }), ["person"], "a genre alone can be a film's");
   assert.deepEqual(await cards({ name: "Sam Label", mbid: id("7"), jobs: [composer], labels: ["Q5"] }), ["person", "artist"], "a record label is enough");
   assert.deepEqual(await cards({ name: "Sam Signed", mbid: id("9"), labels: ["Q5"] }), ["person", "artist"], "also without any occupation on Wikidata");
   assert.deepEqual(await cards({ name: "Sam Score", mbid: id("8"), genres: ["soundtrack"], jobs: [composer] }), ["person", "artist"], "so is a genre on MusicBrainz");

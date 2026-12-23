@@ -1052,6 +1052,75 @@ test("the check for a whole name gives its Wikimedia slot back when the search s
   assert.ok(Date.now() - started < 1700, `${Date.now() - started} ms`);
 });
 
+/** Searches while MusicBrainz answers 503 to everything; `asked` keeps the last search's requests. */
+const busyMusicbrainz = (wiki) => {
+  const asked = [];
+  const cards = async (raw, users = 5000) => {
+    freshMusic({ minListeners: "1000" });
+    forgetHostFailures();
+    await musicState.disk.clear();
+    asked.length = 0;
+    const fetch = async (url, init) => {
+      const u = String(url);
+      asked.push(u);
+      if (u.startsWith("https://musicbrainz.org/")) return new Response("busy", { status: 503 });
+      if (isWikidata(u)) return wiki(u);
+      const kind = /\/popularity\/(artist|release-group)$/.exec(u)?.[1].replace("-", "_");
+      if (!kind) return new Response("", { status: 404 });
+      return new Response(JSON.stringify(JSON.parse(init.body)[`${kind}_mbids`].map((mbid) => ({ [`${kind}_mbid`]: mbid, total_user_count: users }))));
+    };
+    return music.tabs(query(raw), { fetch, signProxyUrl: signed });
+  };
+  return { cards, asked };
+};
+
+test("a busy MusicBrainz: Wikidata names the album of that name too", async () => {
+  const id = (digit) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
+  const item = (name, mbid, description, links, more = {}) => ({
+    claims: { ...(mbid && { P436: [claim(mbid)] }), P577: [claim({ time: `+${description.slice(0, 4)}-09-26T00:00:00Z` })], ...more },
+    labels: { en: { value: name } }, descriptions: { en: { value: description } }, sitelinks: sitelinks(links),
+  });
+  const [ABBEY, METALLICA, BLACK, SONG, IMAGINE, QUIET] = ["1", "2", "3", "4", "5", "6"].map(id);
+  const { cards, asked } = busyMusicbrainz(wikidataStub({
+    labels: { "abbey road": ["Q1", "Q2"], "the black album": ["Q3", "Q4"], imagine: ["Q5", "Q6"], quiet: ["Q7"] },
+    items: {
+      Q1: item("Abbey Road", "", "street in London", 90),
+      Q2: item("Abbey Road", ABBEY, "1969 studio album by the Beatles", 67),
+      // Found by its nickname: MusicBrainz would not give it for that name either.
+      Q3: item("Metallica", METALLICA, "1991 studio album by Metallica", 46),
+      Q4: item("The Black Album", BLACK, "2003 studio album by Jay-Z", 16),
+      // A single has a release group too.
+      Q5: item("Imagine", SONG, "1971 single by John Lennon", 80, { P31: [claim({ id: "Q134556" })], P175: [claim({ id: "Q9" })] }),
+      Q6: item("Imagine", IMAGINE, "1971 studio album by John Lennon", 40),
+      Q7: item("Quiet", QUIET, "2001 studio album", 3),
+    },
+  }));
+  const [abbey, ...others] = await cards("abbey road");
+  assert.deepEqual([abbey?.ref, others], [{ type: "album", id: ABBEY }, []]);
+  assert.equal(abbey.label, "Abbey Road (Album, 1969)");
+  assert.match(abbey.html, /the Beatles/);
+  assert.deepEqual((await cards("the black album")).map((tab) => tab.ref.id), [BLACK]);
+  assert.equal(asked.filter((u) => u.includes("wbsearchentities")).length, 1, "the check for a whole name, the artist and the album share one lookup");
+  assert.deepEqual((await cards("imagine")).map((tab) => tab.ref.id), [IMAGINE]);
+  assert.doesNotMatch((await cards("quiet"))[0]?.html ?? "studio album", /studio album/, "a description without \"by\" names no artist");
+  assert.deepEqual(await cards("abbey road", 10), [], "the threshold holds");
+});
+
+test("an artist Wikidata names brings the occupation along, without a lookup of its own", async () => {
+  const [STAR, ACTOR] = ["7", "8"].map((digit) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`);
+  const person = (name, mbid, more = {}) => ({
+    claims: { P434: [claim(mbid)], P106: [claim({ id: "Q33999" }), claim({ id: "Q177220" })], ...more }, labels: { en: { value: name } }, sitelinks: sitelinks(9),
+  });
+  const { cards, asked } = busyMusicbrainz(wikidataStub({
+    labels: { "sam star": ["Q1"], "sam actor": ["Q2"] },
+    items: { Q1: person("Sam Star", STAR, { P136: [claim({ id: "Q6" })] }), Q2: person("Sam Actor", ACTOR) },
+  }));
+  for (const [name, noMusician] of [["sam star", false], ["sam actor", true]]) {
+    assert.deepEqual((await cards(name)).map((tab) => tab.noMusician), [noMusician], name);
+    assert.deepEqual(asked.filter((u) => decodeURIComponent(u).includes("haswbstatement:P434")), [], name);
+  }
+});
+
 test("plain search: a busy MusicBrainz artist search falls back on Wikidata; artist and album named together skip the threshold", async () => {
   const BJORK = "87c5dedd-371d-4a53-9f7f-80522fb7f3cb";
   const wiki = wikidataStub({ labels: { "Björk": ["Q42455"] }, items: { Q42455: { claims: { P434: [claim(BJORK)] }, labels: { en: { value: "Björk" } }, sitelinks: sitelinks(9) } } });
