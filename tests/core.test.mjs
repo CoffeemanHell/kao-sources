@@ -430,6 +430,19 @@ test("an error Wikidata reports with status 200 is a failure, not an empty answe
   assert.deepEqual(await entities(["Q1"], {}, { fetcher: error("no-such-entity") }), {}, "a deleted item is simply not there");
 });
 
+test("a Wikidata search that is busy for a moment is asked once more, when there is time", async () => {
+  let asked = 0;
+  const busyFor = (times) => {
+    asked = 0;
+    return async () => new Response(JSON.stringify(++asked > times ? { query: { search: [{ title: "Q1" }] } } : { error: { code: "cirrussearch-too-busy-error" } }));
+  };
+  assert.deepEqual(await searchItems("Hades", 1, { fetcher: busyFor(1) }), ["Q1"]);
+  await assert.rejects(searchItems("Hades", 1, { fetcher: busyFor(9) }), /too-busy/);
+  assert.equal(asked, 2, "once more, no longer");
+  await assert.rejects(searchItems("Hades", 1, { fetcher: busyFor(1), timeoutMs: 300 }), /too-busy/);
+  assert.equal(asked, 1, "no time left for another try");
+});
+
 test("a maintenance page answered with status 200 does not replace a good list", async () => {
   const { createRemoteDb, clearCaches } = await import("../plugins/kaos-machine/sources/games/util/remote-db.ts");
   const { storedPath } = await import("../plugins/kaos-machine/core/disk-store.ts");

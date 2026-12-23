@@ -108,7 +108,6 @@ type Named = { kind: MusicQuery["kind"]; artist: WikiArtist | null; album: WikiA
 /** Keeps an answer that came with another one. */
 const remember = <T>(key: string, value: T) => cachedIn(state.disk, key, () => Promise.resolve(value), TTL.wiki);
 
-// A failure is not kept: musicNamed's short timeout must not hide the name from the next search or the stand-ins below.
 const wikiNamed = (name: string, fetcher?: Fetch, timeoutMs?: number): Promise<Named | null> =>
   cachedIn(state.disk, `wd:named:${name.toLowerCase()}`, async () => {
     const items = await labelled(name, fetcher, timeoutMs);
@@ -129,7 +128,7 @@ const wikiNamed = (name: string, fetcher?: Fetch, timeoutMs?: number): Promise<N
       artist: artist ? { mbid: stringClaim(artist, "P434"), name: nameOf(artist, name) } : null,
       album: album ? { mbid: stringClaim(album, "P436"), title: nameOf(album), artist: artistIn(descriptionOf(album)), year: yearIn(album) } : null,
     };
-  }, { ...TTL.wiki, error: 0 });
+  }, TTL.wiki);
 
 /**
  * What the best-known music with exactly this name is: a song ("your song") or an artist or album ("roxy music", "the

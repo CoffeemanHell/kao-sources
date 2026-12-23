@@ -967,6 +967,19 @@ test("song search: Wikidata's best-known song names the original artist, though 
   const [stub] = await music.tabs(query("music imagine"), { fetch: make(true), signProxyUrl: signed });
   assert.match(stub.html, /John Lennon/, "a busy MusicBrainz still leaves Wikidata's artist on the card");
 
+  // Wikidata's search says "too busy" now and then, with status 200.
+  const refusing = (times) => async (url, init) =>
+    (new URL(String(url)).searchParams.get("search") === "imagine" && times-- > 0
+      ? new Response(JSON.stringify({ error: { code: "cirrussearch-too-busy-error" } }))
+      : make(false)(url, init));
+  const found = async (fetch) => (await music.tabs(query("music imagine"), { fetch, signProxyUrl: signed }))[0].ref.id;
+  await musicState.disk.clear();
+  assert.equal(await found(refusing(1)), "lennon71", "asked once more");
+  await musicState.disk.clear();
+  const twice = refusing(2);
+  assert.equal(await found(twice), "cover");
+  assert.equal(await found(twice), "lennon71", "a busy search is no answer to keep: the next one asks again");
+
   freshMusic({ ...ND, showLyrics: "false" });
   await musicState.disk.clear();
   const owner = async (url, init) => (String(url).startsWith("https://nd.example.test/")

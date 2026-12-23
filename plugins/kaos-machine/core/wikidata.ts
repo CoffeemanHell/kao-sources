@@ -1,5 +1,6 @@
 import { getJson, wikipediaPageSummary, type HttpOptions } from "./http.ts";
 import { wikiCode } from "./locale.ts";
+import { sleep } from "./time.ts";
 
 /** Wikidata's action API, shared by every source (books, games). */
 export const WIKIDATA_API = "https://www.wikidata.org/w/api.php";
@@ -21,10 +22,25 @@ export const claimItem = (claim: Claim | undefined) => (claim?.mainsnak?.dataval
 /** Item ids of a property's claims, anything else dropped. */
 export const claimIds = (claims: Claim[] | undefined): string[] => (claims ?? []).map(claimItem).filter(isQid);
 
-/** Rejects on the errors Wikidata reports with status 200 (its rate limit, a busy server); an item it does not have is no error. */
-export const wikidata = async (params: Record<string, string>, options: HttpOptions = {}): Promise<any> => {
+// Its search refuses now and then, at once and only for a moment: "Search is currently too busy. Please try again later."
+const SEARCH_BUSY = "cirrussearch-too-busy-error";
+const SEARCH_BUSY_PAUSE_MS = 500;
+
+/**
+ * Rejects on the errors Wikidata reports with status 200 (its rate limit, a busy server); an item it does not have is
+ * no error. A busy search is asked once more when the timeout leaves time.
+ */
+export const wikidata = async (params: Record<string, string>, options: HttpOptions = {}, again = true): Promise<any> => {
+  const started = Date.now();
   const data = await getJson(`${WIKIDATA_API}?${new URLSearchParams({ ...params, format: "json" })}`, options);
   const code = data?.error?.code;
+  if (code === SEARCH_BUSY && again) {
+    const timeoutMs = options.timeoutMs && options.timeoutMs - (Date.now() - started) - SEARCH_BUSY_PAUSE_MS;
+    if (timeoutMs === undefined || timeoutMs > 0) {
+      await sleep(SEARCH_BUSY_PAUSE_MS);
+      return wikidata(params, { ...options, timeoutMs }, false);
+    }
+  }
   if (data?.error && code !== "no-such-entity") throw new Error(`www.wikidata.org: ${code}`);
   return data;
 };

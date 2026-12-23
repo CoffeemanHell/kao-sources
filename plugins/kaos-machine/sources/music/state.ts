@@ -14,7 +14,8 @@ export const TTL = Object.freeze({
   entity: ttl(60 * DAY_MS, 7 * DAY_MS, 0),
   popularity: ttl(30 * DAY_MS, DAY_MS, 10 * MINUTE_MS),
   lyrics: ttl(60 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
-  wiki: ttl(60 * DAY_MS, 7 * DAY_MS, 10 * MINUTE_MS),
+  // Nor is a Wikidata failure: it passes in a moment, and without Wikidata a song search can name a cover's artist.
+  wiki: ttl(60 * DAY_MS, 7 * DAY_MS, 0),
   // The owner's own library changes; it is never written to disk.
   navidrome: ttl(DAY_MS, DAY_MS, MINUTE_MS),
 });
