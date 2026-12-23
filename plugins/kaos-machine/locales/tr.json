@@ -140,9 +140,9 @@
       "seriesCast": "Dizi Oyuncuları",
       "filmography": "Filmografi",
       "department": {
-        "acting": "Oyunculuk",
-        "directing": "Yönetmenlik",
-        "writing": "Senaristlik",
+        "acting": "Oyuncu",
+        "directing": "Yönetmen",
+        "writing": "Senarist",
         "production": "Yapım",
         "camera": "Görüntü",
         "editing": "Kurgu",
