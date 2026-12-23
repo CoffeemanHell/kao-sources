@@ -367,7 +367,7 @@ test("a card that is already there waits three seconds for a busy MusicBrainz, a
         return late({ entities: { Q1: { labels: { en: { value: name } }, claims: { P434: [{ mainsnak: { datavalue: { value: mbid } } }] } } } }, 500);
       }
       if (u.includes("/search/multi")) return jsonResponse({ results: film ? [{ id: 7, media_type: "movie", title: film, popularity: 90, vote_count: 9000 }] : [] });
-      if (u.includes("api.themoviedb.org")) return jsonResponse({ id: 7, title: film, credits: { cast: [] } });
+      if (new URL(u).hostname === "api.themoviedb.org") return jsonResponse({ id: 7, title: film, credits: { cast: [] } });
       if (u.includes("/ws/2/artist?")) return late({ artists: [{ id: mbid, name, tags: [{ name: "rock", count: 1 }] }] });
       if (u.includes("/ws/2/recording?")) return late({ recordings: [{ id: mbid, title: name, "artist-credit": [{ name: "Someone", artist: { id: mbid } }] }] });
       if (u.includes("/popularity/artist")) return jsonResponse([{ artist_mbid: mbid, total_user_count: 2100 }]);
