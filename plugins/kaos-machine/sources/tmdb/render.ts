@@ -207,7 +207,13 @@ export const castPanel = (item: TmdbItem, mediaType: string, cast: TmdbCredit[])
     body: cast.length ? `<h4 class="imdb-section-heading">${castHeading(mediaType)}</h4>${castBlock(cast)}` : "",
   });
 
-/** A person's credits in their department (cast for actors), newest first: movies, then shows, at most 30. */
+// A guest in fewer episodes than this counts for less of the show's votes.
+const REGULAR_EPISODES = 10;
+/** How known someone is for a credit: the title's votes, shared out by their place in the cast or their episodes. */
+const fame = (c: TmdbCredit) =>
+  ((c.vote_count || 0) * Math.min(1, (c.episode_count ?? REGULAR_EPISODES) / REGULAR_EPISODES)) / (1 + (c.order ?? 0));
+
+/** A person's credits in their department (cast for actors), best known first, at most 30. */
 export const filmography = (info: TmdbDetails | null, person: TmdbItem) => {
   const dept = info?.known_for_department || person.known_for_department || "Acting";
   const inDept = (c: TmdbCredit) => c.department === dept;
@@ -219,8 +225,8 @@ export const filmography = (info: TmdbDetails | null, person: TmdbItem) => {
   const date = (c: TmdbItem) => c.first_air_date || c.release_date || "";
   const movies = credits(info?.movie_credits).map((c) => ({ ...c, media_type: "movie" })).filter((c) => c.title && c.release_date);
   const shows = credits(info?.tv_credits).map((c) => ({ ...c, media_type: "tv" })).filter((c) => c.name && date(c));
-  const newest = (a: TmdbItem, b: TmdbItem) => date(b).localeCompare(date(a));
-  return { dept, items: [...movies.toSorted(newest), ...shows.toSorted(newest)].slice(0, 30) };
+  const best = (a: TmdbCredit, b: TmdbCredit) => fame(b) - fame(a) || date(b).localeCompare(date(a));
+  return { dept, items: [...movies, ...shows].toSorted(best).slice(0, 30) };
 };
 
 export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: string, { locale, dateLocale }: View) => {

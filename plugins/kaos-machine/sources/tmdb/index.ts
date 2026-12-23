@@ -102,7 +102,8 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
   const info = person ? await apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits${translations}`, ctx?.fetch) : null;
   const name = person?.name || searchTerm;
   const html = person && personPanel(info, person, name, view);
-  if (html && famous) return { tabs: [tab(name, html)], complete: true };
+  const ref = { type: "person", id: String(person?.id) };
+  if (html && famous) return { tabs: [tab(name, html, 1, ref)], complete: true };
   const intent = hasMediaIntent(raw, patterns);
   const matched = await mediaMatches(results, searchTerm, intent, exact, ctx?.fetch);
   const items = matched.length ? matched : await datedMatches(searchTerm, exact, ctx?.fetch);
@@ -111,7 +112,7 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
   const complete = titles.complete && (!person || info !== null);
   // Someone less famous comes after the titles of that name ("John Carter"), and must be known from one, or be all "X movies" found.
   if (!html || !(hasKnownTitle(info) || (intent && !items.length))) return { tabs: titles.tabs, complete };
-  return { tabs: [...titles.tabs, tab(name, html, titles.tabs.length ? 0.9 : 1)], complete };
+  return { tabs: [...titles.tabs, tab(name, html, titles.tabs.length ? 0.9 : 1, ref)], complete };
 };
 
 export const tmdb: Source = {

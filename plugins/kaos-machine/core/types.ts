@@ -1,6 +1,7 @@
 export type Ref = { type: string; id: string };
 
-export type Tab = { label: string; html: string; score: number; ref?: Ref };
+/** `noMusician`: an artist card for someone MusicBrainz knows no genre for; a person card of that search replaces it. */
+export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean };
 
 export type Query = { raw: string; isbn: string | null; bookTitle: string | null };
 

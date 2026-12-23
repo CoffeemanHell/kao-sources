@@ -60,6 +60,8 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const wanting = only ? [only] : wanted;
   let tabs = await collect(wanting.filter((s) => !s.fallback), q, ctx, t, deadline);
   if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline);
+  // An actor with a few recordings needs no artist card beside the filmography; a singer who acts keeps both.
+  if (tabs.some((tab) => tab.ref?.type === "person")) tabs = tabs.filter((tab) => !tab.noMusician);
   const sorted = tabs.toSorted((a, b) => b.score - a.score);
   // Whatever extend has not finished when the budget runs out is dropped.
   const extended = await Promise.race([extend(sorted, ctx), budget]).finally(() => clearTimeout(budgetTimer));
