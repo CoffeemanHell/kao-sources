@@ -215,6 +215,20 @@ test("a person card counts age, active years, titles and Oscars", async () => {
   assert.deepEqual(career, ["yearsActive 1953", "2 films"], "a film released after the death does not stretch the years");
 });
 
+test("an older film many people rated shows for its exact name, however few look at it now", async () => {
+  const film = (title, popularity, vote_count) => ({ id: 1, media_type: "movie", title, popularity, vote_count });
+  const labels = async (raw, item) => {
+    tmdb.init(memory());
+    tmdb.configure({ apiKey: "k" });
+    const fetch = async (url) => (new URL(url).pathname.includes("/search/") ? json({ results: [item] }) : json({ ...item, credits: { cast: [] } }));
+    return (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch })).map((t) => t.label);
+  };
+  // Votes as on TMDB.
+  assert.deepEqual(await labels("red dragon", film("Red Dragon", 3.9, 5019)), ["Red Dragon (Movie)"]);
+  assert.deepEqual(await labels("python", film("Python", 2, 160)), [], "a little-known film named like a plain word stays out");
+  assert.deepEqual(await labels("dragon", film("Red Dragon", 3.9, 5019)), [], "only the exact name");
+});
+
 test("a TMDB id cannot break out of the season link", async () => {
   tmdb.init(memory());
   tmdb.configure({ apiKey: "k" });

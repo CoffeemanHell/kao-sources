@@ -7,6 +7,8 @@ import type { TmdbDetails, TmdbItem, TmdbTranslations } from "./types.ts";
 export const TMDB_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 0.9 };
 const MAX_TABS = 5;
 const MAX_TITLE_LOOKUPS = 3;
+// TMDB's popularity is current interest: Red Dragon (2002) is under 5 with 5000 votes. This many make a film well known.
+const WELL_KNOWN_VOTES = 1000;
 
 /** "x cast" → "x", else null. */
 export const castTerm = (query: string) => {
@@ -58,7 +60,7 @@ export const confident = (query: string, result: TmdbItem | undefined, mediaInte
   const sim = similarity(query, result.title || result.name || "", TMDB_WEIGHTS);
   const pop = result.popularity || 0;
   return (
-    (sim >= 1 && pop >= 5) ||
+    (sim >= 1 && (pop >= 5 || (result.vote_count || 0) >= WELL_KNOWN_VOTES)) ||
     (loose && sim >= 0.9 && pop >= 15) ||
     (loose && sim >= 0.7 && pop >= 40) ||
     (mediaIntent && sim >= 0.9) ||
