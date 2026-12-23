@@ -1,5 +1,6 @@
 import { cachedIn, createStore, forgetInflight } from "../../../core/cache.ts";
-import { DAY_MS, PLUGIN_ID, safely, state } from "../state.ts";
+import { DAY_MS } from "../../../core/time.ts";
+import { PLUGIN_ID, safely, state } from "../state.ts";
 import type { Policy, Store } from "../types.ts";
 
 export { isEntry } from "../../../core/cache.ts";

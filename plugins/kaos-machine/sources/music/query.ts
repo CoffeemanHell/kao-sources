@@ -1,3 +1,5 @@
+import { isQuestion } from "../../core/match.ts";
+
 /** "plain" looks for artists and albums; a music word first or last ("music creep", "creep şarkı") asks for a song. */
 export type MusicQuery = { kind: "plain" | "track"; title: string };
 
@@ -30,5 +32,7 @@ export const parseMusicQuery = (raw: string): MusicQuery | null => {
   else if (kind === "plain" && parts.length > 1 && isAlbumWord(parts[0])) parts.shift();
   const title = parts.join(" ");
   if (title.length < MIN_LENGTH || (kind === "plain" && isMusicWord(title))) return null;
+  // A music word asks for a song whatever its name ("why can't we be friends music").
+  if (kind === "plain" && isQuestion(text)) return null;
   return { kind, title };
 };

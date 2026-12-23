@@ -824,10 +824,10 @@ test("links: the title opens Wikipedia, the site stays beside the cover, MusicBr
   assert.match(hero, /href="https:\/\/en\.wikipedia\.org\/wiki\/The_Doors"[^>]*class="media-title-link"/, "the title is the Wikipedia link");
   assert.match(hero, /thedoors\.com/);
   assert.doesNotMatch(hero, />Wikipedia<|ListenBrainz|MusicBrainz|bandcamp|allmusic/, "only the site beside the cover");
-  const row = html.slice(html.indexOf("media-music-links"));
+  const row = html.slice(html.indexOf("media-links"));
   assert.match(row, /musicbrainz\.org\/artist\/9efff43b[^]*aria-label="MusicBrainz"[^]*<svg[^]*listenbrainz\.org\/artist\/9efff43b[^]*aria-label="ListenBrainz"[^]*<svg/, "MusicBrainz, then ListenBrainz, as logos");
   assert.match(row, /doors\.bandcamp\.com[^]*<svg[^]*fill="currentColor"/, "a logo in the text colour");
-  assert.match(row, /media-music-link--text[^>]*>AllMusic</, "no logo: its name");
+  assert.match(row, /media-icon--text[^>]*>AllMusic</, "no logo: its name");
   assert.doesNotMatch(row, /thedoors\.com/, "the site stays beside the cover only");
   assert.match(renderArtist({ ...view, summary: null }), /href="https:\/\/musicbrainz\.org\/artist\/9efff43b[^"]*"[^>]*class="media-title-link"/, "no summary: MusicBrainz");
 });

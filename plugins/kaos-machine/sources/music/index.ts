@@ -1,8 +1,9 @@
 // Artist and album cards from MusicBrainz, songs only with a music word ("music creep"). ListenBrainz listener
 // counts keep obscure namesakes out; the owner's Navidrome, when set, is searched alongside and wins every field.
+import { signed } from "../../core/card.ts";
 import { optional } from "../../core/http.ts";
 import { debug } from "../../core/log.ts";
-import { similarity, words } from "../../core/match.ts";
+import { sameWords, similarity, words } from "../../core/match.ts";
 import type { Ctx, Fetch, InitCtx, Query, SettingField, Settings, Source, Tab } from "../../core/types.ts";
 import { listeners, topRecordings } from "./listenbrainz.ts";
 import { findLyrics } from "./lyrics.ts";
@@ -38,10 +39,6 @@ export const MUSIC_SETTINGS: SettingField[] = [
   { key: "navidromePassword", label: "Navidrome password", type: "password", default: "", secret: true },
 ];
 
-const same = (a: string, b: string) => {
-  const left = words(a).join(" ");
-  return left !== "" && left === words(b).join(" ");
-};
 /** One credit's words all in the other's: "Jim Morrison; The Doors" and "Jim Morrison, music by The Doors". */
 const sameArtist = (a: string, b: string) => {
   const [x, y] = [words(a), words(b)];
@@ -56,7 +53,6 @@ export const bare = (title: string) => {
   for (let match = /[([][^()[\]]*[)\]]$/.exec(text); match; match = /[([][^()[\]]*[)\]]$/.exec(text)) text = text.slice(0, match.index).trimEnd();
   return text || title;
 };
-const signed = (url: string, ctx: Ctx) => (url && typeof ctx?.signProxyUrl === "function" ? ctx.signProxyUrl(url) : "");
 const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || owner === "" || (Array.isArray(owner) && !owner.length) ? fallback : owner);
 
 /**
@@ -85,7 +81,7 @@ const summaryOf = (property: "P434" | "P436", mbid: string, details: Promise<{ w
   })(), until);
 
 const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
-  const base = await choose("artist", mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : same(nd?.name ?? "", a.name))], until, ctx?.fetch, named);
+  const base = await choose("artist", mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : sameWords(nd?.name ?? "", a.name))], until, ctx?.fetch, named);
   if (!base && !nd) return null;
   const mbid = base?.mbid ?? nd?.mbid ?? "";
   const detailsTask = artistDetails(mbid, ctx?.fetch);
@@ -109,7 +105,7 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
 // Navidrome's never builds a release-group link or cover.
 const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
   const byId = (a: Album) => Boolean(nd?.mbid) && (nd!.mbid === a.mbid || nd!.mbid === a.releaseMbid);
-  const byName = (a: Album) => Boolean(nd) && same(bare(nd!.title), bare(a.title)) && sameArtist(nd!.artist, a.artist);
+  const byName = (a: Album) => Boolean(nd) && sameWords(bare(nd!.title), bare(a.title)) && sameArtist(nd!.artist, a.artist);
   const base = await choose("release_group", mbs, Boolean(nd), [byId, byName], until, ctx?.fetch, named);
   if (!base && !nd) return null;
   // The owner's own edition when Navidrome has its release id: its label and credits, and details even when the
@@ -151,16 +147,16 @@ const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   // Half the fallback time at most: the album card still needs its own lookups.
   const fallback = artists ? null : await optional(wikiArtist(title, ctx?.fetch), until - FALLBACK_MS / 2);
   const wikiHits = fallback ? [{ mbid: fallback.mbid, name: fallback.name, country: "", type: "", begin: "", end: "", genres: [] }] : [];
-  const artistHits = artists ? artists.filter((a) => same(a.name, title)) : wikiHits;
-  const ndArtist = nd.artists.find((a) => same(a.name, title));
-  let albumHits = albums.filter((a) => same(a.title, title));
-  let ndAlbum = nd.albums.find((a) => same(bare(a.title), title));
+  const artistHits = artists ? artists.filter((a) => sameWords(a.name, title)) : wikiHits;
+  const ndArtist = nd.artists.find((a) => sameWords(a.name, title));
+  let albumHits = albums.filter((a) => sameWords(a.title, title));
+  let ndAlbum = nd.albums.find((a) => sameWords(bare(a.title), title));
   let split = false;
   // Neither an artist nor an album by that name: the artist and the album in one query, either way round ("king
   // crimson red", "red king crimson"). Only then: most plain queries are not music, and each costs a request.
   if (!artistHits.length && !ndArtist && !albumHits.length && !ndAlbum) {
     const named = (a: { artist: string; title: string }) =>
-      same(`${a.artist} ${bare(a.title)}`, title) || same(`${bare(a.title)} ${a.artist}`, title);
+      sameWords(`${a.artist} ${bare(a.title)}`, title) || sameWords(`${bare(a.title)} ${a.artist}`, title);
     ndAlbum = nd.albums.find(named);
     // A busy MusicBrainz leaves Wikidata half the fallback time to name the album.
     const both = await optional(searchArtistAlbums(title, ctx?.fetch), until - FALLBACK_MS / 2);
@@ -178,7 +174,7 @@ const plainTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
 };
 
 const pairs = (song: NdSong, recording: Recording) =>
-  song.mbid ? song.mbid === recording.mbid : same(song.title, recording.title) && same(song.artist, recording.artist);
+  song.mbid ? song.mbid === recording.mbid : sameWords(song.title, recording.title) && sameWords(song.artist, recording.artist);
 
 // A partial date ("1970", "1970-02") sorts after every full date it could be: a known day beats a guess, and the
 // order stays total. No date sorts last.
@@ -206,7 +202,7 @@ const originalOf = async (title: string, singles: Recording[], known: WikiArtist
   if (!artists.length) return [];
   const fame = known ? {} : (await optional(listeners("artist", artists, ctx?.fetch), until)) ?? {};
   const artist = artists.toSorted((a, b) => (fame[b] ?? 0) - (fame[a] ?? 0))[0];
-  const own = ((await optional(artistRecordings(title, artist, ctx?.fetch), until)) ?? []).filter((r) => same(r.title, title));
+  const own = ((await optional(artistRecordings(title, artist, ctx?.fetch), until)) ?? []).filter((r) => sameWords(r.title, title));
   const sung = singles.filter((r) => r.artistMbid === artist);
   // No recording at all (a busy MusicBrainz): Wikidata's artist alone.
   const bareTake = known && !sung.length
@@ -221,18 +217,18 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   const [singles, nd, known] = await Promise.all([
     optional(searchSingles(title, ctx?.fetch), until - FALLBACK_MS), optional(ndSearch(title, "track", ctx?.fetch), until - FALLBACK_MS).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
   ]);
-  const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => same(r.title, title)), known, ctx, until) : [];
+  const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => sameWords(r.title, title)), known, ctx, until) : [];
   // Neither names the original (an album track, only live, or a busy MusicBrainz): the most listened-to of
   // MusicBrainz's own hits, which is seldom a cover.
   const exact = original.length
     ? original
-    : ((await optional(searchRecordings(title, ctx?.fetch), until)) ?? []).filter((r) => same(r.title, title));
-  const songs = nd.songs.filter((s) => same(s.title, title));
+    : ((await optional(searchRecordings(title, ctx?.fetch), until)) ?? []).filter((r) => sameWords(r.title, title));
+  const songs = nd.songs.filter((s) => sameWords(s.title, title));
   // The owner's copy of one of these recordings first (or of another take by the original's artist: Navidrome's
   // tags win), else the original, else the owner's own. Another artist's cover never stands in for the original.
   let base: Recording | undefined;
   let owned = songs.find((s) => exact.some((r) => pairs(s, r)))
-    ?? (original.length ? songs.find((s) => same(s.artist, original[0].artist)) : undefined);
+    ?? (original.length ? songs.find((s) => sameWords(s.artist, original[0].artist)) : undefined);
   if (owned) base = exact.find((r) => pairs(owned!, r)) ?? original[0];
   else if (exact.length) base = original.length ? original[0] : await mostListened(exact, ctx, until);
   else owned = songs[0];

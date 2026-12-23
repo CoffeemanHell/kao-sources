@@ -1,6 +1,5 @@
-import { indexed, regionOf } from "./common.ts";
+import { regionOf, rowsNamed } from "./common.ts";
 import { parseYamlScalar } from "./ps2.ts";
-import { normalizeName } from "../util/url.ts";
 import { createRemoteDb } from "../util/remote-db.ts";
 import { state } from "../state.ts";
 import type { ConsoleCard, Fetch, Row } from "../types.ts";
@@ -69,14 +68,6 @@ export const resolvePs1Card = async (id: string, fetcher: Fetch | null): Promise
   };
 };
 
-export const searchPs1 = async (key: string, fetcher: Fetch | null) => {
-  const db = await ps1Db.load(fetcher);
-  const index = indexed(db, (map) => [...map.values()].map((entry) => ({ entry, normalized: normalizeName(entry.name) })));
-  const rows: Row[] = [];
-  for (const { entry, normalized } of index) {
-    if (normalized.includes(key)) {
-      rows.push({ id: entry.id, platform: "ps1", name: entry.name, region: regionOf("ps1", entry.id), tone: toneOf(entry) });
-    }
-  }
-  return rows;
-};
+export const searchPs1 = async (key: string, fetcher: Fetch | null) =>
+  rowsNamed(await ps1Db.load(fetcher), key, (db) =>
+    [...db.values()].map((entry): Row => ({ id: entry.id, platform: "ps1", name: entry.name, region: regionOf("ps1", entry.id), tone: toneOf(entry) })));

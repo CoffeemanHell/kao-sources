@@ -1,9 +1,10 @@
 import { createStore, forgetInflight, type Ttl } from "../../core/cache.ts";
+import { minimum, toggle } from "../../core/settings.ts";
+import { DAY_MS, MINUTE_MS } from "../../core/time.ts";
 import type { Settings, Store, UseCache } from "../../core/types.ts";
+import { MARKER_TTL_MS, watchClears } from "./clear-watch.ts";
 import { createDiskStore } from "./disk-cache.ts";
 
-const MINUTE_MS = 60 * 1000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
 const ttl = (hit: number, miss: number, error: number): Ttl => ({ hit, miss, error });
 
 /** Outside data barely changes: kept for weeks so the plugin sends MusicBrainz as little as it can. */
@@ -38,39 +39,20 @@ export const state: {
   memory: createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit),
 };
 
-const MARKER_TTL_MS = 365 * DAY_MS;
-
-/** A store that empties when degoog's "clear cache" has removed its marker since the last look. */
+/** `store`, emptied when degoog's "clear cache" has removed its marker. */
 const followingClear = (store: Store, marker: Store, key: string): Store => {
-  // A missing marker before any was seen is a fresh start (a restart), not a clear.
-  let seen = false;
-  // Clears handled so far: a write that saw another call handle one while it waited drops its answer.
-  let clears = 0;
-  /** true when this call found and handled a clear that came after a marker was seen. */
-  const follow = async () => {
-    if (await marker.get(key).catch(() => 1)) {
-      seen = true;
-      return false;
-    }
-    // Counted before any await: a write waiting on an older marker read sees the clear at once.
-    const crossed = seen;
-    seen = true;
-    if (crossed) clears++;
+  const watch = watchClears(marker, key, async () => {
     // Lookups begun before the clear must not write their answers back.
     forgetInflight(self);
     await store.clear?.();
-    await marker.set(key, 1, MARKER_TTL_MS).catch(() => {});
-    return crossed;
-  };
+  });
   const self: Store = {
     async get(k) {
-      await follow();
+      await watch.follow();
       return store.get(k);
     },
     async set(k, value, ttlMs) {
-      // A write that is the first to see a clear comes from a lookup begun before it: dropped, not restored.
-      const before = clears;
-      if ((await follow()) || clears !== before) return;
+      if (await watch.overtaken()) return;
       return store.set(k, value, ttlMs);
     },
     clear: async () => store.clear?.(),
@@ -90,9 +72,8 @@ export const initMusic = (useCache?: UseCache | null) => {
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 export const configureMusic = (settings: Settings) => {
-  const listeners = Number.parseInt(String(settings?.minListeners), 10);
-  state.minListeners = listeners >= 0 ? listeners : DEFAULT_MIN_LISTENERS;
-  state.showLyrics = !(settings?.showLyrics === false || settings?.showLyrics === "false");
+  state.minListeners = minimum(settings?.minListeners, DEFAULT_MIN_LISTENERS);
+  state.showLyrics = toggle(settings?.showLyrics);
   let url = text(settings?.navidromeUrl);
   while (url.endsWith("/")) url = url.slice(0, -1);
   const user = text(settings?.navidromeUser);

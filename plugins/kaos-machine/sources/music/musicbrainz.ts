@@ -1,5 +1,6 @@
 import { cachedIn } from "../../core/cache.ts";
 import { getJson, musicbrainzPauseLeft } from "../../core/http.ts";
+import { sleep } from "../../core/time.ts";
 import type { Fetch } from "../../core/types.ts";
 import { state, TTL } from "./state.ts";
 
@@ -38,12 +39,11 @@ const phrase = (field: string, value: string) => {
   return `${field}:"${escaped}"`;
 };
 
-const genresOf = (tags: Tag[] | undefined) =>
-  (tags ?? []).filter((tag) => tag?.name).toSorted((a, b) => (b.count ?? 0) - (a.count ?? 0)).slice(0, MAX_GENRES).map((tag) => String(tag.name));
 const creditOf = (credits: Credit[] | undefined) => (credits ?? []).map((c) => `${c?.name ?? ""}${c?.joinphrase ?? ""}`).join("").trim();
 /** Every genre MusicBrainz voters gave, most votes first. */
 const allGenres = (genres: Tag[] | undefined) =>
   (genres ?? []).filter((g) => g?.name).toSorted((a, b) => (b.count ?? 0) - (a.count ?? 0)).map((g) => String(g.name));
+const genresOf = (tags: Tag[] | undefined) => allGenres(tags).slice(0, MAX_GENRES);
 const yearOf = (date: unknown) => (typeof date === "string" ? date.slice(0, 4) : "");
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -61,7 +61,7 @@ const getMusicbrainz = async (url: string, fetcher?: Fetch, tries = TRIES): Prom
       return await getJson(url, { fetcher });
     } catch (error) {
       if (tried >= tries || !isBusy(error)) throw error;
-      await new Promise((resolve) => setTimeout(resolve, musicbrainzPauseLeft() + 10));
+      await sleep(musicbrainzPauseLeft() + 10);
     }
   }
 };
@@ -245,10 +245,9 @@ const labelsOf = (infos: any[]) => {
   for (const info of infos) {
     const name = str(info?.label?.name);
     if (!name) continue;
-    if (!byLabel.has(name)) byLabel.set(name, new Set());
     const number = str(info?.["catalog-number"]);
     // MusicBrainz writes "[none]" for a release without one.
-    if (number && number !== "[none]") byLabel.get(name)!.add(number);
+    addTo(byLabel, name, number === "[none]" ? "" : number);
   }
   return [...byLabel].map(([name, numbers]) => (numbers.size ? `${name} · ${[...numbers].join(", ")}` : name));
 };
@@ -273,6 +272,3 @@ export const recordingDetails = async (mbid: string, fetcher?: Fetch): Promise<R
       isrc: str(data.isrcs?.[0]), genres: allGenres(data.genres), credits: creditsOf(data.relations ?? []),
     }), TTL.entity, fetcher)
     : null;
-
-export const recordingIsrc = async (mbid: string, fetcher?: Fetch): Promise<string> =>
-  (await lookup(`isrc:${mbid}`, `recording/${encodeURIComponent(mbid)}?inc=isrcs`, (data) => str(data.isrcs?.[0]), TTL.entity, fetcher)) ?? "";

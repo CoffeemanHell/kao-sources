@@ -109,6 +109,51 @@ test("one browser-language setting drives every source's language and labels", a
   assert.equal(bookT("more"), "{{ t:plugin-media.more }}");
 });
 
+test("every source reads a long, underscored or malformed locale the same way", async () => {
+  const { parseLocale, wikiLanguage } = await import("../plugins/kaos-machine/core/locale.ts");
+  const { localeInfo } = await import("../plugins/kaos-machine/sources/tmdb/render.ts");
+  const { steamLanguage } = await import("../plugins/kaos-machine/sources/games/pc/steam.ts");
+  const cases = [
+    ["zh-Hant-TW", "zh", { lang: "zh", region: "TW" }, "tchinese"],
+    ["zh-Hans-CN", "zh", { lang: "zh", region: "CN" }, "schinese"],
+    ["zh-Hant", "zh", { lang: "zh", region: "US" }, "tchinese"],
+    ["es-419", "es", { lang: "es", region: "US" }, "latam"],
+    ["tr_TR", "tr", { lang: "tr", region: "TR" }, "turkish"],
+    ["en-GB", "en", { lang: null, region: "GB" }, "english"],
+    ["../x", "en", { lang: null, region: "US" }, "english"],
+    [undefined, "en", { lang: null, region: "US" }, "english"],
+  ];
+  for (const [locale, wiki, tmdb, steam] of cases) {
+    assert.deepEqual([wikiLanguage(locale), localeInfo(locale), steamLanguage(locale)], [wiki, tmdb, steam], String(locale));
+  }
+  assert.equal(parseLocale("not a locale").toString(), "en-US");
+});
+
+test("a question reaches no source; a title that starts like one does", async () => {
+  const { isQuestion } = await import("../plugins/kaos-machine/core/match.ts");
+  const { analyzeQuery } = await import("../plugins/kaos-machine/sources/games/query.ts");
+  const { parseMusicQuery } = await import("../plugins/kaos-machine/sources/music/query.ts");
+  const questions = [
+    "how to install docker", "how much is a tesla", "why is the sky blue", "what is the meaning of life", "where can i park", "should i invest",
+    "fix wifi", "define irony", "error 404", "weather", "weather istanbul", "weather report istanbul", "recipe for pancakes", "https://example.com",
+  ];
+  for (const query of questions) assert.deepEqual([isQuestion(query), analyzeQuery(query), parseMusicQuery(query)], [true, null, null], query);
+  const titles = [
+    "How to Train Your Dragon", "How I Met Your Mother", "Why Him?", "Why Women Kill", "Code Geass", "Code Vein", "Fix It Felix",
+    "Weathering with You", "Weather Report", "Whatever Works", "Download",
+  ];
+  for (const query of titles) assert.equal(isQuestion(query), false, query);
+  assert.deepEqual(parseMusicQuery("why can't we be friends music"), { kind: "track", title: "why can't we be friends" }, "a music word asks for a song, whatever its name");
+});
+
+test("a toggle and a minimum are read the same way for every source", async () => {
+  const { minimum, toggle } = await import("../plugins/kaos-machine/core/settings.ts");
+  assert.deepEqual([true, "true", " TRUE ", undefined, null, ""].map((v) => toggle(v)), [true, true, true, true, true, true]);
+  assert.deepEqual([false, "false", " FALSE "].map((v) => toggle(v)), [false, false, false]);
+  assert.equal(toggle("?", false), false, "unreadable: the default");
+  assert.deepEqual(["0", "12", 7, "-1", "abc", undefined].map((v) => minimum(v, 50)), [0, 12, 7, 50, 50, 50]);
+});
+
 test("one cache for every source: shared in-flight loads, null is a miss, the memory store stays bounded", async () => {
   const { cachedIn, createStore } = await import("../plugins/kaos-machine/core/cache.ts");
   const store = createStore(null, "t", 1000);
@@ -349,7 +394,7 @@ test("a downloaded list is kept on disk: after a restart it loads without the ne
   assert.deepEqual(await db.load(offline), ["a", "b"]);
 });
 
-test("an old list on disk is downloaded again, and kept when the download fails", async () => {
+test("a day-old list answers at once while the new one is downloaded, and stays when that fails", async () => {
   const { createRemoteDb, clearCaches } = await import("../plugins/kaos-machine/sources/games/util/remote-db.ts");
   const { storedPath } = await import("../plugins/kaos-machine/core/disk-store.ts");
   await clearCaches();
@@ -358,10 +403,19 @@ test("an old list on disk is downloaded again, and kept when the download fails"
   const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3600 * 1000);
   await utimes(storedPath("stale-test"), twoDaysAgo, twoDaysAgo);
   db.reset();
-  assert.deepEqual(await db.load(async () => new Response("new")), ["new"], "old file: downloaded again");
+  let answer;
+  const slow = () => new Promise((resolve) => (answer = resolve));
+  assert.deepEqual(await db.load(slow), ["old"], "the search does not wait for the download");
+  answer(new Response("new"));
+  await db.settled();
+  assert.deepEqual(await db.load(async () => assert.fail("asked again")), ["new"], "the next search has the new list");
   await utimes(storedPath("stale-test"), twoDaysAgo, twoDaysAgo);
   db.reset();
   assert.deepEqual(await db.load(async () => new Response("down", { status: 503 })), ["new"], "download failed: the old list beats nothing");
+  await db.settled();
+  let calls = 0;
+  assert.deepEqual(await db.load(async () => (calls++, new Response("again"))), ["new"]);
+  assert.equal(calls, 0, "a failed download is not tried again right away");
 });
 
 test("a list still downloading when the caches are cleared does not come back", async () => {

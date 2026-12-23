@@ -1,12 +1,13 @@
 import { cached } from "./util/cache.ts";
-import { claimIds, claimItem, entities, isQid, label, searchItems, type Claim, type Entity } from "../../core/wikidata.ts";
+import {
+  claimIds, claimItem, entities, isQid, label, pagesOf, searchItems, siteFilter, wikisFor, type Claim, type Entity,
+} from "../../core/wikidata.ts";
 import { TTL } from "./state.ts";
 import { wikiSlug } from "./wiki.ts";
 import { MAX_CREDIT_NAMES, type Credits, type Role } from "./credits.ts";
 import type { Fetch } from "./types.ts";
 import { safeUrl } from "./util/url.ts";
 import { getJson, optional } from "../../core/http.ts";
-import { wikiCode } from "../../core/locale.ts";
 
 export type Series = { name: string; ordinal: string; url: string };
 /** `wikiUrl`: the game's Wikipedia page, in the page's language, else English; `itchUrl`: its itch.io page (P7294); `platforms`: P400 items; `genres`: P136 names. */
@@ -42,18 +43,18 @@ type GameItem = {
 /** At most this many genres: "action role-playing game, hack and slash" fits the meta line. */
 const MAX_GENRES = 3;
 
-const wikipediaUrl = (site: string, page: string) => `https://${site.slice(0, -"wiki".length)}.wikipedia.org/wiki/${wikiSlug(page)}`;
+const wikipediaUrl = (wiki: string, page: string) => `https://${wiki}.wikipedia.org/wiki/${wikiSlug(page)}`;
 
 const loadGameItem = async (qid: string, fetcher: Fetch | null, language: string): Promise<GameItem> => {
-  const sites = [...new Set([`${wikiCode(language)}wiki`, "enwiki"])];
-  const game = (await entities([qid], { props: "claims|descriptions|sitelinks", languages: language, sitefilter: sites.join("|") }, { fetcher }))[qid];
+  const wikis = wikisFor(language);
+  const game = (await entities([qid], { props: "claims|descriptions|sitelinks", languages: language, sitefilter: siteFilter(wikis) }, { fetcher }))[qid];
   const claim = seriesClaim(game);
-  const site = sites.find((key) => game?.sitelinks?.[key]?.title) ?? "";
+  const [article] = pagesOf(game, wikis);
   return {
     // Only the page's language: a Turkish card never gets an English description.
     description: String(game?.descriptions?.[language]?.value ?? "").trim(),
     enwiki: String(game?.sitelinks?.enwiki?.title ?? ""),
-    wikiUrl: site ? wikipediaUrl(site, String(game?.sitelinks?.[site]?.title)) : "",
+    wikiUrl: article ? wikipediaUrl(article.wiki, article.page) : "",
     itchUrl: safeUrl(game?.claims?.P7294?.[0]?.mainsnak?.datavalue?.value, "itch.io"),
     platforms: claimIds(game?.claims?.P400),
     seriesId: claim ? String(claimItem(claim)) : "",
@@ -77,26 +78,23 @@ const SECTION_WAIT_MS = 1500;
 const SECTION_SLACK_MS = 250;
 
 /** Anchor of the first section that lists the series' games ("Releases", "Games"…), else "". */
-const loadGamesSection = async (site: string, page: string, fetcher: Fetch | null): Promise<string> => {
+const loadGamesSection = async (wiki: string, page: string, fetcher: Fetch | null): Promise<string> => {
   const query = new URLSearchParams({ action: "parse", page, prop: "sections", redirects: "1", format: "json" });
-  const data = await getJson(`https://${site.slice(0, -"wiki".length)}.wikipedia.org/w/api.php?${query}`, { fetcher });
+  const data = await getJson(`https://${wiki}.wikipedia.org/w/api.php?${query}`, { fetcher });
   const sections = (data?.parse?.sections ?? []) as { anchor?: string }[];
   // The anchor is the heading as plain text ("Main_series"), with no markup to strip.
   const found = sections.find((section) => GAMES_HEADINGS.has(String(section.anchor ?? "").replaceAll("_", " ").toLowerCase()));
   return String(found?.anchor ?? "");
 };
 
-type Name = { label: string; site: string; page: string };
+type Name = { label: string; wiki: string; page: string };
 
 /** Label and Wikipedia page (page's language, else English) of each item, in one request. */
 const loadNames = async (ids: string[], fetcher: Fetch | null, language: string): Promise<Record<string, Name>> => {
-  const sites = [...new Set([`${wikiCode(language)}wiki`, "enwiki"])];
-  const items = await entities(ids, { props: "labels|sitelinks", languages: [...new Set([language, "en"])].join("|"), sitefilter: sites.join("|") }, { fetcher });
+  const wikis = wikisFor(language);
+  const items = await entities(ids, { props: "labels|sitelinks", languages: [...new Set([language, "en"])].join("|"), sitefilter: siteFilter(wikis) }, { fetcher });
   return Object.fromEntries(
-    ids.map((id) => {
-      const site = sites.find((key) => items[id]?.sitelinks?.[key]?.title) ?? "";
-      return [id, { label: label(items[id], language), site, page: site ? String(items[id]?.sitelinks?.[site]?.title) : "" }];
-    }),
+    ids.map((id) => [id, { label: label(items[id], language), ...(pagesOf(items[id], wikis)[0] ?? { wiki: "", page: "" }) }]),
   );
 };
 
@@ -126,10 +124,10 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
   // The link opens at the series' list of games when its page has one. A failed or late lookup keeps the
   // bare page and the facts already found; a late one still fills the cache for the next search.
   const sectionDeadline = Math.min(until - SECTION_SLACK_MS, Date.now() + SECTION_WAIT_MS);
-  const anchor = name && named.site
-    ? ((await optional(cached("series-section", `${named.site}:${named.page}`, () => loadGamesSection(named.site, named.page, fetcher), TTL.wiki), sectionDeadline)) ?? "")
+  const anchor = name && named.wiki
+    ? ((await optional(cached("series-section", `${named.wiki}:${named.page}`, () => loadGamesSection(named.wiki, named.page, fetcher), TTL.wiki), sectionDeadline)) ?? "")
     : "";
-  const pageUrl = named?.site ? wikipediaUrl(named.site, named.page) : `https://www.wikidata.org/wiki/${item.seriesId}`;
+  const pageUrl = named?.wiki ? wikipediaUrl(named.wiki, named.page) : `https://www.wikidata.org/wiki/${item.seriesId}`;
   const series = name ? { name, ordinal: item.ordinal, url: anchor ? `${pageUrl}#${encodeURIComponent(anchor)}` : pageUrl } : null;
   const genres = genreIds.map((id) => names[id]?.label ?? "").filter(Boolean);
   return { series, description: item.description, genres, enwiki: item.enwiki, wikiUrl: item.wikiUrl, itchUrl: item.itchUrl, platforms: item.platforms ?? [], credits };

@@ -1,4 +1,5 @@
-import { getJson, type HttpOptions } from "./http.ts";
+import { getJson, wikipediaPageSummary, type HttpOptions } from "./http.ts";
+import { wikiCode } from "./locale.ts";
 
 /** Wikidata's action API, shared by every source (books, games). */
 export const WIKIDATA_API = "https://www.wikidata.org/w/api.php";
@@ -35,6 +36,30 @@ export const entities = async (ids: string[], params: Record<string, string>, op
 /** An item's label in `language`, else English, else "". */
 export const label = (entity: Entity | undefined, language: string) =>
   String(entity?.labels?.[language]?.value ?? entity?.labels?.en?.value ?? "").trim();
+
+/** The Wikipedias a page is looked for on: the visitor's language, then English. */
+export const wikisFor = (language: string) => [...new Set([wikiCode(language), "en"])];
+
+/** The `entities` parameter that asks for those Wikipedias' pages only. */
+export const siteFilter = (wikis: string[]) => wikis.map((wiki) => `${wiki}wiki`).join("|");
+
+export type WikiPage = { wiki: string; page: string };
+
+/** An item's pages on `wikis`, in that order; a wiki without one is left out. */
+export const pagesOf = (item: Entity | undefined, wikis: string[]): WikiPage[] =>
+  wikis.flatMap((wiki) => {
+    const page = item?.sitelinks?.[`${wiki}wiki`]?.title;
+    return page ? [{ wiki, page }] : [];
+  });
+
+/** The start of a Wikipedia article, its address and its item; null for a missing, empty or disambiguation page. */
+export const articleSummary = async ({ wiki, page }: WikiPage, options?: HttpOptions): Promise<{ text: string; url: string; qid: string } | null> => {
+  const data = await wikipediaPageSummary(wiki, page, options);
+  const text = String(data?.extract ?? "").trim();
+  if (!text || data.type === "disambiguation") return null;
+  const url = String(data.content_urls?.desktop?.page ?? "");
+  return { text, url: url.startsWith(`https://${wiki}.wikipedia.org/`) ? url : "", qid: isQid(data.wikibase_item) ? data.wikibase_item : "" };
+};
 
 /** An item's short description in `language` only ("2010 film directed by Christopher Nolan"), else "". */
 export const description = async (qid: unknown, language: string, options?: HttpOptions): Promise<string> => {

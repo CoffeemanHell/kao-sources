@@ -1,9 +1,4 @@
-export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
-
-export type { Store, UseCache } from "../../core/types.ts";
-
-export type Ctx = { fetch?: Fetch; locale?: string; signProxyUrl?: (url: string) => string };
-
+export type { Ctx, Fetch, Store, UseCache } from "../../core/types.ts";
 
 export type { Ttl as Policy } from "../../core/cache.ts";
 

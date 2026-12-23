@@ -1,9 +1,9 @@
 import { createCache } from "../../core/cache.ts";
 import { getJson } from "../../core/http.ts";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "../../core/time.ts";
 import type { Fetch, InitCtx } from "../../core/types.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const TTL = { hit: DAY_MS, miss: 6 * 60 * 60 * 1000, error: 5 * 60 * 1000 };
+const TTL = { hit: DAY_MS, miss: 6 * HOUR_MS, error: 5 * MINUTE_MS };
 
 /** Open Library and Wikidata answer slower than the game and film APIs. */
 export const BOOK_TIMEOUT_MS = 8000;
@@ -19,9 +19,3 @@ export const get = (url: string, fetcher?: Fetch) =>
   getJson(url, { fetcher: fetcher ?? env.fetch, timeoutMs: BOOK_TIMEOUT_MS });
 
 export { debug } from "../../core/log.ts";
-
-export const shorten = (text: string): string => {
-  if (text.length <= 600) return text;
-  const words = text.slice(0, 600).split(/\s+/);
-  return `${words.length > 1 ? words.slice(0, -1).join(" ") : words[0]}…`;
-};

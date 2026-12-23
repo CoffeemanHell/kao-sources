@@ -1,8 +1,9 @@
-import { wikipediaPageSummary } from "../../core/http.ts";
+import { shorten } from "../../core/html.ts";
 import type { Fetch } from "../../core/types.ts";
-import { claimIds, entities, isQid, label, searchItems, wikidata, type Claim, type Entity } from "../../core/wikidata.ts";
-import { BOOK_TIMEOUT_MS, env, shorten } from "./env.ts";
-import { wikiCode } from "../../core/locale.ts";
+import {
+  articleSummary, claimIds, entities, isQid, label, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Claim, type Entity,
+} from "../../core/wikidata.ts";
+import { BOOK_TIMEOUT_MS, env } from "./env.ts";
 import { confidentMatch, searchDocs, type Doc } from "./openlibrary.ts";
 
 export type Work = { text: string; qid: string };
@@ -64,18 +65,13 @@ async function summaryFromIds(ids: string[], doc: Doc, lang: string, fetcher?: F
       .find((s) => /^\p{Script=Latin}[\p{Script=Latin}'’-]+$/u.test(s)) ?? "";
   // 5-letter prefix tolerates Dostoyevsky/Dostoyevski/Dostotvsky. No Latin name: Wikidata check only.
   const needle = spell(surname).slice(0, 5);
-  const sites = [...new Set([wikiCode(lang), "en"])];
-  const items = await entities(ids, { props: "sitelinks", sitefilter: sites.map((l) => `${l}wiki`).join("|") }, wdOptions(fetcher));
+  const wikis = wikisFor(lang);
+  const items = await entities(ids, { props: "sitelinks", sitefilter: siteFilter(wikis) }, wdOptions(fetcher));
   // Sequential on purpose: the book is usually the first hit, and Wikimedia rate-limits bursts.
   for (const id of ids) {
-    for (const wiki of sites) {
-      const page = items[id]?.sitelinks?.[`${wiki}wiki`]?.title;
-      if (!page) continue;
-      const summary = await wikipediaPageSummary(wiki, page, { fetcher: fetcher ?? env.fetch, timeoutMs: BOOK_TIMEOUT_MS });
-      const extract = String(summary?.extract ?? "").trim();
-      if (summary?.type === "standard" && extract && (needle.length < 3 || spell(extract).includes(needle))) {
-        return { text: shorten(extract), qid: id };
-      }
+    for (const page of pagesOf(items[id], wikis)) {
+      const summary = await articleSummary(page, wdOptions(fetcher));
+      if (summary && (needle.length < 3 || spell(summary.text).includes(needle))) return { text: shorten(summary.text), qid: id };
     }
   }
   return null;

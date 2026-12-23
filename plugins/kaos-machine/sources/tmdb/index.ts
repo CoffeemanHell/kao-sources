@@ -1,15 +1,16 @@
-import { language } from "../../core/locale.ts";
+import { language, parseLocale } from "../../core/locale.ts";
+import { isQuestion } from "../../core/match.ts";
+import { minimum, toggle } from "../../core/settings.ts";
 import { createCache } from "../../core/cache.ts";
 import type { Ctx, Fetch, InitCtx, Query, Settings, Source, Tab } from "../../core/types.ts";
 import { api, apiOrNull } from "./api.ts";
 import { optional } from "../../core/http.ts";
 import { description as wikidataDescription } from "../../core/wikidata.ts";
-import { castTerm, confident, hasMediaIntent, keywordPatterns, mediaMatches, NON_MEDIA_PATTERNS, stripKeywords } from "./match.ts";
+import { castTerm, confident, hasMediaIntent, keywordPatterns, mediaMatches, stripKeywords } from "./match.ts";
 import { castPanel, creditsKey, itemPanel, localeInfo, personPanel, tabLabel, type View } from "./render.ts";
 import { DEFAULT_MIN_VOTES, state, TTL, type Opts } from "./state.ts";
 import type { TmdbCollection, TmdbCredits, TmdbDetails, TmdbItem, TmdbList } from "./types.ts";
 
-const DEFAULT_LANG = "en-US";
 // The description waits only this long after the search began: the whole answer has 9 s.
 const DESCRIPTION_UNTIL_MS = 7500;
 
@@ -90,7 +91,7 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
   const searchTerm = stripKeywords(term, patterns) || term;
   const view: View = {
     locale: localeInfo(language.browser ? ctx?.locale : undefined),
-    dateLocale: /^[a-z]{2}(-[a-z]{2})?$/i.test(ctx?.locale ?? "") ? (ctx.locale as string) : DEFAULT_LANG,
+    dateLocale: parseLocale(ctx?.locale).toString(),
   };
   // api() throws on a TMDB failure, so the empty answer is not cached.
   const results = (await api<TmdbList>(`search/multi?query=${encodeURIComponent(searchTerm)}`, ctx?.fetch))?.results || [];
@@ -118,17 +119,13 @@ export const tmdb: Source = {
   configure(settings: Settings) {
     const raw = settings?.apiKey;
     state.apiKey = typeof raw === "string" ? raw.trim() : "";
-    for (const key of Object.keys(state.opts) as (keyof Opts)[]) {
-      const value = settings?.[key];
-      state.opts[key] = value == null || value === true || value === "true";
-    }
-    const votes = Number.parseInt(String(settings?.minVotes), 10);
-    state.minVotes = votes >= 0 ? votes : DEFAULT_MIN_VOTES;
+    for (const key of Object.keys(state.opts) as (keyof Opts)[]) state.opts[key] = toggle(settings?.[key]);
+    state.minVotes = minimum(settings?.minVotes, DEFAULT_MIN_VOTES);
     state.settingsKey = JSON.stringify([state.opts, state.minVotes]);
   },
   wants(q: Query) {
     const raw = q.raw.trim();
-    return state.apiKey !== "" && q.isbn === null && raw.length >= 2 && raw.length <= 80 && !NON_MEDIA_PATTERNS.some((re) => re.test(raw));
+    return state.apiKey !== "" && q.isbn === null && raw.length >= 2 && raw.length <= 80 && !isQuestion(raw);
   },
   tabs(q: Query, ctx: Ctx, t?: unknown) {
     const exact = q.bookTitle !== null;

@@ -1,4 +1,4 @@
-import { accordion, card, labelled } from "../../core/card.ts";
+import { accordion, card, labelled, signed } from "../../core/card.ts";
 import { esc } from "../../core/html.ts";
 import { translator } from "../../core/locale.ts";
 import type { Ctx } from "../../core/types.ts";
@@ -24,7 +24,7 @@ export function renderCard({ doc, description, coverUrl, isbn, more = "", facts 
   const genres = facts.genres.length ? facts.genres.join(", ") : list(doc.subject, 3);
   const isbnLine = [label("isbn", isbn ?? doc.isbn?.find((i) => i.length === 13) ?? doc.isbn?.[0]), label("editions", doc.edition_count)];
   return card({
-    poster: coverUrl && typeof ctx?.signProxyUrl === "function" ? ctx.signProxyUrl(coverUrl) : "",
+    poster: signed(coverUrl, ctx),
     meta: facts.description ? [pages, esc(facts.description)] : [esc(facts.year || doc.first_publish_year), pages, esc(genres)],
     title: doc.title,
     href: `${API}${doc.key}`,

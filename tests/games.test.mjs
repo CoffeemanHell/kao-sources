@@ -531,7 +531,7 @@ test("replacing the API key clears cached artwork, the first key does not", asyn
 
 test("the full name with its edition after a dash still finds the Steam game", async () => {
   await setup({ steamApps: { 1989270: pcApp("Slay the Princess — The Pristine Cut", 5000, 2023) } });
-  assert.match((await run("Slay the Princess — The Pristine Cut")).html, /media-game-store--steam/);
+  assert.match((await run("Slay the Princess — The Pristine Cut")).html, /media-icon--steam/);
 });
 
 test("pcMatchKey strips marks and edition suffixes", () => {
@@ -648,8 +648,8 @@ test("hollow knight renders tabs for PC matches", async () => {
   assert.match(panel, /href="https:\/\/www\.gog\.com\/en\/game\/hollow_knight"/);
   assert.match(panel, /href="https:\/\/store\.steampowered\.com\/app\/367520\/"/);
   // Store links are logos; the name stays as accessible name and tooltip
-  assert.match(panel, /class="media-game-store media-game-store--steam"[^>]*aria-label="\{\{ t:plugin-media\.games\.viewSteam \}\}"><svg[^>]*aria-hidden="true"/);
-  assert.match(panel, /class="media-game-store media-game-store--gog"[^>]*title="\{\{ t:plugin-media\.games\.viewGog \}\}"/);
+  assert.match(panel, /class="media-icon media-icon--steam"[^>]*aria-label="\{\{ t:plugin-media\.games\.viewSteam \}\}"><svg[^>]*aria-hidden="true"/);
+  assert.match(panel, /class="media-icon media-icon--gog"[^>]*title="\{\{ t:plugin-media\.games\.viewGog \}\}"/);
   assertTranslatable(html);
   assert.doesNotMatch(html, /<script/i);
   assert.doesNotMatch(html, /\son\w+=/i);
@@ -848,7 +848,7 @@ test("plain search adds exact PlayStation matches as tabs", async () => {
   const { html } = await run("persona 3");
   assert.deepEqual(tabLabels(html), [], "one game, one card: no tab bar");
   assert.equal(nameOf(html), "Persona 3");
-  assert.match(html, /media-game-store--steam/, "the PC card");
+  assert.match(html, /media-icon--steam/, "the PC card");
   assert.equal(alsoOn(html), "PS2 · PS3", "the consoles are a line on it, oldest first");
   assert.doesNotMatch(html, /SLUS-21621/, "no console card behind it");
   assertTranslatable(html);
@@ -1614,7 +1614,7 @@ test("every game card names its series and entry number", async () => {
   assertTranslatable(html);
   ({ html } = await run("skate 3"));
   assert.equal(seriesText(html), "Skate · #3", "GOG card, from its Wikipedia summary's item");
-  assert.match(html, /media-game-store--gog/);
+  assert.match(html, /media-icon--gog/);
   ({ html } = await run("BLUS30464"));
   assert.equal(seriesText(html), "Skate · #3", "console card");
   assert.match(html, /· sports game, skateboarding game ·/, "a console card shows Wikidata's genres in its meta line");
@@ -1793,7 +1793,7 @@ test("game facts: a long developer list leaves room for the director", async () 
 /** The other platforms named on a card ("PS2 · PS3"), or null. */
 const alsoOn = (html) => /class="media-game-also">[^<]*?\}\} ([^<]*)</.exec(html)?.[1] ?? null;
 const titleHref = (html) => /href="([^"]*)"[^>]*class="media-title-link"/.exec(html)?.[1] ?? null;
-const itchIcon = (html) => /class="media-game-store media-game-store--itch" href="([^"]*)"/.exec(html)?.[1] ?? null;
+const itchIcon = (html) => /class="media-icon media-icon--itch" href="([^"]*)"/.exec(html)?.[1] ?? null;
 const HOLLOW_ITCH = { id: 7, title: "Hollow Knight", author: "Team Cherry", url: "https://teamcherry.itch.io/hollow-knight", ratings: 900 };
 const CELESTE_ITCH = { id: 8, title: "Celeste", author: "Maddy Makes Games", url: "https://maddymakesgamesinc.itch.io/celeste", ratings: 2713, text: "Climb the mountain." };
 const CELESTE_FAN = { id: 9, title: "Celeste", author: "A Fan", url: "https://fan.itch.io/celeste", ratings: 29 };
@@ -1835,7 +1835,7 @@ test("a Steam card links the same game on itch.io next to the Steam icon", async
   await itchSetup([HOLLOW_ITCH]);
   const { html } = await run("hollow knight");
   assert.equal(itchIcon(html), "https://teamcherry.itch.io/hollow-knight");
-  assert.ok(html.indexOf("media-game-store--steam") < html.indexOf("media-game-store--itch"), "after Steam");
+  assert.ok(html.indexOf("media-icon--steam") < html.indexOf("media-icon--itch"), "after Steam");
   assertTranslatable(html);
   await itchSetup([{ ...HOLLOW_ITCH, author: "Someone Else" }]);
   assert.equal(itchIcon((await run("hollow knight")).html), null, "another maker: not the same game");

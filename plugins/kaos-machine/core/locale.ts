@@ -1,19 +1,28 @@
 import english from "../locales/en.json" with { type: "json" };
 import { esc } from "./html.ts";
+import { toggle } from "./settings.ts";
 
 /** The shared "Use browser language" setting; the slot's configure() sets it for every source. */
 export const language = { browser: true };
 
 /** On unless set to false (" FALSE " too): every source reads this one value. */
 export const setBrowserLanguage = (value: unknown) => {
-  language.browser = !(value === false || (typeof value === "string" && value.trim().toLowerCase() === "false"));
+  language.browser = toggle(value);
+};
+
+/** The visitor's locale ("tr-TR", "zh_Hant_TW"), read the same way for every source; en-US when missing or malformed. */
+export const parseLocale = (locale: unknown): Intl.Locale => {
+  try {
+    const parsed = new Intl.Locale(String(locale ?? "").trim().replaceAll("_", "-"));
+    if (parsed.language.length <= 3) return parsed;
+  } catch {
+    // not a locale
+  }
+  return new Intl.Locale("en-US");
 };
 
 /** "tr-TR", "zh-Hant-TW" → "tr", "zh"; "en" when the locale is missing or not a language code. */
-export const wikiLanguage = (locale: unknown) => {
-  const match = /^([a-z]{2,3})(?:[-_][a-z0-9]+)*$/i.exec((typeof locale === "string" ? locale : "").trim());
-  return match ? match[1].toLowerCase() : "en";
-};
+export const wikiLanguage = (locale: unknown) => parseLocale(locale).language;
 
 /** Wikipedia's code for a language: Norwegian Bokmål's wiki is "no", not "nb". */
 export const wikiCode = (language: string) => (language === "nb" ? "no" : language);

@@ -1,6 +1,7 @@
 import { cached } from "../util/cache.ts";
 import { nameWords, normalizeName } from "../util/url.ts";
 import { getJson } from "../../../core/http.ts";
+import { parseLocale } from "../../../core/locale.ts";
 import { MAX_TABS, TTL, state } from "../state.ts";
 import type { Fetch, PcGame, Plain } from "../types.ts";
 
@@ -97,11 +98,11 @@ const STEAM_LANGUAGES: Readonly<Record<string, string>> = Object.freeze({
 });
 
 export const steamLanguage = (locale: unknown) => {
-  const match = /^([a-z]{2})(?:[-_]([a-z0-9]{2,3}))?$/i.exec(String(locale ?? "").trim());
-  if (!match) return "english";
-  const [language, region = ""] = [match[1].toLowerCase(), match[2]?.toUpperCase()];
+  const parsed = parseLocale(locale);
+  const { language, region } = parsed;
   if (language === "pt" && region === "BR") return "brazilian";
-  if (language === "zh" && ["TW", "HK", "MO"].includes(region)) return "tchinese";
+  // Traditional by name (zh-Hant) or by place (Taiwan, Hong Kong, Macau).
+  if (language === "zh" && parsed.maximize().script === "Hant") return "tchinese";
   if (language === "es" && region && region !== "ES") return "latam";
   return STEAM_LANGUAGES[language] ?? "english";
 };

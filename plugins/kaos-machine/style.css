@@ -218,12 +218,6 @@ a.imdb-cast-card:hover .imdb-cast-name {
   padding: 0 0.25rem 0 0;
 }
 
-.imdb-filmography-scroll::-webkit-scrollbar-thumb {
-  background: var(--text-secondary);
-  opacity: 0.3;
-  border-radius: 3px;
-}
-
 .imdb-movie-card {
   flex: 0 0 auto;
   width: 7rem;
@@ -313,7 +307,7 @@ a.imdb-cast-card:hover .imdb-cast-name {
   display: none;
 }
 
-/* Tabs without JavaScript (hidden radios + :checked, see _wrapTabs). Up to 6: MAX_TABS (5) + the book tab. */
+/* Tabs without JavaScript (hidden radios + :checked, see core/tabs.ts). Up to 6: MAX_TABS (5) + the book tab. */
 .media-tab-input {
   position: absolute;
   width: 1px;
@@ -631,7 +625,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
   }
 }
 
-.media-game-links {
+/* A card's bottom row: stores and catalogues as logos, on the right. */
+.media-links {
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
@@ -646,15 +641,22 @@ a.imdb-cast-card:hover .imdb-cast-name {
   color: var(--text-secondary);
 }
 
-.media-result a.media-game-store {
+.media-result a.media-icon {
   display: inline-flex;
+  text-decoration: none;
   color: var(--text-secondary);
   border-radius: 4px;
 }
 
-.media-result a.media-game-store:hover,
-.media-result a.media-game-store:focus-visible {
+.media-result a.media-icon:hover,
+.media-result a.media-icon:focus-visible {
   color: var(--text-primary);
+}
+
+.media-result a.media-icon--text {
+  align-self: center;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .media-result a.media-game-more {
@@ -678,33 +680,6 @@ a.imdb-cast-card:hover .imdb-cast-name {
 .media-lyrics {
   white-space: pre-line;
   margin: 0;
-}
-
-/* Music: stores and catalogues as logos, bottom right, like the game cards' store icons. */
-.media-music-links {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 0.75rem;
-  margin-top: 0.5rem;
-}
-
-.media-result a.media-music-link {
-  display: inline-flex;
-  text-decoration: none;
-  color: var(--text-secondary);
-  border-radius: 4px;
-}
-
-.media-result a.media-music-link--text {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.media-result a.media-music-link:hover,
-.media-result a.media-music-link:focus-visible {
-  color: var(--text-primary);
 }
 
 /* Long genre lists stop at two lines. */

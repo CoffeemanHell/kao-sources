@@ -4,10 +4,10 @@ import { forgetInflight } from "../../core/cache.ts";
 import { debug } from "../../core/log.ts";
 import type { Store } from "../../core/types.ts";
 import { VERSION } from "../../core/version.ts";
+import { MARKER_TTL_MS, watchClears } from "./clear-watch.ts";
 
 /** Kept in degoog's cache: when its "clear cache" removes it, the disk store is emptied too. */
 export const MARKER_KEY = "alive";
-const MARKER_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 const MAX_ENTRIES = 20_000;
 const FLUSH_MS = 2 * 60 * 1000;
 
@@ -26,11 +26,17 @@ export const createDiskStore = (
 ): Store & { flush(): Promise<void> } => {
   let entries = new Map<string, Entry>();
   let timer: ReturnType<typeof setTimeout> | null = null;
-  // Clears handled so far: a write that saw another call handle one while it waited drops its answer.
-  let clears = 0;
-  const markerSet = () => marker.set(MARKER_KEY, 1, MARKER_TTL_MS).catch(() => {});
+  const watch = watchClears(marker, MARKER_KEY, async () => {
+    entries.clear();
+    // Lookups begun before the clear must not write their answers back.
+    forgetInflight(self);
+    if (timer) clearTimeout(timer);
+    timer = null;
+    // A restart would bring the cleared entries back from a file that could not be removed: that is tried again.
+    await remove(name);
+  }, () => ready);
   const ready = (async () => {
-    await markerSet();
+    await watch.mark();
     // A file another release wrote is dropped: an update starts with an empty cache.
     const stamp = `${name}-version`;
     if ((await readStored(stamp))?.text !== version) {
@@ -59,31 +65,9 @@ export const createDiskStore = (
     timer = setTimeout(() => void flush(), flushMs);
     timer.unref?.();
   };
-  /** true when this call found and handled a clear. */
-  const followClear = async (): Promise<boolean> => {
-    await ready;
-    if (await marker.get(MARKER_KEY).catch(() => 1)) return false;
-    clears++;
-    entries.clear();
-    // Lookups begun before the clear must not write their answers back.
-    forgetInflight(self);
-    if (timer) clearTimeout(timer);
-    timer = null;
-    // The file goes first: a restart would otherwise bring the cleared entries back. If it cannot be removed, the
-    // marker stays away, so the next lookup tries again.
-    try {
-      await remove(name);
-    } catch (error) {
-      debug(`music cache: could not remove ${name}:`, error);
-      return true;
-    }
-    await markerSet();
-    return true;
-  };
-
   const self: Store & { flush: () => Promise<void> } = {
     async get(key) {
-      await followClear();
+      await watch.follow();
       const entry = entries.get(key);
       if (!entry) return null;
       if (entry.expires > Date.now()) return entry.value;
@@ -91,9 +75,7 @@ export const createDiskStore = (
       return null;
     },
     async set(key, value, ttl = MARKER_TTL_MS) {
-      // A write that is the first to see a clear comes from a lookup begun before it: dropped, not restored.
-      const before = clears;
-      if ((await followClear()) || clears !== before) return;
+      if (await watch.overtaken()) return;
       entries.delete(key);
       if (entries.size >= maxEntries) entries.delete(entries.keys().next().value as string);
       entries.set(key, { value, expires: Date.now() + ttl });
