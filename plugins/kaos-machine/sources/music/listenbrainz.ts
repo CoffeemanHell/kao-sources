@@ -36,9 +36,13 @@ export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): P
   };
   // Sent by the first lookup that needs it: another search already asking for the same MBIDs shares its answer.
   let batch: ReturnType<typeof ask> | undefined;
+  const askMissing = () => {
+    batch ??= ask(missing);
+    return batch;
+  };
   // An entry that expired or went away after the check above was not in the batch: it is asked for on its own.
   const counts = await Promise.all(ids.map((id) => cachedIn(state.disk, keyOf(kind, id), async () =>
-    (await (missing.includes(id) ? (batch ??= ask(missing)) : ask([id]))).get(id) ?? null, TTL.popularity, (count) => (count ? "hit" : "miss"))));
+    (await (missing.includes(id) ? askMissing() : ask([id]))).get(id) ?? null, TTL.popularity, (count) => (count ? "hit" : "miss"))));
   return Object.fromEntries(ids.map((id, i) => [id, counts[i]]));
 };
 
