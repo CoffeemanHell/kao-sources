@@ -74,13 +74,13 @@ export const createDiskStore = (
       entries.delete(key);
       return null;
     },
-    async set(key, value, ttl = MARKER_TTL_MS) {
-      if (await watch.overtaken()) return;
-      entries.delete(key);
-      if (entries.size >= maxEntries) entries.delete(entries.keys().next().value as string);
-      entries.set(key, { value, expires: Date.now() + ttl });
-      schedule();
-    },
+    set: (key, value, ttl = MARKER_TTL_MS) =>
+      watch.write(() => {
+        entries.delete(key);
+        if (entries.size >= maxEntries) entries.delete(entries.keys().next().value as string);
+        entries.set(key, { value, expires: Date.now() + ttl });
+        schedule();
+      }),
     async clear() {
       await ready;
       entries.clear();

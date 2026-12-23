@@ -51,10 +51,7 @@ const followingClear = (store: Store, marker: Store, key: string): Store => {
       await watch.follow();
       return store.get(k);
     },
-    async set(k, value, ttlMs) {
-      if (await watch.overtaken()) return;
-      return store.set(k, value, ttlMs);
-    },
+    set: (k, value, ttlMs) => watch.write(() => store.set(k, value, ttlMs)),
     clear: async () => store.clear?.(),
   };
   return self;

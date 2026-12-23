@@ -24,8 +24,10 @@ export const parseLocale = (locale: unknown): Intl.Locale => {
 /** "tr-TR", "zh-Hant-TW" → "tr", "zh"; "en" when the locale is missing or not a language code. */
 export const wikiLanguage = (locale: unknown) => parseLocale(locale).language;
 
-/** Wikipedia's code for a language: Norwegian Bokmål's wiki is "no", not "nb". */
-export const wikiCode = (language: string) => (language === "nb" ? "no" : language);
+const WIKI_CODES: Readonly<Record<string, string>> = { nb: "no", fil: "tl" };
+
+/** Wikipedia's code for a language: Norwegian Bokmål's wiki is "no", not "nb"; Filipino's is "tl" (Tagalog). */
+export const wikiCode = (language: string) => WIKI_CODES[language] ?? language;
 
 /** The language for fetched text (Wikipedia, Wikidata): the visitor's, or English with the setting off. */
 export const contentLanguage = (locale: unknown) => (language.browser ? wikiLanguage(locale) : "en");

@@ -44,10 +44,14 @@ export const watchClears = (marker: Store, key: string, empty: () => Promise<unk
   return {
     mark,
     follow,
-    /** For a write: true when a clear came since its lookup began, so its answer must not be stored. */
-    async overtaken(): Promise<boolean> {
+    /**
+     * Runs `store` unless a clear came since this write began: its answer is then from before the clear. The last
+     * check and `store` share one step, so no other call's clear can come between them.
+     */
+    async write(store: () => unknown): Promise<void> {
       const before = clears;
-      return (await follow()) || clears !== before;
+      if ((await follow()) || clears !== before) return;
+      await store();
     },
   };
 };

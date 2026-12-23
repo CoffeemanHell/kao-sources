@@ -127,6 +127,9 @@ test("every source reads a long, underscored or malformed locale the same way", 
     assert.deepEqual([wikiLanguage(locale), localeInfo(locale), steamLanguage(locale)], [wiki, tmdb, steam], String(locale));
   }
   assert.equal(parseLocale("not a locale").toString(), "en-US");
+  const { wikisFor } = await import("../plugins/kaos-machine/core/wikidata.ts");
+  for (const locale of ["fil-PH", "tl-PH"]) assert.deepEqual(wikisFor(wikiLanguage(locale)), ["tl", "en"], locale);
+  assert.deepEqual(wikisFor("nb"), ["no", "en"]);
 });
 
 test("a question reaches no source; a title that starts like one does", async () => {
@@ -143,6 +146,9 @@ test("a question reaches no source; a title that starts like one does", async ()
     "Weathering with You", "Weather Report", "Whatever Works", "Download",
   ];
   for (const query of titles) assert.equal(isQuestion(query), false, query);
+  assert.deepEqual(parseMusicQuery("Weather Report album"), { kind: "plain", title: "Weather Report" });
+  assert.deepEqual(parseMusicQuery("album Weather"), { kind: "plain", title: "Weather" });
+  assert.equal(parseMusicQuery("how to install docker album"), null);
   assert.deepEqual(parseMusicQuery("why can't we be friends music"), { kind: "track", title: "why can't we be friends" }, "a music word asks for a song, whatever its name");
 });
 
@@ -408,7 +414,10 @@ test("a day-old list answers at once while the new one is downloaded, and stays 
   assert.deepEqual(await db.load(slow), ["old"], "the search does not wait for the download");
   answer(new Response("new"));
   await db.settled();
-  assert.deepEqual(await db.load(async () => assert.fail("asked again")), ["new"], "the next search has the new list");
+  let again = 0;
+  assert.deepEqual(await db.load(async () => (again++, new Response("newer"))), ["new"], "the next search has the new list");
+  await db.settled();
+  assert.equal(again, 0, "a fresh list is not downloaded again");
   await utimes(storedPath("stale-test"), twoDaysAgo, twoDaysAgo);
   db.reset();
   assert.deepEqual(await db.load(async () => new Response("down", { status: 503 })), ["new"], "download failed: the old list beats nothing");
@@ -416,6 +425,19 @@ test("a day-old list answers at once while the new one is downloaded, and stays 
   let calls = 0;
   assert.deepEqual(await db.load(async () => (calls++, new Response("again"))), ["new"]);
   assert.equal(calls, 0, "a failed download is not tried again right away");
+});
+
+test("a search that was reading the disk when the caches were cleared downloads nothing", async () => {
+  const { createRemoteDb, clearCaches } = await import("../plugins/kaos-machine/sources/games/util/remote-db.ts");
+  await clearCaches();
+  const db = createRemoteDb({ name: "epoch-test", urls: ["https://example.test/list.txt"], parse: (t) => t.split("\n"), empty: () => [] });
+  let calls = 0;
+  const fetcher = async () => (calls++, new Response("a"));
+  const reading = db.load(fetcher);
+  db.reset();
+  assert.deepEqual(await reading, []);
+  assert.equal(calls, 0);
+  assert.deepEqual(await db.load(fetcher), ["a"], "the next search loads it");
 });
 
 test("a list still downloading when the caches are cleared does not come back", async () => {

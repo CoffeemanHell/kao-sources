@@ -88,8 +88,11 @@ export const createList = <T>({ name, download, parse, shared = false }: ListOpt
   const list = {
     /** The list as it is now, null before the first one is in; never waits for a download. */
     async current(fetcher: Fetch | null): Promise<T | null> {
+      const started = epoch;
       restoring ??= restore();
       await restoring;
+      // reset() ran meanwhile: this call belongs to before it and downloads nothing.
+      if (epoch !== started) return data;
       if (Date.now() - loadedAt >= DB_TTL_MS && Date.now() >= retryAt && !downloading) {
         const task = refresh(fetcher).finally(() => {
           if (downloading === task) downloading = null;
