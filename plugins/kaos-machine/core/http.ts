@@ -1,11 +1,9 @@
-
-// Wikimedia rate-limits (429) bare UAs; its policy wants a name/version plus a URL.
-/** Any fetch: the global one, degoog's proxied one, or a test fake taking a URL string. */
-type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+import { sleep } from "./time.ts";
+import type { Fetch } from "./types.ts";
 import { VERSION } from "./version.ts";
 
-// lrc.red and MusicBrainz ask for a way to reach the client's maintainers: the project's issue tracker, so no
-// installation sends anyone's personal contact.
+// Wikimedia rate-limits (429) bare UAs; its policy wants a name/version plus a URL. lrc.red and MusicBrainz ask for
+// a way to reach the client's maintainers: the project's issue tracker, so no installation sends anyone's personal contact.
 export const USER_AGENT = `kaos-machine/${VERSION} (+https://github.com/CoffeemanHell/kao-sources/issues)`;
 
 const HTTP_TIMEOUT_MS = 5 * 1000;
@@ -56,6 +54,9 @@ const readResponse = async (response: Response, maxBytes: number, headOnly = fal
   };
 };
 
+/** A request given up while it waited in our own queue: it never reached the host. */
+const queued = (message: string) => Object.assign(new Error(message), { queued: true });
+
 /** Wikidata and Wikipedia throttle bursts: a search with six game cards would send them 20+ requests at once. */
 const WIKIMEDIA_HOST = /(?:^|\.)(?:wikidata|wikipedia)\.org$/;
 const WIKIMEDIA_MAX_ACTIVE = 4;
@@ -85,18 +86,12 @@ const wikimediaSlot = (waitMs: number) =>
     };
     const timer = setTimeout(() => {
       wikimediaWaiting.splice(wikimediaWaiting.indexOf(grant), 1);
-      reject(Object.assign(new Error(`timed out after ${waitMs}ms`), { queued: true }));
+      reject(queued(`timed out after ${waitMs}ms`));
     }, waitMs);
     wikimediaWaiting.push(grant);
   });
 
-const isWikimedia = (url: string) => {
-  try {
-    return WIKIMEDIA_HOST.test(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-};
+const isWikimedia = (url: string) => WIKIMEDIA_HOST.test(URL.parse(url)?.hostname ?? "");
 
 /**
  * MusicBrainz allows one request a second per IP and, past that, refuses every request from it. Turns are
@@ -125,17 +120,7 @@ export const resetMusicbrainzGate = (gapMs = MUSICBRAINZ_GAP_MS, pauseMs = MUSIC
 /** How long until MusicBrainz may be asked again after a 503. */
 export const musicbrainzPauseLeft = () => Math.max(0, musicbrainzPausedUntil - Date.now());
 
-const isMusicbrainz = (url: string) => {
-  try {
-    return MUSICBRAINZ_HOST.test(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-};
-
-const queued = (message: string) => Object.assign(new Error(message), { queued: true });
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const isMusicbrainz = (url: string) => MUSICBRAINZ_HOST.test(URL.parse(url)?.hostname ?? "");
 
 const musicbrainzTurn = async (waitMs: number) => {
   const deadline = Date.now() + waitMs;
@@ -171,13 +156,7 @@ const hostFailures = new Map<string, { count: number; until: number }>();
 /** Tests fail the same hosts on purpose, one test after another. */
 export const forgetHostFailures = () => hostFailures.clear();
 
-const hostOf = (url: string) => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return "";
-  }
-};
+const hostOf = (url: string) => URL.parse(url)?.host ?? "";
 
 const noteAnswer = (host: string, failed: boolean) => {
   if (!failed) {

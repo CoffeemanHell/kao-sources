@@ -1,16 +1,9 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "../../core/time.ts";
 import type { Fetch, UseCache } from "./types.ts";
 
 export const PLUGIN_ID = "media/games";
 
 export const I18N_NAMESPACE = "plugin-media.games";
-
-// Wikimedia rate-limits (429) bare UAs; its policy wants a name/version plus a URL.
-
-const MINUTE_MS = 60 * 1000;
-
-const HOUR_MS = 60 * MINUTE_MS;
-
-export const DAY_MS = 24 * HOUR_MS;
 
 export const CARD_TIMEOUT_MS = 8 * 1000;
 
@@ -68,15 +61,6 @@ export const SETTINGS_SCHEMA: Field[] = [
     default: "true",
     fieldset: "Content",
     description: "Show the short Wikipedia summary for the title.",
-  },
-  {
-    key: "browserLanguage",
-    label: "Use browser language",
-    type: "toggle",
-    default: "true",
-    fieldset: "Content",
-    description:
-      "Show descriptions in the visitor's browser language when available (Steam's for PC games, Wikipedia's for PlayStation games), and the card's own text in degoog's language. Off: everything in English.",
   },
   {
     key: "showDetails",
@@ -158,7 +142,6 @@ export type Settings = {
   showCover: boolean;
   steamGridDbApiKey: string;
   showDescription: boolean;
-  browserLanguage: boolean;
   showDetails: boolean;
   showCompatibility: boolean;
   showSeries: boolean;
@@ -193,11 +176,4 @@ export const safely = async <T>(task: () => Promise<T>): Promise<T | undefined> 
     debug("non-fatal error:", error);
     return undefined;
   }
-};
-
-export const parseToggle = (value: unknown, fallback: boolean) => {
-  const text = String(value ?? "").trim().toLowerCase();
-  if (text === "true") return true;
-  if (text === "false") return false;
-  return fallback;
 };

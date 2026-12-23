@@ -1,5 +1,4 @@
-import { indexed, regionOf } from "./common.ts";
-import { normalizeName } from "../util/url.ts";
+import { regionOf, rowsNamed } from "./common.ts";
 import { createRemoteDb } from "../util/remote-db.ts";
 import { state } from "../state.ts";
 import type { ConsoleCard, Fetch, Row } from "../types.ts";
@@ -87,19 +86,12 @@ export const resolvePs2Card = async (id: string, fetcher: Fetch | null): Promise
   };
 };
 
-export const searchPs2 = async (key: string, fetcher: Fetch | null) => {
-  const db = await ps2Db.load(fetcher);
-  const index = indexed(db, (map) => [...map.values()].map((entry) => ({ entry, normalized: normalizeName(entry.name) })));
-  const rows: Row[] = [];
-  for (const { entry, normalized } of index) {
-    if (!normalized.includes(key)) continue;
-    rows.push({
+export const searchPs2 = async (key: string, fetcher: Fetch | null) =>
+  rowsNamed(await ps2Db.load(fetcher), key, (db) =>
+    [...db.values()].map((entry): Row => ({
       id: entry.id,
       platform: "ps2",
       name: entry.name,
       region: regionOf("ps2", entry.id, entry.region),
       tone: PCSX2_TONES[entry.compat] ?? "unknown",
-    });
-  }
-  return rows;
-};
+    })));

@@ -1,6 +1,6 @@
-import { indexed, regionOf, toTone } from "./common.ts";
+import { regionOf, rowsNamed, toTone } from "./common.ts";
+import { parseTdb } from "./gametdb.ts";
 import { cached } from "../util/cache.ts";
-import { normalizeName } from "../util/url.ts";
 import { getJson, optional } from "../../../core/http.ts";
 import { createRemoteDb } from "../util/remote-db.ts";
 import { identify } from "../query.ts";
@@ -11,20 +11,10 @@ import { wikiSlug } from "../wiki.ts";
 /** "ID = Title" for every PS3 title (~400 KB, daily). Lets plain searches find PS3 games locally. */
 const PS3_TITLES_URL = "https://www.gametdb.com/ps3tdb.txt?LANG=EN";
 
-const parsePs3Titles = (text: unknown) => {
-  const db = new Map<string, string>();
-  for (const line of String(text ?? "").split(/\r?\n/)) {
-    const match = /^([A-Z]{4}\d{5})\s*=(.*)$/.exec(line);
-    const name = match?.[2].trim();
-    if (match && name && identify(match[1])?.platform === "ps3") db.set(match[1], name);
-  }
-  return db;
-};
-
 export const ps3Db = createRemoteDb({
   name: "gametdb-ps3",
   urls: [PS3_TITLES_URL],
-  parse: parsePs3Titles,
+  parse: (text: string) => parseTdb(text, (id) => identify(id)?.platform === "ps3"),
   empty: () => new Map<string, string>(),
 });
 
@@ -78,19 +68,6 @@ export const resolvePs3Card = async (id: string, fetcher: Fetch | null, until = 
  * PS3 by name from the local GameTDB list, for plain searches: unlike rpcs3.net's search, the
  * typed text never leaves the server. The compatibility status comes with the card (by title id).
  */
-export const searchPs3Local = async (key: string, fetcher: Fetch | null) => {
-  const db = await ps3Db.load(fetcher);
-  const index = indexed(db, (map) => [...map].map(([id, name]) => ({ id, name, normalized: normalizeName(name) })));
-  const rows: Row[] = [];
-  for (const { id, name, normalized } of index) {
-    if (!normalized.includes(key)) continue;
-    rows.push({
-      id,
-      platform: "ps3",
-      name,
-      region: regionOf("ps3", id),
-      tone: "unknown",
-    });
-  }
-  return rows;
-};
+export const searchPs3Local = async (key: string, fetcher: Fetch | null) =>
+  rowsNamed(await ps3Db.load(fetcher), key, (db) =>
+    [...db].map(([id, name]): Row => ({ id, platform: "ps3", name, region: regionOf("ps3", id), tone: "unknown" })));

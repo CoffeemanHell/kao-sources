@@ -1,6 +1,7 @@
+import { shorten } from "../../core/html.ts";
 import { similarity, type Weights } from "../../core/match.ts";
 import type { Fetch } from "../../core/types.ts";
-import { env, get, shorten } from "./env.ts";
+import { env, get } from "./env.ts";
 
 export const API = "https://openlibrary.org";
 export const COVER = (id: number) => `https://covers.openlibrary.org/b/id/${id}-L.jpg`;

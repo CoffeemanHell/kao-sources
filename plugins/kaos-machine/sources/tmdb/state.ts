@@ -1,7 +1,7 @@
 import { createCache } from "../../core/cache.ts";
+import { HOUR_MS } from "../../core/time.ts";
 
 export const DEFAULT_MIN_VOTES = 50;
-const HOUR_MS = 60 * 60 * 1000;
 export const TTL = { hit: 6 * HOUR_MS, miss: HOUR_MS, error: 0 };
 
 export const state = {

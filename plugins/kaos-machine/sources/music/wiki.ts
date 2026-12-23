@@ -1,9 +1,10 @@
 import { cachedIn } from "../../core/cache.ts";
-import { wikipediaPageSummary } from "../../core/http.ts";
-import { wikiCode } from "../../core/locale.ts";
+import { shorten } from "../../core/html.ts";
 import type { Fetch } from "../../core/types.ts";
-import { words } from "../../core/match.ts";
-import { claimIds, entities, isQid, searchItems, wikidata, type Entity } from "../../core/wikidata.ts";
+import { sameWords, words } from "../../core/match.ts";
+import {
+  articleSummary, claimIds, entities, isQid, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Entity,
+} from "../../core/wikidata.ts";
 import { state, TTL } from "./state.ts";
 
 export type Summary = { text: string; url: string };
@@ -20,34 +21,18 @@ export const wikidataOf = async (property: "P434" | "P436", mbid: string, fetche
       (await searchItems(`haswbstatement:${property}=${mbid}`, 1, { fetcher }))[0] ?? null, TTL.wiki)
     : null;
 
-const MAX_CHARS = 600;
-
-const shorten = (text: string) => {
-  if (text.length <= MAX_CHARS) return text;
-  const cut = text.slice(0, MAX_CHARS);
-  // Text without spaces (Chinese, Japanese) is cut where it is.
-  const space = cut.lastIndexOf(" ");
-  return `${space > 0 ? cut.slice(0, space) : cut}…`;
-};
-
 /**
  * The Wikipedia summary of a Wikidata item (from MusicBrainz's link) in the visitor's language, else English;
  * null when neither wiki has a page.
  */
 export const wikiSummary = async (qid: string, language: string, fetcher?: Fetch): Promise<Summary | null> => {
   if (!isQid(qid)) return null;
-  const wikis = [...new Set([wikiCode(language), "en"])];
+  const wikis = wikisFor(language);
   return cachedIn(state.disk, `wiki:${wikis[0]}:${qid}`, async () => {
-    const item = (await entities([qid], { props: "sitelinks", sitefilter: wikis.map((w) => `${w}wiki`).join("|") }, { fetcher }))[qid];
-    for (const wiki of wikis) {
-      const page = item?.sitelinks?.[`${wiki}wiki`]?.title;
-      if (!page) continue;
-      const data = await wikipediaPageSummary(wiki, page, { fetcher });
-      const text = String(data?.extract ?? "").trim();
-      if (data?.type === "standard" && text) {
-        const url = String(data.content_urls?.desktop?.page ?? "");
-        return { text: shorten(text), url: url.startsWith(`https://${wiki}.wikipedia.org/`) ? url : "" };
-      }
+    const item = (await entities([qid], { props: "sitelinks", sitefilter: siteFilter(wikis) }, { fetcher }))[qid];
+    for (const page of pagesOf(item, wikis)) {
+      const summary = await articleSummary(page, { fetcher });
+      if (summary) return { text: shorten(summary.text), url: summary.url };
     }
     return null;
   }, TTL.wiki);
@@ -61,10 +46,6 @@ const SONG_TYPES = new Set(["Q7366", "Q134556", "Q105543609", "Q2188189"]);
 // wbsearchentities' most; famous items are seldom past it.
 const SEARCH_LIMIT = "50";
 
-const sameText = (a: string, b: string) => {
-  const left = words(a).join(" ");
-  return left !== "" && left === words(b).join(" ");
-};
 const stringClaim = (item: Entity | undefined, property: string) =>
   String((item?.claims?.[property]?.[0]?.mainsnak?.datavalue?.value as string | undefined) ?? "");
 const fame = (item: Entity | undefined) => Object.keys(item?.sitelinks ?? {}).length;
@@ -75,7 +56,7 @@ const nameOf = (item: Entity | undefined, fallback = "") => String(item?.labels?
 /** Items labelled exactly `text`, the most linked first: Lennon's "Imagine", not Ariana Grande's. */
 const labelled = async (text: string, fetcher?: Fetch): Promise<Entity[]> => {
   const hits: any[] = (await wikidata({ action: "wbsearchentities", search: text, language: "en", uselang: "en", type: "item", limit: SEARCH_LIMIT }, { fetcher }))?.search ?? [];
-  const ids = hits.filter((hit) => sameText(String(hit?.match?.text ?? hit?.label ?? ""), text)).map((hit) => hit?.id).filter(isQid);
+  const ids = hits.filter((hit) => sameWords(String(hit?.match?.text ?? hit?.label ?? ""), text)).map((hit) => hit?.id).filter(isQid);
   if (!ids.length) return [];
   const items = await entities(ids, { props: "claims|sitelinks|labels", languages: LABEL_LANGUAGES }, { fetcher });
   return ids.map((id) => items[id]).filter((item): item is Entity => Boolean(item)).toSorted((a, b) => fame(b) - fame(a));

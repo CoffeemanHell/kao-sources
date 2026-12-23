@@ -12,6 +12,16 @@ export const esc = (value: string | number | null | undefined): string =>
 export const fill = (template: string, values: Record<string, string>): string =>
   template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
 
+const MAX_TEXT = 600;
+
+/** The first 600 characters, cut at a word; text without spaces (Chinese, Japanese) is cut where it is. */
+export const shorten = (text: string) => {
+  if (text.length <= MAX_TEXT) return text;
+  const cut = text.slice(0, MAX_TEXT);
+  const space = cut.lastIndexOf(" ");
+  return `${space > 0 ? cut.slice(0, space) : cut}…`;
+};
+
 /** Text of an HTML attribute or element, as a page escaped it. */
 export const decode = (value: string) =>
   value

@@ -1,5 +1,4 @@
-import { indexed, toTone } from "./common.ts";
-import { normalizeName } from "../util/url.ts";
+import { rowsNamed, toTone } from "./common.ts";
 import { createRemoteDb } from "../util/remote-db.ts";
 import { state } from "../state.ts";
 import type { ConsoleCard, Fetch, Row } from "../types.ts";
@@ -79,20 +78,11 @@ export const resolvePs4Card = async (id: string, fetcher: Fetch | null): Promise
   };
 };
 
-export const searchPs4 = async (key: string, fetcher: Fetch | null) => {
-  const db = await shadDb.load(fetcher);
-  const index = indexed(db, (data) =>
-    Object.keys(data)
+export const searchPs4 = async (key: string, fetcher: Fetch | null) =>
+  rowsNamed(await shadDb.load(fetcher), key, (db) =>
+    Object.keys(db)
       .filter((id) => /^CUSA\d{5}$/.test(id))
-      .flatMap((id) => {
-        const best = bestShadEntry(data[id]);
-        return best?.name ? [{ id, best, normalized: normalizeName(best.name) }] : [];
-      }),
-  );
-  const rows: Row[] = [];
-  for (const { id, best, normalized } of index) {
-    if (!normalized.includes(key)) continue;
-    rows.push({ id, platform: "ps4", name: String(best.name).trim(), region: null, tone: toTone(best.status) });
-  }
-  return rows;
-};
+      .flatMap((id): Row[] => {
+        const best = bestShadEntry(db[id]);
+        return best?.name ? [{ id, platform: "ps4", name: String(best.name).trim(), region: null, tone: toTone(best.status) }] : [];
+      }));

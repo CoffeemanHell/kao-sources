@@ -1,4 +1,4 @@
-import { translator } from "../../core/locale.ts";
+import { parseLocale, translator } from "../../core/locale.ts";
 import { accordion, card, labelled, titleLink } from "../../core/card.ts";
 import { esc } from "../../core/html.ts";
 import { state } from "./state.ts";
@@ -17,9 +17,9 @@ export type View = { locale: Locale; dateLocale: string };
 const t = translator("kaos-machine-slot.template");
 
 export const localeInfo = (locale?: string): Locale => {
-  const m = /^([a-z]{2})(?:[-_]([a-z]{2}))?$/i.exec(String(locale || ""));
-  const lang = m && m[1].toLowerCase() !== "en" ? m[1].toLowerCase() : null;
-  return { lang, region: m?.[2]?.toUpperCase() || DEFAULT_REGION };
+  const { language, region = "" } = parseLocale(locale);
+  // TMDB names regions by two letters; "419" (Latin America) is none of them.
+  return { lang: language === "en" ? null : language, region: /^[A-Z]{2}$/.test(region) ? region : DEFAULT_REGION };
 };
 
 type TextField = keyof NonNullable<NonNullable<TmdbTranslations["translations"]>[number]["data"]>;

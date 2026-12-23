@@ -5,6 +5,7 @@ import { cachedIn, createStore } from "../plugins/kaos-machine/core/cache.ts";
 import { writeStored } from "../plugins/kaos-machine/core/disk-store.ts";
 import { createDiskStore, MARKER_KEY } from "../plugins/kaos-machine/sources/music/disk-cache.ts";
 import { parseMusicQuery } from "../plugins/kaos-machine/sources/music/query.ts";
+import { watchClears } from "../plugins/kaos-machine/sources/music/clear-watch.ts";
 import { forgetHostFailures, resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { configureMusic, initMusic, state as musicState } from "../plugins/kaos-machine/sources/music/state.ts";
 import { albumRelease, artistDetails, searchAlbums, searchArtists, searchRecordings } from "../plugins/kaos-machine/sources/music/musicbrainz.ts";
@@ -824,10 +825,10 @@ test("links: the title opens Wikipedia, the site stays beside the cover, MusicBr
   assert.match(hero, /href="https:\/\/en\.wikipedia\.org\/wiki\/The_Doors"[^>]*class="media-title-link"/, "the title is the Wikipedia link");
   assert.match(hero, /thedoors\.com/);
   assert.doesNotMatch(hero, />Wikipedia<|ListenBrainz|MusicBrainz|bandcamp|allmusic/, "only the site beside the cover");
-  const row = html.slice(html.indexOf("media-music-links"));
+  const row = html.slice(html.indexOf("media-links"));
   assert.match(row, /musicbrainz\.org\/artist\/9efff43b[^]*aria-label="MusicBrainz"[^]*<svg[^]*listenbrainz\.org\/artist\/9efff43b[^]*aria-label="ListenBrainz"[^]*<svg/, "MusicBrainz, then ListenBrainz, as logos");
   assert.match(row, /doors\.bandcamp\.com[^]*<svg[^]*fill="currentColor"/, "a logo in the text colour");
-  assert.match(row, /media-music-link--text[^>]*>AllMusic</, "no logo: its name");
+  assert.match(row, /media-icon--text[^>]*>AllMusic</, "no logo: its name");
   assert.doesNotMatch(row, /thedoors\.com/, "the site stays beside the cover only");
   assert.match(renderArtist({ ...view, summary: null }), /href="https:\/\/musicbrainz\.org\/artist\/9efff43b[^"]*"[^>]*class="media-title-link"/, "no summary: MusicBrainz");
 });
@@ -961,6 +962,22 @@ test("editions and catalog numbers: a remaster's title is the album's, MusicBrai
   await musicState.disk.clear();
   const fetcher = async () => new Response(JSON.stringify({ "label-info": [{ label: { name: "Virgin" }, "catalog-number": "[none]" }], media: [] }));
   assert.deepEqual((await albumRelease("rel-none", fetcher)).labels, ["Virgin"]);
+});
+
+test("a clear handled in the same instant as a write's last check still wins", async () => {
+  // Every later step of the write is tried as the moment another call sees the clear.
+  for (let steps = 0; steps < 12; steps++) {
+    let present = true;
+    const marker = { get: async () => (present ? 1 : null), set: async () => { present = true; }, clear: async () => {} };
+    const kept = new Set();
+    const watch = watchClears(marker, "m", async () => kept.clear());
+    await watch.mark();
+    const write = watch.write(() => kept.add("old"));
+    for (let i = 0; i < steps; i++) await null;
+    present = false;
+    await Promise.all([write, watch.follow()]);
+    assert.equal(kept.has("old"), false, `after ${steps} steps`);
+  }
 });
 
 test("a write whose marker check is overtaken by another call's clear drops its answer, in both music stores", async () => {

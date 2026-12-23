@@ -1,6 +1,8 @@
 import { resolveArtwork, resolveSteamArtwork } from "./artwork.ts";
+import { COMPAT_TONES } from "./consoles/common.ts";
 import { PLATFORMS, searchTitles } from "./consoles/index.ts";
-import { card, labelled } from "../../core/card.ts";
+import { CONSOLES } from "./platforms.ts";
+import { card, iconLink, labelled, linkRow, signed } from "../../core/card.ts";
 import { esc } from "../../core/html.ts";
 import { contentLanguage, language, translator } from "../../core/locale.ts";
 import { nameWords, normalizeName } from "./util/url.ts";
@@ -15,7 +17,7 @@ import type { Console, ConsoleCard, Ctx, Fetch, PcGame, Plain, Platform, Region,
 import { fetchWikiSummary, findEmulatorWikiPage } from "./wiki.ts";
 import { gameFacts, steamGameQid, type GameFacts, type Series } from "./series.ts";
 import { pcgwEngines, type Engine } from "./pc/pcgw.ts";
-import { infoboxCredits, MAX_CREDIT_NAMES, type Credits, type Role } from "./credits.ts";
+import { infoboxCredits, CREDIT_ROLES, MAX_CREDIT_NAMES, type Credits } from "./credits.ts";
 
 const EXTERNAL_ICON =
   '<i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>';
@@ -27,19 +29,16 @@ export type GameTab = { label: string; panel: string };
 /** When a search must be done: the slot's card deadline, less a margin for rendering. */
 export const searchDeadline = () => Date.now() + CARD_TIMEOUT_MS - 500;
 
-/** Tab labels: "Mario Kart Wii (Wii)". */
-const SHORT_NAMES: Readonly<Record<Console, string>> = Object.freeze({
-  ps1: "PS1", ps2: "PS2", ps3: "PS3", ps4: "PS4", gc: "GameCube", wii: "Wii", wiiu: "Wii U", ds: "DS", "3ds": "3DS", switch: "Switch",
-});
-
 /** Consoles from oldest to newest: the order of a card's "also on" line, and the newest gives the card. */
 const CONSOLE_ORDER: readonly Console[] = ["ps1", "ps2", "gc", "ds", "wii", "ps3", "3ds", "wiiu", "ps4", "switch"];
 
+const itemOf = (platform: Console) => [CONSOLES[platform].item, CONSOLES[platform].name] as const;
+
 /** Platforms Wikidata lists a game on (P400), oldest first; PC systems are left out, the card names them. */
 const PLATFORM_ITEMS: readonly (readonly [string, string])[] = [
-  ["Q10677", "PS1"], ["Q10680", "PS2"], ["Q182172", "GameCube"], ["Q132020", "Xbox"], ["Q170323", "DS"], ["Q48263", "Xbox 360"],
-  ["Q8079", "Wii"], ["Q10683", "PS3"], ["Q203597", "3DS"], ["Q56942", "Wii U"], ["Q5014725", "PS4"], ["Q13361286", "Xbox One"],
-  ["Q19610114", "Switch"], ["Q63184502", "PS5"], ["Q98973368", "Xbox Series X/S"], ["Q48493", "iOS"], ["Q94", "Android"],
+  itemOf("ps1"), itemOf("ps2"), itemOf("gc"), ["Q132020", "Xbox"], itemOf("ds"), ["Q48263", "Xbox 360"],
+  itemOf("wii"), itemOf("ps3"), itemOf("3ds"), itemOf("wiiu"), itemOf("ps4"), ["Q13361286", "Xbox One"],
+  itemOf("switch"), ["Q63184502", "PS5"], ["Q98973368", "Xbox Series X/S"], ["Q48493", "iOS"], ["Q94", "Android"],
 ];
 const PLATFORM_NAMES = new Map(PLATFORM_ITEMS);
 
@@ -48,7 +47,7 @@ const PLATFORM_NAMES = new Map(PLATFORM_ITEMS);
  * shortcut: a platform missing from PLATFORM_ITEMS is not named; add its item when one shows up.
  */
 const otherPlatforms = (found: Console[], facts: GameFacts | null, own = "") => {
-  const names = new Set([...found.map((platform) => SHORT_NAMES[platform]), ...(facts?.platforms ?? []).flatMap((id) => PLATFORM_NAMES.get(id) ?? [])]);
+  const names = new Set([...found.map((platform) => CONSOLES[platform].name), ...(facts?.platforms ?? []).flatMap((id) => PLATFORM_NAMES.get(id) ?? [])]);
   names.delete(own);
   return PLATFORM_ITEMS.map(([, name]) => name).filter((name) => names.has(name));
 };
@@ -56,7 +55,7 @@ const otherPlatforms = (found: Console[], facts: GameFacts | null, own = "") => 
 /** The other platforms of the same game, as plain text on the left of the card's bottom row. */
 const alsoOnText = (names: string[]) => (names.length ? `<span class="media-game-also">${t("alsoOn")} ${names.join(" · ")}</span>` : "");
 
-const linksRow = (alsoOn: string[], links: string) => `<div class="media-game-links">${alsoOnText(alsoOn)}${links}</div>`;
+const linksRow = (alsoOn: string[], links: string) => linkRow(alsoOnText(alsoOn) + links);
 
 const line = (labelKey: string, valueHtml: string) =>
   `<div class="media-line">${labelled(t("labels." + labelKey), valueHtml)}</div>`;
@@ -79,7 +78,6 @@ const seriesLine = (series: Series | null | undefined) =>
 const wantsFacts = () => state.settings.showDetails;
 
 const wantsCredits = () => state.settings.showDetails && state.settings.showCredits;
-const CREDIT_ROLES: readonly Role[] = ["developer", "publisher", "director", "producer", "artist"];
 
 /** One line per known role: "Developer  CD Projekt Red". */
 const creditLines = (credits: Credits) =>
@@ -143,12 +141,10 @@ const renderRegion = (region: Region | null) =>
     ? `<span class="degoog-badge media-game-region media-game-region--${region}">${t("region." + region)}</span>`
     : "";
 
-const TONE_RANK = ["unknown", "nothing", "loadable", "intro", "boots", "menus", "ingame", "playable", "perfect"];
-
 const REGION_RANK = ["jp", "eu", "us"];
 
 export const bestRow = (rows: Row[]) => {
-  const score = (row: Row) => [TONE_RANK.indexOf(row.tone), REGION_RANK.indexOf(row.region ?? "")];
+  const score = (row: Row) => [COMPAT_TONES.indexOf(row.tone), REGION_RANK.indexOf(row.region ?? "")];
   return rows.slice(1).reduce((best, row) => {
     const [a, b] = [score(row), score(best)];
     return a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]) ? row : best;
@@ -216,7 +212,7 @@ const renderHintedResults = async (platform: Console, rows: Row[], { title, key 
     picked.map(async (group): Promise<GameTab | null> => {
       const best = bestRow(group);
       const tab = await withTimeout(renderTarget({ platform, id: best.id }, fetcher, context, { until }), CARD_TIMEOUT_MS).catch(() => null);
-      return tab?.panel ? { label: `${editionless(best.name)} (${SHORT_NAMES[platform]})`, panel: tab.panel } : null;
+      return tab?.panel ? { label: `${editionless(best.name)} (${CONSOLES[platform].name})`, panel: tab.panel } : null;
     }),
   );
   return tabs.filter((tab): tab is GameTab => tab !== null);
@@ -236,11 +232,10 @@ const STORE_ICONS: Readonly<Record<string, string>> = Object.freeze({
   gog: "M7.15 15.24H4.36a.4.4 0 0 0-.4.4v2c0 .21.18.4.4.4h2.8v1.32h-3.5c-.56 0-1.02-.46-1.02-1.03v-3.39c0-.56.46-1.02 1.03-1.02h3.48v1.32zM8.16 11.54c0 .58-.47 1.05-1.05 1.05H2.63v-1.35h3.78a.4.4 0 0 0 .4-.4V6.39a.4.4 0 0 0-.4-.4H4.39a.4.4 0 0 0-.41.4v2.02c0 .23.18.4.4.4H6v1.35H3.68c-.58 0-1.05-.46-1.05-1.04V5.68c0-.57.47-1.04 1.05-1.04H7.1c.58 0 1.05.47 1.05 1.04v5.86zM21.36 19.36h-1.32v-4.12h-.93a.4.4 0 0 0-.4.4v3.72h-1.33v-4.12h-.93a.4.4 0 0 0-.4.4v3.72h-1.33v-4.42c0-.56.46-1.02 1.03-1.02h5.61v5.44zM21.37 11.54c0 .58-.47 1.05-1.05 1.05h-4.48v-1.35h3.78a.4.4 0 0 0 .4-.4V6.39a.4.4 0 0 0-.4-.4h-2.03a.4.4 0 0 0-.4.4v2.02c0 .23.18.4.4.4h1.62v1.35H16.9c-.58 0-1.05-.46-1.05-1.04V5.68c0-.57.47-1.04 1.05-1.04h3.43c.58 0 1.05.47 1.05 1.04v5.86zM13.72 4.64h-3.44c-.58 0-1.04.47-1.04 1.04v3.44c0 .58.46 1.04 1.04 1.04h3.44c.57 0 1.04-.46 1.04-1.04V5.68c0-.57-.47-1.04-1.04-1.04m-.3 1.75v2.02a.4.4 0 0 1-.4.4h-2.03a.4.4 0 0 1-.4-.4V6.4c0-.22.17-.4.4-.4H13c.23 0 .4.18.4.4zM12.63 13.92H9.24c-.57 0-1.03.46-1.03 1.02v3.39c0 .57.46 1.03 1.03 1.03h3.39c.57 0 1.03-.46 1.03-1.03v-3.39c0-.56-.46-1.02-1.03-1.02m-.3 1.72v2a.4.4 0 0 1-.4.4v-.01H9.94a.4.4 0 0 1-.4-.4v-1.99c0-.22.18-.4.4-.4h2c.22 0 .4.18.4.4zM23.49 1.1a1.74 1.74 0 0 0-1.24-.52H1.75A1.74 1.74 0 0 0 0 2.33v19.34a1.74 1.74 0 0 0 1.75 1.75h20.5A1.74 1.74 0 0 0 24 21.67V2.33c0-.48-.2-.92-.51-1.24m0 20.58a1.23 1.23 0 0 1-1.24 1.24H1.75A1.23 1.23 0 0 1 .5 21.67V2.33a1.23 1.23 0 0 1 1.24-1.24h20.5a1.24 1.24 0 0 1 1.24 1.24v19.34z",
 });
 
-/** Icon-only store link; the store's name stays as the accessible name and the hover tooltip. */
-const storeLink = (url: string, store: string, labelKey: string) =>
-  `<a class="media-game-store media-game-store--${store}" href="${esc(url)}" target="_blank" rel="noopener noreferrer"` +
-  ` title="${t(labelKey)}" aria-label="${t(labelKey)}">` +
-  `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="${STORE_ICONS[store]}"/></svg></a>`;
+const STORE_LABELS: Readonly<Record<string, string>> = Object.freeze({ steam: "viewSteam", gog: "viewGog", itch: "viewItch" });
+
+/** The store's icon, or "" without a page there. */
+const storeLink = (url: string | null | undefined, store: string) => (url ? iconLink(url, store, t(STORE_LABELS[store]), STORE_ICONS[store]) : "");
 
 const DECK_STATUS: Readonly<Record<number, string>> = Object.freeze({ 0: "unknown", 1: "unsupported", 2: "playable", 3: "verified" });
 
@@ -290,6 +285,30 @@ const engineLine = (engines: Engine[] | null) =>
       ]
     : [];
 
+type PcCard = {
+  title: string; cover: string | null | undefined; year: string; genres: string[];
+  /** The store page: the title's link when the game has no Wikipedia page. */
+  url: string;
+  text: string; lines?: string[]; links: string; facts: GameFacts | null; credits: Credits; alsoOn: Console[]; context?: Ctx;
+  wiki?: Wiki | null;
+};
+
+/** A PC game's card, whichever store it comes from. */
+const pcCard = ({ title, cover, year, genres, url, text, lines = [], links, facts, credits, alsoOn, context, wiki = null }: PcCard) => {
+  const details = state.settings.showDetails;
+  return card({
+    poster: state.settings.showCover ? signed(cover, context) : "",
+    meta: [t("platform.pc"), ...describedMeta(facts, esc(year), details ? esc(genres.join(", ")) : "")],
+    title,
+    href: wiki?.url || facts?.wikiUrl || url,
+    lines: details ? [...lines, ...creditLines(credits), ...seriesLine(facts?.series)] : [],
+    plot: state.settings.showDescription ? esc(text) : "",
+    body: linksRow(otherPlatforms(alsoOn, facts), links),
+  });
+};
+
+const pcLabel = (title: string, year: string) => (year ? `${title} (PC, ${year})` : `${title} (PC)`);
+
 const renderPcCard = async (game: PcGame, fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []) => {
   const steamUrl = `https://store.steampowered.com/app/${game.appid}/`;
   const language = contentLanguage(context?.locale);
@@ -306,20 +325,16 @@ const renderPcCard = async (game: PcGame, fetcher: Fetch | null, context: Ctx | 
     }),
   ]);
 
-  const details = state.settings.showDetails;
-  return card({
-    poster: artwork?.url && typeof context?.signProxyUrl === "function" ? context.signProxyUrl(artwork.url) : "",
-    meta: [t("platform.pc"), ...describedMeta(facts, esc(game.year), details ? esc(game.tags.join(", ")) : "")],
+  return pcCard({
     title: game.name,
-    href: facts?.wikiUrl || steamUrl,
-    lines: details
-      ? [line("platforms", renderOsList(game, proton)), line("steamDeck", renderDeckStatus(game.deck)), ...engineLine(engines), ...creditLines(credits), ...seriesLine(facts?.series)]
-      : [],
-    plot: state.settings.showDescription ? esc(game.description) : "",
-    body: linksRow(
-      otherPlatforms(alsoOn, facts),
-      `${storeLink(steamUrl, "steam", "viewSteam")}${gog ? storeLink(gog, "gog", "viewGog") : ""}${itch ? storeLink(itch, "itch", "viewItch") : ""}`,
-    ),
+    cover: artwork?.url,
+    year: game.year,
+    genres: game.tags,
+    url: steamUrl,
+    text: game.description,
+    lines: [line("platforms", renderOsList(game, proton)), line("steamDeck", renderDeckStatus(game.deck)), ...engineLine(engines)],
+    links: storeLink(steamUrl, "steam") + storeLink(gog, "gog") + storeLink(itch, "itch"),
+    facts, credits, alsoOn, context,
   });
 };
 
@@ -334,53 +349,37 @@ const pcTabs = async (games: PcGame[], fetcher: Fetch | null, context: Ctx | und
     ),
   );
   return games
-    .map((game, i) => ({ label: game.year ? `${game.name} (PC, ${game.year})` : `${game.name} (PC)`, panel: panels[i] }))
+    .map((game, i) => ({ label: pcLabel(game.name, game.year), panel: panels[i] }))
     .filter((tab) => tab.panel);
 };
 
-/** A PC game Steam does not sell (often an older one), from GOG. */
-const gogTab = (game: GogGame, wiki: Wiki | null, facts: GameFacts | null, credits: Credits, itch: string, context?: Ctx, alsoOn: Console[] = []): GameTab => ({
-  label: game.year ? `${game.title} (PC, ${game.year})` : `${game.title} (PC)`,
-  panel: card({
-    poster: state.settings.showCover && game.cover && typeof context?.signProxyUrl === "function" ? context.signProxyUrl(game.cover) : "",
-    meta: [t("platform.pc"), ...describedMeta(facts, esc(game.year), state.settings.showDetails ? esc(game.genres.join(", ")) : "")],
-    title: game.title,
-    href: wiki?.url || facts?.wikiUrl || game.url,
-    lines: state.settings.showDetails ? [...creditLines(credits), ...seriesLine(facts?.series)] : [],
-    plot: state.settings.showDescription ? esc(wiki?.extract) : "",
-    body: linksRow(otherPlatforms(alsoOn, facts), `${storeLink(game.url, "gog", "viewGog")}${itch ? storeLink(itch, "itch", "viewItch") : ""}`),
-  }),
-});
-
-const renderGog = async (game: GogGame, fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []) => {
+/** The game's Wikipedia page and, through it, its Wikidata facts: how a game without a Steam id is looked up. */
+const wikiAndFacts = async (title: string, fetcher: Fetch | null, context: Ctx | undefined, until: number, onlyExact = false) => {
   const language = contentLanguage(context?.locale);
-  const wiki = await optional(fetchWikiSummary(game.title, fetcher, "PC", language), until);
-  const facts = await pcFactsOf(wiki?.qid, fetcher, language, until);
+  const wiki = await optional(fetchWikiSummary(title, fetcher, "PC", language, { onlyExact }), until);
+  return { wiki, facts: await pcFactsOf(wiki?.qid, fetcher, language, until) };
+};
+
+/** A PC game Steam does not sell (often an older one), from GOG. */
+const renderGog = async (game: GogGame, fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []): Promise<GameTab> => {
+  const { wiki, facts } = await wikiAndFacts(game.title, fetcher, context, until);
   const [credits, itch] = await Promise.all([creditsOf(game, facts, fetcher, until), itchLinkOf(game.title, game, facts, fetcher, until)]);
-  return gogTab(game, wiki, facts, credits, itch, context, alsoOn);
+  const links = storeLink(game.url, "gog") + storeLink(itch, "itch");
+  return { label: pcLabel(game.title, game.year), panel: pcCard({ ...game, text: wiki?.extract ?? "", links, wiki, facts, credits, alsoOn, context }) };
 };
 
 /** A game sold only on itch.io; its page is its store page. */
-const itchTab = (game: ItchGame, wiki: Wiki | null, facts: GameFacts | null, credits: Credits, context?: Ctx, alsoOn: Console[] = []): GameTab => ({
-  label: `${game.title} (itch.io)`,
-  panel: card({
-    poster: state.settings.showCover && game.cover && typeof context?.signProxyUrl === "function" ? context.signProxyUrl(game.cover) : "",
-    meta: [t("platform.pc"), ...describedMeta(facts, "", state.settings.showDetails ? esc(game.genre) : "")],
-    title: game.title,
-    href: wiki?.url || facts?.wikiUrl || game.url,
-    lines: state.settings.showDetails
-      ? [...(game.platforms.length ? [line("platforms", esc(game.platforms.join(", ")))] : []), ...creditLines(credits), ...seriesLine(facts?.series)]
-      : [],
-    plot: state.settings.showDescription ? esc(wiki?.extract || game.text) : "",
-    body: linksRow(otherPlatforms(alsoOn, facts), storeLink(game.url, "itch", "viewItch")),
-  }),
-});
-
-const renderItch = async (game: ItchGame, fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []) => {
-  const language = contentLanguage(context?.locale);
-  const wiki = await optional(fetchWikiSummary(game.title, fetcher, "PC", language, { onlyExact: true }), until);
-  const facts = await pcFactsOf(wiki?.qid, fetcher, language, until);
-  return itchTab(game, wiki, facts, await creditsOf({ developers: [game.author] }, facts, fetcher, until), context, alsoOn);
+const renderItch = async (game: ItchGame, fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []): Promise<GameTab> => {
+  const { wiki, facts } = await wikiAndFacts(game.title, fetcher, context, until, true);
+  const credits = await creditsOf({ developers: [game.author] }, facts, fetcher, until);
+  return {
+    label: `${game.title} (itch.io)`,
+    panel: pcCard({
+      title: game.title, cover: game.cover, url: game.url, year: "", genres: [game.genre], text: wiki?.extract || game.text,
+      lines: game.platforms.length ? [line("platforms", esc(game.platforms.join(", ")))] : [],
+      links: storeLink(game.url, "itch"), wiki, facts, credits, alsoOn, context,
+    }),
+  };
 };
 
 /** The most rated itch.io game of exactly this name, if it has enough ratings. */
@@ -412,7 +411,7 @@ const renderCard = (game: ConsoleCard, { wiki, facts, credits, emuWiki, coverUrl
       const more = links.more
         ? `<a class="media-game-more" href="${esc(links.more)}" target="_blank" rel="noopener noreferrer">${t("viewPage")} ${EXTERNAL_ICON}</a>`
         : "";
-      const others = otherPlatforms(alsoOn, facts, SHORT_NAMES[game.platform]);
+      const others = otherPlatforms(alsoOn, facts, CONSOLES[game.platform].name);
       return others.length ? linksRow(others, more) : more;
     })(),
   });
@@ -439,7 +438,7 @@ const renderTarget = async (
     }
     const language = contentLanguage(context?.locale);
     // Read even with the description off: the title opens the game's Wikipedia page.
-    const wikiTask = optional(fetchWikiSummary(game.name, fetcher, platform.wikiHint, language), until);
+    const wikiTask = optional(fetchWikiSummary(game.name, fetcher, CONSOLES[game.platform].hint, language), until);
     const [artwork, { wiki, facts, credits }, emuWikiPage, named] = await Promise.all([
       artworkTask,
       // Facts and credits start as soon as the summary names the Wikidata item.
@@ -453,11 +452,8 @@ const renderTarget = async (
     if (named?.compat) game.compat = named.compat;
     const emuWiki = named?.page ?? emuWikiPage;
 
-    const coverUrl =
-      artwork?.url && typeof context?.signProxyUrl === "function"
-        ? context.signProxyUrl(artwork.url)
-        : "";
-    return { label: `${game.name} (${SHORT_NAMES[game.platform]})`, panel: renderCard(game, { wiki, facts, credits, emuWiki, coverUrl, region, alsoOn }) };
+    const coverUrl = signed(artwork?.url, context);
+    return { label: `${game.name} (${CONSOLES[game.platform].name})`, panel: renderCard(game, { wiki, facts, credits, emuWiki, coverUrl, region, alsoOn }) };
   } catch (error) {
     debug(`could not render ${id}:`, error);
     return null;
@@ -536,7 +532,7 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
         const rows = found.find((search) => search.platform === platform)?.rows ?? [];
         const others = same.filter((other) => other !== platform);
         const panel = await renderPsResult(platform, rows, fetcher, context, until, others).catch(() => "");
-        return panel ? { label: `${rows[0].name} (${SHORT_NAMES[platform]})`, panel } : null;
+        return panel ? { label: `${rows[0].name} (${CONSOLES[platform].name})`, panel } : null;
       }),
     );
     const lead = tabs.findLast((tab): tab is GameTab => tab !== null);
@@ -556,7 +552,7 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
         if (list) return renderHintedResults(platform, rows, { title, key }, fetcher, context, until);
         // A hinted search of one exact name: that console's card, alone.
         const panel = await renderPsResult(platform, rows, fetcher, context, until).catch(() => "");
-        return panel ? [{ label: `${rows[0].name} (${SHORT_NAMES[platform]})`, panel }] : [];
+        return panel ? [{ label: `${rows[0].name} (${CONSOLES[platform].name})`, panel }] : [];
       }),
     ).then((tabs) => tabs.flat()),
     pcHasIt ? [] : consolePanel(),

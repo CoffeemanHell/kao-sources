@@ -3,16 +3,15 @@
  * Substantially inspired by https://github.com/EthanC/degoog-extensions (AGPL-3.0).
  * SPDX-License-Identifier: AGPL-3.0-only
  */
-import type { Ctx as MediaCtx, InitCtx as MediaInitCtx, Query, Settings as MediaSettings, Source, Tab } from "../../core/types.ts";
+import type { Ctx, InitCtx as MediaInitCtx, Query, Settings as MediaSettings, Source, Tab } from "../../core/types.ts";
 import { ALL_PLATFORMS, CONSOLE_PLAIN_MIN_KEY, CONSOLE_PLAIN_PLATFORMS, analyzeQuery, pcMinReviews } from "./query.ts";
 import { renderNameSearch, renderTargets, searchDeadline, type GameTab } from "./render.ts";
 import { caches, getCache } from "./util/cache.ts";
 import { withTimeout } from "../../core/http.ts";
-import { CARD_TIMEOUT_MS, DEFAULT_SETTINGS, SETTINGS_SCHEMA, debug, parseToggle, safely, state, toSettings } from "./state.ts";
-import type { Ctx } from "./types.ts";
+import { toggle } from "../../core/settings.ts";
+import { CARD_TIMEOUT_MS, DEFAULT_SETTINGS, debug, safely, state, toSettings } from "./state.ts";
 
-/** The media schema already has `browserLanguage`; games read the same key. */
-export const GAME_SETTINGS = SETTINGS_SCHEMA.filter((field) => field.key !== "browserLanguage");
+export { SETTINGS_SCHEMA as GAME_SETTINGS } from "./state.ts";
 
 const findTabs = async (query: string, context: Ctx): Promise<GameTab[]> => {
   const analysis = analyzeQuery(query);
@@ -57,7 +56,7 @@ export const games: Source = {
     const fallback = DEFAULT_SETTINGS as Record<string, boolean | string>;
     state.settings = toSettings((field) =>
       field.type === "toggle"
-        ? parseToggle(values[field.key], fallback[field.key] as boolean)
+        ? toggle(values[field.key], fallback[field.key] as boolean)
         : String(values[field.key] ?? fallback[field.key]).trim(),
     );
     if (previousKey && state.settings.steamGridDbApiKey !== previousKey) {
@@ -73,9 +72,9 @@ export const games: Source = {
     return analysis?.kind === "ids" && analysis.targets.every(({ platform }) => platform.startsWith("ps"));
   },
 
-  async tabs(q: Query, context: MediaCtx): Promise<Tab[]> {
+  async tabs(q: Query, context: Ctx): Promise<Tab[]> {
     try {
-      const found = await withTimeout(findTabs(q.raw, (context ?? {}) as Ctx), CARD_TIMEOUT_MS);
+      const found = await withTimeout(findTabs(q.raw, context ?? {}), CARD_TIMEOUT_MS);
       const ids = analyzeQuery(q.raw)?.kind === "ids";
       // Ids rank first; name tabs keep their own order just under an exact movie match.
       return found.map((tab, rank) => ({ label: tab.label, html: tab.panel, score: ids ? 1 : 0.99 - rank / 100 }));
