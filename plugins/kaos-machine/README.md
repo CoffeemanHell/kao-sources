@@ -5,7 +5,7 @@ Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/
 | Search | Shows |
 | --- | --- |
 | `the silence of the lambs` | TMDB card, with the novel it is based on as a second tab |
-| `şener şen`, `tom hanks movies` | The person's age, active years, number of films and shows, Oscars (Wikidata), biography and filmography, best known titles first; someone less famous needs a title that passes **Minimum votes** |
+| `şener şen`, `tom hanks movies` | The person's age, number of films and shows, Oscars (Wikidata), biography and filmography, best known titles first; someone less famous needs a title that passes **Minimum votes** |
 | `9780451524935`, `kitap sefiller`, `1984 book` | Book card |
 | `the witcher 3`, `fallout 2`, `mario kart wii`, `god of war ps2` | Game card: PC from Steam (else GOG, else itch.io); the same game on consoles is one card (PC, else the newest console) with "Also on PS4 · Switch", which also names the platforms Wikidata lists (P400) |
 | `radiohead`, `ok computer` | Artist or album card from MusicBrainz |
@@ -29,7 +29,7 @@ Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/
 - Title IDs: PlayStation serials, and 6-character GameCube / Wii / Wii U disc IDs (these also let movies answer, since some look like words). DS, 3DS and Switch are found by name only.
 - Console words narrow a search: `ps1`/`psx`, `ps2`–`ps4`, `gamecube`, `wii`, `wii u`, `3ds`, `nds`/`nintendo ds`, `nintendo switch`.
   A name with a console word lists every matching game on that console, one card each (at most six; demos and region copies left out): `persona ps3` gives Persona 4 Arena, Persona 4 Arena Ultimax and Persona 5. A name that matches one game exactly (`persona 3 ps2`, `mario kart wii`) shows only that game.
-- Plain searches: the closer the name, the fewer Steam reviews it needs (exact: **Minimum Steam reviews**, default 1000; starts with the search: 3×; shares words: 8×). A trailing "game" or "oyunu" marks a game search. Console names are matched against local databases, downloaded once a day, so typed text goes to Steam and GOG (and to TMDB when its API key is set); the name of a matched Wii U game goes to the Cemu wiki.
+- Plain searches: the closer the name, the fewer Steam reviews it needs (exact: **Minimum Steam reviews**, default 1000; starts with the search: 3×; shares words: 8×). A game with the searched name only after its colon ("Wargame: Red Dragon") gives way to a film or show of that name. A trailing "game" or "oyunu" marks a game search. Console names are matched against local databases, downloaded once a day, so typed text goes to Steam and GOG (and to TMDB when its API key is set); the name of a matched Wii U game goes to the Cemu wiki.
 
 ## Music
 

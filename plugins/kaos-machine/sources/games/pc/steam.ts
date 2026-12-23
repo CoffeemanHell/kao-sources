@@ -54,6 +54,12 @@ export const pcMatchKey = (name: unknown) =>
       .replace(/^The\s(?=\S)/i, ""),
   );
 
+/** "red dragon" is only the subtitle of "Wargame: Red Dragon"; "007: From Russia with Love" is the whole name. */
+export const isSubtitleOf = (key: string, name: string) => {
+  const subtitle = name.split(":").at(-1);
+  return subtitle !== name && key === pcMatchKey(subtitle) && key !== pcMatchKey(name);
+};
+
 const steamGet = (path: string, input: unknown, fetcher: Fetch | null) =>
   getJson(`${STEAM_API_URL}/${path}?input_json=${encodeURIComponent(JSON.stringify(input))}`, { fetcher });
 
@@ -174,9 +180,7 @@ const pcSimilarity = (query: string, name: string) => {
   const overlap = q.filter((word) => t.includes(word)).length / Math.max(q.length, t.length);
   // "skyrim special edition" → "The Elder Scrolls V: Skyrim Special Edition". Counts as a loose match
   // (needs PC_OVERLAP_REVIEW_FACTOR × reviews), and only for several words: a lone "origins" is too vague.
-  const subtitle = String(name).split(":").at(-1);
-  const subtitleMatch =
-    subtitle !== String(name) && /\s/.test(String(query).trim()) && pcMatchKey(query) === pcMatchKey(subtitle);
+  const subtitleMatch = /\s/.test(query.trim()) && isSubtitleOf(pcMatchKey(query), name);
   return subtitleMatch ? Math.max(overlap, PC_MIN_SIMILARITY) : overlap;
 };
 

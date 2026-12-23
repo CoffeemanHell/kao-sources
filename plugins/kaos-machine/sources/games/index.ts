@@ -77,7 +77,7 @@ export const games: Source = {
       const found = await withTimeout(findTabs(q.raw, context ?? {}), CARD_TIMEOUT_MS);
       const ids = analyzeQuery(q.raw)?.kind === "ids";
       // Ids rank first; name tabs keep their own order just under an exact movie match.
-      return found.map((tab, rank) => ({ label: tab.label, html: tab.panel, score: ids ? 1 : 0.99 - rank / 100 }));
+      return found.map((tab, rank) => ({ label: tab.label, html: tab.panel, score: ids ? 1 : 0.99 - rank / 100, subtitleOnly: tab.subtitleOnly }));
     } catch (error) {
       debug(`game search failed for "${q.raw}":`, error);
       return [];

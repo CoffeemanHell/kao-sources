@@ -11,7 +11,7 @@ import { GOG_MIN_REVIEWS, gogGame, gogUrl, type GogGame } from "./pc/gog.ts";
 import { itchGames, itchPageOf, type ItchGame } from "./pc/itch.ts";
 import { protonTier } from "./pc/proton.ts";
 import { itchMinRatings } from "./query.ts";
-import { pcMatchKey, searchPc, steamLanguage } from "./pc/steam.ts";
+import { isSubtitleOf, pcMatchKey, searchPc, steamLanguage } from "./pc/steam.ts";
 import { CARD_TIMEOUT_MS, I18N_NAMESPACE, MAX_TABS, debug, state } from "./state.ts";
 import type { Console, ConsoleCard, Ctx, Fetch, PcGame, Plain, Platform, Region, Row, Target, Wiki } from "./types.ts";
 import { fetchWikiSummary, findEmulatorWikiPage } from "./wiki.ts";
@@ -24,7 +24,7 @@ const EXTERNAL_ICON =
 
 export const t = translator(I18N_NAMESPACE);
 
-export type GameTab = { label: string; panel: string };
+export type GameTab = { label: string; panel: string; subtitleOnly?: boolean };
 
 /** When a search must be done: the slot's card deadline, less a margin for rendering. */
 export const searchDeadline = () => Date.now() + CARD_TIMEOUT_MS - 500;
@@ -349,7 +349,7 @@ const pcTabs = async (games: PcGame[], fetcher: Fetch | null, context: Ctx | und
     ),
   );
   return games
-    .map((game, i) => ({ label: pcLabel(game.name, game.year), panel: panels[i] }))
+    .map((game, i) => ({ label: pcLabel(game.name, game.year), panel: panels[i], subtitleOnly: isSubtitleOf(alsoOn.key, game.name) }))
     .filter((tab) => tab.panel);
 };
 

@@ -1139,6 +1139,18 @@ test("movie and game tabs share one card", async () => {
   assert.ok(labels.length <= 6);
 });
 
+test("a game that shares only its subtitle gives way to a film of that name", async () => {
+  const steamApps = { 251060: pcApp("Wargame: Red Dragon", 14000, 2014), 1: pcApp("007: From Russia with Love", 14000, 2005) };
+  const cards = async (query, film) => {
+    const fetcher = await setupWithTmdb(film, { steamApps });
+    const { html } = await slot.execute(query, { ...context, fetch: fetcher });
+    return Object.entries({ film: "themoviedb.org/movie/7", game: "store.steampowered.com/app/" }).filter(([, link]) => html.includes(link)).map(([card]) => card);
+  };
+  assert.deepEqual(await cards("red dragon", "Red Dragon"), ["film"]);
+  assert.deepEqual(await cards("red dragon", "Another Film"), ["game"], "without the film the game stays");
+  assert.deepEqual(await cards("from russia with love", "From Russia with Love"), ["film", "game"], "the film's own game is no mere subtitle");
+});
+
 test("a title ID asks only the game source", async () => {
   const fetcher = await setupWithTmdb("Demon's Souls");
   const { html } = await slot.execute("BLUS30443", { ...context, fetch: fetcher });
