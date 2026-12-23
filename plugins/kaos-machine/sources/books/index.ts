@@ -20,12 +20,13 @@ const MAX_RESULTS = 6;
 const NOVEL_MS = 2500;
 
 type Found = { doc: Doc; html: string };
+type Extras = { work: Work; olDescription: string; editionCover: string };
 
 /**
  * Summary, Open Library text and edition cover, fetched together; a known work (qid) skips the title search. One that
  * takes more than half the time left to `until` is left out: the card and its facts still need the rest.
  */
-async function extras(doc: Doc, ctx: Ctx, until: number, { isbn = null, typed = null, qid = null }: { isbn?: string | null; typed?: string | null; qid?: string | null }) {
+async function extras(doc: Doc, ctx: Ctx, until: number, { isbn = null, typed = null, qid = null }: { isbn?: string | null; typed?: string | null; qid?: string | null }): Promise<Extras> {
   const lang = contentLanguage(ctx?.locale);
   // Inventaire first for an ISBN (edition cover), else only when Open Library has none.
   const coverIsbn = isbn ?? (doc.cover_i ? null : doc.isbn?.[0]);
@@ -34,10 +35,10 @@ async function extras(doc: Doc, ctx: Ctx, until: number, { isbn = null, typed = 
   const [work, description, cover] = await Promise.all([
     optional(summary, late), optional(fetchDescription(doc.key, ctx?.fetch), late), optional(fetchInventaireCover(coverIsbn, ctx?.fetch), late),
   ]);
-  return [work ?? NO_WORK, description ?? "", cover ?? ""] as const;
+  return { work: work ?? NO_WORK, olDescription: description ?? "", editionCover: cover ?? "" };
 }
 
-async function render(doc: Doc, work: Work, olDescription: string, editionCover: string, ctx: Ctx, until: number, isbn: string | null, more = "") {
+async function render(doc: Doc, { work, olDescription, editionCover }: Extras, ctx: Ctx, until: number, isbn: string | null, more = "") {
   const lang = contentLanguage(ctx?.locale);
   const facts = (await optional(workFacts(work.qid, lang, ctx?.fetch), until)) ?? NO_FACTS;
   // Open Library text is English: prefer it for English visitors, Wikipedia for everyone else.
@@ -54,9 +55,9 @@ async function lookup(query: string, ctx: Ctx, until: number, strict: boolean): 
     const docs = (await search(params, ctx?.fetch)).filter((d) => d?.key && d?.title);
     if (!docs.length) return null;
     const [first, ...rest] = docs;
-    const [work, olDescription, editionCover] = await extras(first, ctx, until, { isbn, typed: isbn ? null : query });
-    if (strict && !isbn && !confidentMatch(query, first, work)) return null;
-    return { doc: first, html: await render(first, work, olDescription, editionCover, ctx, until, isbn, renderMore(rest)) };
+    const found = await extras(first, ctx, until, { isbn, typed: isbn ? null : query });
+    if (strict && !isbn && !confidentMatch(query, first, found.work)) return null;
+    return { doc: first, html: await render(first, found, ctx, until, isbn, renderMore(rest)) };
   } catch (error) {
     debug(error);
     return null;
@@ -69,8 +70,9 @@ async function novelOf(mediaType: string, tmdbId: string, ctx: Ctx): Promise<Fou
   try {
     const source = await sourceBook(mediaType, tmdbId, ctx?.fetch);
     if (!source) return null;
-    const [work, olDescription, editionCover] = await extras(source.doc, ctx, until, { qid: source.qid });
-    const html = await render(source.doc, work.qid ? work : { ...work, qid: source.qid }, olDescription, editionCover, ctx, until, null);
+    const found = await extras(source.doc, ctx, until, { qid: source.qid });
+    const work = found.work.qid ? found.work : { ...found.work, qid: source.qid };
+    const html = await render(source.doc, { ...found, work }, ctx, until, null);
     return { doc: source.doc, html };
   } catch (error) {
     debug(error);
