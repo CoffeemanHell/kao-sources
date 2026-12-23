@@ -14,7 +14,7 @@ export const NO_FACTS: Facts = Object.freeze({ genres: [], year: "", description
 const summaryOutcome = (w: Work) => (w.text || w.qid ? "hit" : "miss");
 
 /** Wikidata answers books slower than games: the book timeout, and the plugin's fetch when none is given. */
-const wdOptions = (fetcher?: Fetch) => ({ fetcher: fetcher ?? env.fetch, timeoutMs: BOOK_TIMEOUT_MS });
+export const wdOptions = (fetcher?: Fetch) => ({ fetcher: fetcher ?? env.fetch, timeoutMs: BOOK_TIMEOUT_MS });
 
 const fold = (s: string) => s.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 /** fold() that also evens out transliterations: Glukhovsky/Gluhovski, Dostoyevsky/Dostojevski. */

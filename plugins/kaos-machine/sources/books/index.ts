@@ -10,6 +10,7 @@ import { NO_FACTS, NO_WORK, sourceBook, wikipediaSummary, workFacts, workSummary
 import { contentLanguage } from "../../core/locale.ts";
 
 export { confidentMatch, parseIsbn, parseKeywordTitle } from "./openlibrary.ts";
+export { authors } from "./authors.ts";
 export { earliestYear, spell } from "./wikidata.ts";
 export { wikiLanguage } from "../../core/locale.ts";
 

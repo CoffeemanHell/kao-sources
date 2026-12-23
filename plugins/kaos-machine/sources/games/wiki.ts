@@ -1,7 +1,7 @@
 import { cached } from "./util/cache.ts";
 import { CONSOLES } from "./platforms.ts";
 import { getJson, httpGet } from "../../core/http.ts";
-import { articleSummary, entities as wikidataEntities, pagesOf, searchItems, siteFilter, wikisFor, type WikiPage } from "../../core/wikidata.ts";
+import { articleSummary, entities as wikidataEntities, pagesOf, pageUrl, searchItems, siteFilter, wikisFor, type WikiPage } from "../../core/wikidata.ts";
 import { TTL, debug } from "./state.ts";
 import type { Console, Fetch, Wiki } from "./types.ts";
 import { wikiCode } from "../../core/locale.ts";
@@ -65,7 +65,7 @@ const getWikipediaSummary = async (page: string, fetcher: Fetch | null, wiki = "
   if (!summary) return null;
   return {
     extract: summary.text,
-    url: summary.url || `https://${wiki}.wikipedia.org/wiki/${wikiSlug(page)}`,
+    url: summary.url || pageUrl({ wiki, page }),
     // The game's Wikidata item: its series, description and credits come from there.
     ...(summary.qid ? { qid: summary.qid } : {}),
   };

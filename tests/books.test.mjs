@@ -1,7 +1,7 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isBookQuery, parseIsbn, parseKeywordTitle, confidentMatch, earliestYear, spell, books } from "../plugins/kaos-machine/sources/books/index.ts";
+import { authors, isBookQuery, parseIsbn, parseKeywordTitle, confidentMatch, earliestYear, spell, books } from "../plugins/kaos-machine/sources/books/index.ts";
 import { similarity as titleSimilarity } from "../plugins/kaos-machine/core/match.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
 import test from "node:test";
@@ -255,4 +255,163 @@ test("a book's meta line uses its Wikidata description in the page's language", 
   const [tab] = await books.tabs({ raw: "9780451524935", isbn: "9780451524935", bookTitle: null }, { fetch, locale: "en-US" });
   assert.match(tab.html, /media-meta">328 \{\{ t:plugin-media\.labels\.pages \}\} · 1949 dystopian novel by George Orwell</);
   assert.doesNotMatch(tab.html, /Dystopia</);
+});
+
+/* ---------- author card ---------- */
+
+const item = (id) => ({ mainsnak: { datavalue: { value: { id } } } });
+const text = (value) => ({ mainsnak: { datavalue: { value } } });
+const day = (time, precision = 11, rank = "normal") => ({ rank, mainsnak: { datavalue: { value: { time: `+${time}T00:00:00Z`, precision } } } });
+const wikis = (n, own = {}) => ({ ...Object.fromEntries(Array.from({ length: n }, (_, i) => [`x${i}wiki`, { title: "x" }])), ...own });
+const PAMUK = {
+  labels: { tr: { value: "Orhan Pamuk" }, en: { value: "Orhan Pamuk" } },
+  aliases: { en: [{ value: "Ferit Orhan Pamuk" }] },
+  descriptions: { tr: { value: "Nobel ödüllü Türk roman yazarı" }, en: { value: "Turkish novelist" } },
+  sitelinks: wikis(3, { trwiki: { title: "Orhan Pamuk" } }),
+  claims: { P106: [item("Q6625963")], P569: [day("1952-06-07")], P18: [text("Orhan Pamuk 2009.jpg")], P648: [text("OL96984A")] },
+};
+const novel = (tr, year, fame, more = {}) => ({
+  labels: { tr: { value: tr }, ...more.labels },
+  sitelinks: wikis(fame, more.sitelinks),
+  claims: { ...(year ? { P577: [day(`${year}-01-01`, 9)] } : {}), ...more.claims },
+});
+const PAMUK_BOOKS = {
+  Q1: novel("Kar", 2002, 5, { claims: { P648: [text("OL16064734W")] } }),
+  Q2: novel("Benim Adım Kırmızı", 1998, 9, { sitelinks: { trwiki: { title: "Benim Adım Kırmızı" } } }),
+  Q3: novel("Beyaz Kale (roman)", 1985, 4),
+  Q4: novel("KAR", 2010, 0),
+  Q5: novel("Babamın <Bavulu>", null, 0),
+};
+/** Wikidata, Wikipedia and Open Library for one author; `fail(url)` answers instead when it returns a response. */
+const authorFetch = ({ author = PAMUK, works = PAMUK_BOOKS, fail = () => null, seen = [] } = {}) => async (url) => {
+  const u = new URL(url);
+  seen.push(u);
+  const special = await fail(u);
+  if (special) return special;
+  const json = (d) => new Response(JSON.stringify(d));
+  const p = u.searchParams;
+  if (u.hostname === "www.wikidata.org" && p.get("list") === "search") {
+    const ids = p.get("srsearch").includes("P50=Q241248") ? Object.keys(works) : p.get("srsearch").includes("P106=") ? ["Q241248"] : [];
+    return json({ query: { search: ids.map((title) => ({ title })) } });
+  }
+  if (u.hostname === "www.wikidata.org") return json({ entities: p.get("ids") === "Q241248" ? { Q241248: author } : works });
+  if (u.hostname === "tr.wikipedia.org") return json({ type: "standard", extract: "Orhan Pamuk, Türk yazar.", content_urls: { desktop: { page: "https://tr.wikipedia.org/wiki/Orhan_Pamuk" } } });
+  if (u.hostname === "openlibrary.org") return json({ docs: [{ key: "/works/OL16064734W", title: "Snow", cover_i: 11 }, { key: "/works/OL1W", title: "Beyaz kale", cover_i: 22 }, { key: "/works/OL2W", title: "Benim adim kirmizi" }] });
+  return json({});
+};
+const plain = (raw) => ({ raw, isbn: null, bookTitle: null });
+const signProxyUrl = (url) => `/proxy?u=${url}`;
+const authorTabs = (raw, fetch, ctx = {}, ms) => (authors.init({}), authors.tabs(plain(raw), { fetch, locale: "tr-TR", signProxyUrl, ...ctx }, undefined, ms));
+
+test("an author's name shows their life and books, best known first", async () => {
+  const [tab, ...rest] = await authorTabs("orhan pamuk", authorFetch());
+  assert.equal(rest.length, 0);
+  assert.equal(tab.label, "Orhan Pamuk (Author)");
+  assert.deepEqual(tab.ref, { type: "author", id: "Q241248" });
+  assert.match(tab.html, /media-meta">Nobel ödüllü Türk roman yazarı</);
+  assert.match(tab.html, /href="https:\/\/tr\.wikipedia\.org\/wiki\/Orhan_Pamuk"[^>]*><h3 class="media-title">Orhan Pamuk</);
+  assert.match(tab.html, /\{\{ t:kaos-machine-slot\.template\.born \}\}<\/span> 7 Haziran 1952 \(\d+ /);
+  assert.match(tab.html, /media-plot">Orhan Pamuk, Türk yazar\.</);
+  assert.match(tab.html, /src="\/proxy\?u=https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\/Orhan%20Pamuk%202009\.jpg\?width=500"/);
+  const titles = [...tab.html.matchAll(/imdb-movie-title">([^<]*)<\/span><span class="imdb-movie-year">([^<]*)/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(titles, [["Benim Adım Kırmızı", "1998"], ["Kar", "2002"], ["Beyaz Kale", "1985"], ["Babamın &lt;Bavulu&gt;", ""]], "one item per title, no note in brackets");
+  // Covers by the Open Library id of the work, else by its title; a book without one shows its first letter.
+  assert.deepEqual([...tab.html.matchAll(/covers\.openlibrary\.org\/b\/id\/(\d+)-/g)].map((m) => m[1]), ["11", "22"]);
+  assert.match(tab.html, /href="https:\/\/tr\.wikipedia\.org\/wiki\/Benim_Ad%C4%B1m_K%C4%B1rm%C4%B1z%C4%B1"/);
+  assert.match(tab.html, /href="https:\/\/openlibrary\.org\/works\/OL16064734W"/, "no Wikipedia page in the page's language");
+});
+
+test("an author card needs the exact name of a writer with three known books", async () => {
+  const count = async (raw, options) => (await authorTabs(raw, authorFetch(options))).length;
+  assert.equal(await count("Ferit Orhan PAMUK"), 1, "an alias counts");
+  assert.equal(await count("orhan"), 0, "part of the name");
+  assert.equal(await count("orhan pamuk", { works: { Q1: PAMUK_BOOKS.Q1, Q2: PAMUK_BOOKS.Q2, Q4: PAMUK_BOOKS.Q4, Q5: PAMUK_BOOKS.Q5 } }), 0, "two with a Wikipedia page");
+  assert.equal(await count("orhan pamuk", { works: {} }), 0);
+  const single = (fame) => ({ author: { ...PAMUK, labels: { tr: { value: "Voltaire" } }, sitelinks: wikis(fame) } });
+  assert.equal(await count("voltaire", single(29)), 0, "a single word is too often something else");
+  assert.equal(await count("voltaire", single(30)), 1);
+  // The surname alone, for the most famous only: "dostoyevski", not "king".
+  assert.equal(await count("pamuk", { author: { ...PAMUK, sitelinks: wikis(199) } }), 0);
+  assert.equal(await count("pamuk", { author: { ...PAMUK, sitelinks: wikis(200) } }), 1);
+  assert.equal(await count("orhan", { author: { ...PAMUK, sitelinks: wikis(200) } }), 0, "a first name");
+  for (const raw of ["fallout 2", "how to fix a door", "!w orhan pamuk", "a", "one two three four five six"]) assert.equal(authors.wants(plain(raw)), false, raw);
+  assert.equal(authors.wants({ raw: "orhan pamuk book", isbn: null, bookTitle: "orhan pamuk" }), false);
+  for (const raw of ["J.K. Rowling", "jean-paul sartre", "Flannery O’Connor", "Фёдор Достоевский"]) assert.equal(authors.wants(plain(raw)), true, raw);
+});
+
+test("an author card survives a slow or failing part, and asks again for it", async () => {
+  const busy = () => new Response("busy", { status: 503 });
+  const never = () => new Promise(() => {});
+  for (const [host, gone] of [["openlibrary.org", /covers\.openlibrary/], ["tr.wikipedia.org", /media-plot/]]) {
+    for (const answer of [busy, never]) {
+      const started = Date.now();
+      const [tab] = await authorTabs("orhan pamuk", authorFetch({ fail: (u) => (u.hostname === host ? answer() : null) }), {}, 400);
+      assert.ok(Date.now() - started < 600, host);
+      assert.match(tab?.html ?? "", /Benim Adım Kırmızı/, host);
+      assert.doesNotMatch(tab.html, gone);
+    }
+  }
+  // Wikidata down: no card, and not remembered as "no such author".
+  const ttls = new Map();
+  authors.init({ useCache: () => ({ get: async () => null, set: async (k, v, ttl) => void ttls.set(k, ttl) }) });
+  assert.deepEqual(await authors.tabs(plain("orhan pamuk"), { fetch: authorFetch({ fail: (u) => (u.hostname === "www.wikidata.org" ? busy() : null) }), locale: "tr-TR" }), []);
+  assert.deepEqual([...ttls.values()], [5 * 60 * 1000]);
+});
+
+test("an author's dates: the preferred one, only as exact as Wikidata knows it", async () => {
+  const life = async (claims) => {
+    const [tab] = await authorTabs("orhan pamuk", authorFetch({ author: { ...PAMUK, claims: { ...PAMUK.claims, ...claims } } }));
+    return /<div class="media-line">(.*?)<\/div>/.exec(tab.html)?.[1].replaceAll(/<[^>]+>|\{\{ t:[\w.-]*\.(\w+) \}\}/g, "$1");
+  };
+  assert.equal(await life({ P569: [day("1906-02-12"), day("1907-02-25", 11, "preferred")], P570: [day("1948-04-02")] }), "born 25 Şubat 1907 · died 2 Nisan 1948 (41 yearsOld)");
+  assert.equal(await life({ P569: [day("1564-00-00", 9)], P570: [day("1616-04-23")] }), "born 1564 · died 23 Nisan 1616", "no age from a year alone");
+  const julian = (time) => ({ rank: "normal", mainsnak: { datavalue: { value: { time: `+${time}T00:00:00Z`, precision: 11, calendarmodel: "http://www.wikidata.org/entity/Q1985786" } } } });
+  assert.equal(await life({ P569: [julian("1821-10-30")], P570: [julian("1910-11-07")] }), "born 11 Kasım 1821 · died 20 Kasım 1910 (89 yearsOld)", "Dostoyevsky's and Tolstoy's days in today's calendar");
+  assert.equal(await life({ P569: [julian("1564-04-26")], P570: [julian("1616-04-23")] }), "born 26 Nisan 1564 · died 23 Nisan 1616 (51 yearsOld)", "Shakespeare's days stay as everyone knows them");
+  assert.equal(await life({ P569: [{ mainsnak: { datavalue: { value: { time: "-0750-01-01T00:00:00Z", precision: 7 } } } }] }), undefined);
+});
+
+test("an author's covers come from every Open Library id Wikidata still holds valid", async () => {
+  const seen = [];
+  const ids = [{ ...text("OL1A"), rank: "deprecated" }, { ...text("OL2A"), rank: "normal" }, { ...text("OL3A"), rank: "normal" }];
+  const works = { ...PAMUK_BOOKS, Q3: novel("Beyaz Kale", null, 4), Q4: novel("Beyaz kale", 1985, 0) };
+  const [tab] = await authorTabs("orhan pamuk", authorFetch({ seen, works, author: { ...PAMUK, claims: { ...PAMUK.claims, P648: ids } } }));
+  assert.equal(seen.find((u) => u.hostname === "openlibrary.org").searchParams.get("q"), "author_key:(OL2A OR OL3A)");
+  assert.match(tab.html, /Beyaz Kale<\/span><span class="imdb-movie-year">1985</, "the year only another item of that title has");
+});
+
+test("an author's biography that breaks off after a comma gives way to the English one", async () => {
+  const page = (extract) => new Response(JSON.stringify({ type: "standard", extract }));
+  const fetch = authorFetch({
+    author: { ...PAMUK, sitelinks: { ...PAMUK.sitelinks, enwiki: { title: "Orhan Pamuk" } } },
+    fail: (u) => (u.hostname === "tr.wikipedia.org" ? page("Orhan Pamuk (Rusça: Орхан Памук,") : u.hostname === "en.wikipedia.org" ? page("Orhan Pamuk is a novelist.") : null),
+  });
+  const [tab] = await authorTabs("orhan pamuk", fetch);
+  assert.match(tab.html, /media-plot">Orhan Pamuk is a novelist\.</);
+});
+
+test("in the slot a writer's books come before their films; an actor's card stays alone", async () => {
+  const labels = async (department, settings = {}) => {
+    slot.init({ template: "{{content}}" });
+    slot.configure({ apiKey: "k", showGames: "false", showMusic: "false", ...settings });
+    const wikidata = authorFetch();
+    const fetch = async (url) => {
+      const { hostname, pathname } = new URL(url);
+      if (hostname !== "api.themoviedb.org") return wikidata(url);
+      if (pathname.endsWith("/search/multi")) return new Response(JSON.stringify({ results: department ? [{ id: 7, media_type: "person", name: "Orhan Pamuk", popularity: 20, known_for_department: department }] : [] }));
+      const credit = { id: 5, title: "Gizli Yüz", release_date: "1991-01-01", vote_count: 900, department, job: "Writer" };
+      return new Response(JSON.stringify({ known_for_department: department, movie_credits: { cast: [credit], crew: [credit] } }));
+    };
+    const { html } = await slot.execute("orhan pamuk", { fetch, locale: "tr-TR" });
+    const tabs = [...html.matchAll(/<label[^>]*>([^<]*)</g)].map((m) => m[1]);
+    return tabs.length ? tabs : [/themoviedb\.org\/person/.test(html) ? "films" : /Benim Adım/.test(html) ? "books" : "none"];
+  };
+  try {
+    assert.deepEqual(await labels("Writing"), ["Orhan Pamuk (Author)", "Orhan Pamuk"]);
+    assert.deepEqual(await labels("Acting"), ["films"]);
+    assert.deepEqual(await labels(null), ["books"]);
+    assert.deepEqual(await labels("Writing", { showBooks: "false" }), ["films"], "the book setting turns it off");
+  } finally {
+    slot.configure({});
+  }
 });

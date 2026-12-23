@@ -163,6 +163,7 @@
       "genres": "Genre",
       "subjects": "Subjects"
     },
+    "books": "Books",
     "more": "More results",
     "games": {
       "platform": {
