@@ -66,13 +66,9 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   // the full one goes on in the background, so the next search has what the brief one missed.
   const brief = collect(extras, q, ctx, t, deadline, EXTRA_WAIT_MS);
   const full = collect(extras, q, ctx, t, deadline);
-  // Slow other sources can leave the full one time to finish: then it counts. null: not done yet.
-  const soonest = async () => {
-    const found = await brief;
-    return (await Promise.race([full, null])) ?? found;
-  };
   let tabs = await collect(main.filter((s) => !s.extra?.(q)), q, ctx, t, deadline);
-  tabs = tabs.concat(await (tabs.length ? soonest() : full));
+  // Slow other sources can leave the full one time to finish: then it counts.
+  tabs = tabs.concat(await (tabs.length ? within(full, 0, await brief) : full));
   if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline);
   // An actor with a few recordings needs no artist card beside the filmography; a singer who acts keeps both.
   if (tabs.some((tab) => tab.ref?.type === "person")) tabs = tabs.filter((tab) => !tab.noMusician);
