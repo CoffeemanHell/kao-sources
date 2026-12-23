@@ -40,6 +40,17 @@ const imgUrl = (path: unknown, size: string) => {
 const year = (item?: TmdbItem | null) => String(item?.release_date || item?.first_air_date || "").slice(0, 4);
 export const creditsKey = (mediaType: string) => (mediaType === "tv" ? "aggregate_credits" : "credits");
 const castHeading = (mediaType: string) => t(mediaType === "tv" ? "seriesCast" : "topBilledCast");
+
+/** TMDB's departments and their label keys; one it adds later shows in English. */
+const DEPARTMENTS = new Map(
+  ["Acting", "Directing", "Writing", "Production", "Camera", "Editing", "Art", "Sound", "Lighting", "Costume & Make-Up", "Visual Effects", "Crew"].map(
+    (name) => [name, `department.${name.toLowerCase().replaceAll(/[^a-z]/g, "")}`],
+  ),
+);
+const department = (name: string) => {
+  const key = DEPARTMENTS.get(name);
+  return key ? t(key) : esc(name);
+};
 const formatDate = (iso: string, locale: string) =>
   new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso));
 
@@ -216,7 +227,7 @@ export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: st
   const { dept, items } = filmography(info, person);
   if (!items.length) return null;
   const href = `https://www.themoviedb.org/person/${person.id}`;
-  const strip = `<h4 class="imdb-section-heading">Filmography</h4><div class="imdb-filmography-scroll"><div class="imdb-filmography-strip">${movieCards(items)}</div></div>`;
+  const strip = `<h4 class="imdb-section-heading">${t("filmography")}</h4><div class="imdb-filmography-scroll"><div class="imdb-filmography-strip">${movieCards(items)}</div></div>`;
   if (!state.opts.personBio) return `${titleLink(href, name)}${strip}`;
   const bio = localized(info, "biography", locale);
   const born = info?.birthday ? esc([formatDate(info.birthday, dateLocale), info.place_of_birth].filter(Boolean).join(", ")) : "";
@@ -224,7 +235,7 @@ export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: st
   const life = [labelled(t("born"), born), labelled(t("died"), died)].filter(Boolean).join(" · ");
   return card({
     poster: imgUrl(info?.profile_path || person.profile_path, PROFILE_SIZE),
-    meta: [esc(dept)],
+    meta: [department(dept)],
     title: name,
     href,
     lines: [life ? `<div class="media-line">${life}</div>` : ""],

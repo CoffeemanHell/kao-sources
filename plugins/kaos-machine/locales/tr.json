@@ -130,7 +130,22 @@
       "episode": "bölüm",
       "episodes": "bölüm",
       "topBilledCast": "Başroldeki Oyuncular",
-      "seriesCast": "Dizi Oyuncuları"
+      "seriesCast": "Dizi Oyuncuları",
+      "filmography": "Filmografi",
+      "department": {
+        "acting": "Oyunculuk",
+        "directing": "Yönetmenlik",
+        "writing": "Senaristlik",
+        "production": "Yapım",
+        "camera": "Görüntü",
+        "editing": "Kurgu",
+        "art": "Sanat",
+        "sound": "Ses",
+        "lighting": "Işık",
+        "costumemakeup": "Kostüm ve Makyaj",
+        "visualeffects": "Görsel Efekt",
+        "crew": "Ekip"
+      }
     }
   },
   "plugin-media": {
