@@ -1,7 +1,10 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { forgetHostFailures } from "../plugins/kaos-machine/core/http.ts";
 import { tmdb } from "../plugins/kaos-machine/sources/tmdb/index.ts";
+import { oscarWins } from "../plugins/kaos-machine/sources/tmdb/oscars.ts";
 
 const json = (d) => new Response(JSON.stringify(d));
 
@@ -83,6 +86,245 @@ test("a failed person request still shows the movie", async () => {
   };
   const tabs = await tmdb.tabs({ raw: "john carter", isbn: null, bookTitle: null }, { fetch });
   assert.deepEqual(tabs.map((t) => t.ref), [{ type: "movie", id: "3" }]);
+});
+
+test("a less famous actor gets a card for a full name and a known title, after the films of that name", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  let people = [];
+  let films = [];
+  let votes = 400;
+  let up = true;
+  let searched = "";
+  const fetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/search/multi")) return (searched = u.searchParams.get("query")), json({ results: [...people, ...films] });
+    if (u.pathname.includes("/search/")) return json({ results: [] });
+    if (!u.pathname.includes("/person/")) return json({ ...films[0], credits: { cast: [] } });
+    return up ? json({ movie_credits: { cast: [{ id: 5, title: "Eşkıya", release_date: "1996-11-29", vote_count: votes }] } }) : new Response("busy", { status: 503 });
+  };
+  const translations = { tr: { "kaos-machine-slot": { keywords: JSON.parse(readFileSync(new URL("../plugins/kaos-machine/locales/tr.json", import.meta.url), "utf8"))["kaos-machine-slot"].keywords } } };
+  const labels = async (raw) => (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch }, { translations })).map((t) => t.label);
+
+  people = [{ id: 7, media_type: "person", name: "Şener Şenol", popularity: 2 }, { id: 8, media_type: "person", name: "Şener Şen", popularity: 1.2 }];
+  up = false;
+  assert.deepEqual(await labels("şener şen"), []);
+  up = true;
+  assert.deepEqual(await labels("şener şen"), ["Şener Şen"], "a failed request was not cached as no card");
+  assert.deepEqual(await labels("Sener Sen"), ["Şener Şen"], "typed without Turkish letters");
+  assert.deepEqual(await labels("Şener"), [], "one word is not a full name");
+  for (const raw of ["Şener Şen filmleri", "Şener Şen movies", "Şener Şen filmografisi"]) {
+    assert.deepEqual(await labels(raw), ["Şener Şen"], raw);
+    assert.equal(searched, "Şener Şen", raw);
+  }
+
+  votes = 3;
+  assert.deepEqual(await labels("ŞENER ŞEN"), [], "known from nothing");
+  assert.deepEqual(await labels("Şener Şen oyuncu"), ["Şener Şen"], "unless films or actors were asked for");
+
+  votes = 400;
+  people = [{ id: 9, media_type: "person", name: "John Carter", popularity: 1 }];
+  films = [{ id: 3, media_type: "movie", title: "John Carter", popularity: 40, vote_count: 9000 }];
+  assert.deepEqual(await labels("john carter"), ["John Carter (Movie)", "John Carter"], "the film stays first");
+  votes = 3;
+  assert.deepEqual(await labels("john carter film"), ["John Carter (Movie)"], "an unknown namesake stays out");
+});
+
+test("a famous person and a film of that name share the card, the more popular first", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const film = { id: 3, media_type: "movie", title: "John Carter", popularity: 40, vote_count: 9000 };
+  const loose = { id: 4, media_type: "movie", title: "John Carter Begins", popularity: 90, vote_count: 9000 };
+  const labels = async (raw, popularity) => {
+    const people = [{ id: 7, media_type: "person", name: "John Carpenter", popularity: 50 }, { id: 9, media_type: "person", name: "John Carter", popularity }];
+    const fetch = async (url) => {
+      const p = new URL(url).pathname;
+      if (p.endsWith("/search/multi")) return json({ results: [...people, film, loose] });
+      return json(p.includes("/person/") ? { movie_credits: { cast: [{ id: 5, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } } : { ...film, credits: { cast: [] } });
+    };
+    return (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch })).map((t) => t.label);
+  };
+  assert.deepEqual(await labels("john carter", 6), ["John Carter (Movie)", "John Carter"]);
+  assert.deepEqual(await labels("John Carter", 60), ["John Carter", "John Carter (Movie)"]);
+  assert.deepEqual(await labels("john carter movies", 60), ["John Carter", "John Carter (Movie)"], "no film that only starts with the name");
+});
+
+test("a famous person is weighed against the film whose card is there, not one whose details failed", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const person = { id: 9, media_type: "person", name: "John Carter", popularity: 60 };
+  const films = [80, 40].map((popularity, i) => ({ id: i + 1, media_type: "movie", title: "John Carter", popularity, vote_count: 9000 }));
+  const refs = async (failed) => {
+    const fetch = async (url) => {
+      const p = new URL(url).pathname;
+      if (p.endsWith("/search/multi")) return json({ results: [person, ...films] });
+      if (p.includes("/person/")) return json({ movie_credits: { cast: [{ id: 5, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } });
+      return p.endsWith(`/movie/${failed}`) ? new Response("busy", { status: 503 }) : json({ title: "John Carter", credits: { cast: [] } });
+    };
+    return (await tmdb.tabs({ raw: "john carter", isbn: null, bookTitle: null }, { fetch })).map((t) => `${t.ref.type}/${t.ref.id}`);
+  };
+  assert.deepEqual(await refs(1), ["person/9", "movie/2"], "60 against 40");
+  assert.deepEqual(await refs(0), ["movie/1", "movie/2", "person/9"], "60 against 80");
+  forgetHostFailures();
+});
+
+test("a person's card does not wait for a late film of that name", async (t) => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const person = { id: 9, media_type: "person", name: "John Carter", popularity: 60 };
+  const film = { id: 3, media_type: "movie", title: "John Carter", popularity: 40, vote_count: 9000 };
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const after = (ms, body) => new Promise((resolve) => setTimeout(() => resolve(json(body)), ms));
+  // 4.5 s, then the person at 5.5 s and the film at 9.3 s: past the 9 s the whole card has.
+  const fetch = (url) => {
+    const p = new URL(url).pathname;
+    if (p.endsWith("/search/multi")) return after(4500, { results: [person, film] });
+    if (p.includes("/person/")) return after(1000, { movie_credits: { cast: [{ id: 5, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } });
+    return after(4800, { ...film, credits: { cast: [] } });
+  };
+  let tabs = null;
+  tmdb.tabs({ raw: "john carter", isbn: null, bookTitle: null }, { fetch }).then((found) => (tabs = found));
+  let ms = 0;
+  for (; ms < 10_000 && !tabs; ms += 100) {
+    for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(100);
+  }
+  assert.deepEqual(tabs?.map((tab) => tab.label), ["John Carter"]);
+  assert.ok(ms <= 7700, `the person waited ${ms} ms`);
+});
+
+test("a film does not wait for the person of that name", { timeout: 3000 }, async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const person = { id: 9, media_type: "person", name: "John Carter", popularity: 1 };
+  const movie = { id: 3, media_type: "movie", title: "John Carter", popularity: 40, vote_count: 9000 };
+  let filmAsked;
+  const asked = new Promise((resolve) => (filmAsked = resolve));
+  const fetch = async (url) => {
+    const p = new URL(url).pathname;
+    if (p.endsWith("/search/multi")) return json({ results: [person, movie] });
+    if (p.includes("/person/")) return asked.then(() => new Response("busy", { status: 503 }));
+    filmAsked();
+    return json({ ...movie, credits: { cast: [] } });
+  };
+  const tabs = await tmdb.tabs({ raw: "john carter", isbn: null, bookTitle: null }, { fetch });
+  assert.deepEqual(tabs.map((t) => t.label), ["John Carter (Movie)"]);
+});
+
+test("the Oscar lookup's two requests share one timeout", async () => {
+  const fetcher = async (url) => {
+    if (!url.includes("wbgetclaims")) return new Promise(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return json({ claims: { P166: [{ mainsnak: { datavalue: { value: { id: "Q1" } } } }] } });
+  };
+  const started = Date.now();
+  await assert.rejects(oscarWins("Q65932", { fetcher, timeoutMs: 600 }));
+  assert.ok(Date.now() - started < 850, "the second request got only what the first left");
+  forgetHostFailures();
+});
+
+test("a person card's department and heading are translated in every language", async () => {
+  const locale = (lang) => JSON.parse(readFileSync(new URL(`../plugins/kaos-machine/locales/${lang}.json`, import.meta.url), "utf8"));
+  const label = (lang, key) => key.split(".").reduce((node, part) => node?.[part], locale(lang));
+  const card = async (dept) => {
+    tmdb.init(memory());
+    tmdb.configure({ apiKey: "k" });
+    const person = { id: 8, media_type: "person", name: "Şener Şen", popularity: 20, known_for_department: dept };
+    const fetch = async (url) =>
+      new URL(url).pathname.endsWith("/search/multi") ? json({ results: [person] }) : json({ movie_credits: { cast: [{ id: 5, title: "Eşkıya", release_date: "1996-11-29" }] } });
+    return (await tmdb.tabs({ raw: "şener şen", isbn: null, bookTitle: null }, { fetch }))[0].html;
+  };
+  const departments = ["Acting", "Directing", "Writing", "Production", "Camera", "Editing", "Art", "Sound", "Lighting", "Costume & Make-Up", "Visual Effects", "Crew"];
+  for (const dept of departments) {
+    const keys = [...(await card(dept)).matchAll(/{{ t:([\w.-]+) }}/g)].map((m) => m[1]);
+    assert.equal(keys.length, 3, `${dept}: the department, the film count and the heading`);
+    assert.equal(label("en", keys[0]), dept);
+    for (const lang of ["en", "tr", "it"]) for (const key of keys) assert.equal(typeof label(lang, key), "string", `${lang}: ${key}`);
+  }
+  assert.match(await card("Stunts & <b>"), /Stunts &amp; &lt;b&gt;/, "an unknown department shows as TMDB writes it");
+});
+
+test("a filmography starts with what the person is best known for", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const film = (id, title, release_date, vote_count, order) => ({ id, title, release_date, vote_count, order });
+  const show = (id, name, first_air_date, vote_count, episode_count) => ({ id, name, first_air_date, vote_count, episode_count });
+  const credits = {
+    // Votes and places in the cast as on TMDB: Thor: Ragnarok has more votes than The Silence of the Lambs, in a small part.
+    movie_credits: { cast: [film(1, "Wife & Dog", "2027-01-01", 0, 0), film(2, "Avengers: Doomsday", "2026-12-18", 0, 40), film(3, "Thor: Ragnarok", "2017-10-02", 22983, 8), film(4, "Hannibal", "2001-02-08", 5500, 0), film(5, "Thor", "2011-04-21", 23259, 3), film(6, "The Silence of the Lambs", "1991-02-14", 19081, 1)] },
+    tv_credits: { cast: [show(7, "Westworld", "2016-10-02", 5400, 16), show(8, "A Talk Show", "2014-02-17", 9000, 1)] },
+  };
+  const person = { id: 4173, media_type: "person", name: "Anthony Hopkins", popularity: 20 };
+  const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [person] }) : json(credits));
+  const [tab] = await tmdb.tabs({ raw: "anthony hopkins", isbn: null, bookTitle: null }, { fetch });
+  assert.deepEqual([...tab.html.matchAll(/imdb-movie-title">([^<]*)/g)].map((m) => m[1]), [
+    "The Silence of the Lambs", "Thor", "Hannibal", "Westworld", "Thor: Ragnarok", "A Talk Show", "Wife &amp; Dog", "Avengers: Doomsday",
+  ]);
+  assert.deepEqual(tab.ref, { type: "person", id: "4173" });
+});
+
+test("a person card counts age, titles and Oscars", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const film = (id, release_date, character = "Hannibal") => ({ id, title: `Film ${id}`, release_date, vote_count: 900, character });
+  const show = (id, first_air_date, character) => ({ id, name: `Show ${id}`, first_air_date, vote_count: 900, character });
+  const claim = (id, rank = "normal") => ({ rank, mainsnak: { datavalue: { value: { id } } } });
+  const names = { Q1: "Academy Award for Best Actor", Q2: "Academy Awards", Q3: "Academy Honorary Award", Q4: "BAFTA Award for Best Actor" };
+  let info;
+  let awards = [];
+  let wikidataDown = "";
+  const fetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/search/multi")) return json({ results: [{ id: 4173, media_type: "person", name: "Anthony Hopkins", popularity: 20 }] });
+    if (u.hostname !== "www.wikidata.org") return json(info);
+    if (wikidataDown === "all") return new Response("busy", { status: 400 });
+    // Wikidata reports its own errors with status 200.
+    if (wikidataDown === u.searchParams.get("action")) return json({ error: { code: "internal_api_error" } });
+    if (u.searchParams.get("action") === "wbgetclaims") return json({ claims: { P166: awards } });
+    const ids = u.searchParams.get("ids").split("|");
+    assert.ok(ids.length <= 50, "Wikidata takes 50 ids at most");
+    return json({ entities: Object.fromEntries(ids.map((id) => [id, { labels: { en: { value: names[id] ?? `Prize ${id}` } } }])) });
+  };
+  const lines = async (raw = "anthony hopkins") =>
+    [...(await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch, locale: "en" }))[0].html.matchAll(/<div class="media-line">(.*?)<\/div>/g)]
+      .map((m) => m[1].replaceAll('<span class="media-label">', "").replaceAll("</span>", "").replaceAll(/{{ t:kaos-machine-slot\.template\.(\w+) }}/g, "$1"));
+
+  const now = new Date();
+  const iso = (years, days) => new Date(Date.UTC(now.getUTCFullYear() + years, now.getUTCMonth(), now.getUTCDate() + days)).toISOString().slice(0, 10);
+  info = {
+    birthday: iso(-50, 1), place_of_birth: "Port <Talbot>", external_ids: { wikidata_id: "Q65932" },
+    movie_credits: { cast: [film(1, "1968-10-26"), film(2, "1991-02-14"), film(3, "1950-01-01", "Self"), film(4, "1951-01-01", "Hannibal (archive footage)"), film(5, iso(2, 0))] },
+    tv_credits: { cast: [show(6, "2016-10-02", "Ford"), show(7, "1960-01-01", "Himself - Guest"), show(8, "1951-12-24", "Quasimodo")] },
+  };
+  // As on Wikidata: the 1992 win twice, once without its category. 60 other prizes need a second batch.
+  awards = [...Array.from({ length: 60 }, (_, i) => claim(`Q${100 + i}`)), claim("Q1"), claim("Q1"), claim("Q1", "deprecated"), claim("Q2"), claim("Q3"), claim("Q4")];
+
+  for (wikidataDown of ["all", "wbgetclaims", "wbgetentities"]) {
+    assert.deepEqual((await lines()).slice(1), ["2 films · 2 shows"], `no Oscars while Wikidata is down: ${wikidataDown}`);
+  }
+  wikidataDown = "";
+  const [life, ...rest] = await lines();
+  assert.match(life, /^born .*\(49 yearsOld\), Port &lt;Talbot&gt;$/, "the birthday is tomorrow");
+  assert.deepEqual(rest, ["2 films · 2 shows · 2 oscars"], "the answer without Oscars was not cached");
+
+  info = { birthday: "1929-05-04", deathday: "1993-05-04", movie_credits: { cast: [film(1, "1953-08-27"), film(2, "2001-01-01")] } };
+  const [dead, ...career] = await lines("Anthony  Hopkins");
+  assert.match(dead, /^born [^(]* · died .*\(64 yearsOld\)$/, "the age at death, on the birthday itself");
+  assert.deepEqual(career, ["2 films"]);
+});
+
+test("an older film many people rated shows for its exact name, however few look at it now", async () => {
+  const film = (title, popularity, vote_count) => ({ id: 1, media_type: "movie", title, popularity, vote_count });
+  const labels = async (raw, item) => {
+    tmdb.init(memory());
+    tmdb.configure({ apiKey: "k" });
+    const fetch = async (url) => (new URL(url).pathname.includes("/search/") ? json({ results: [item] }) : json({ ...item, credits: { cast: [] } }));
+    return (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch })).map((t) => t.label);
+  };
+  // Votes as on TMDB.
+  assert.deepEqual(await labels("red dragon", film("Red Dragon", 3.9, 5019)), ["Red Dragon (Movie)"]);
+  assert.deepEqual(await labels("python", film("Python", 2, 160)), [], "a little-known film named like a plain word stays out");
+  assert.deepEqual(await labels("dragon", film("Red Dragon", 3.9, 5019)), [], "only the exact name");
 });
 
 test("a TMDB id cannot break out of the season link", async () => {

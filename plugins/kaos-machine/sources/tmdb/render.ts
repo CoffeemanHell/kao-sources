@@ -40,6 +40,17 @@ const imgUrl = (path: unknown, size: string) => {
 const year = (item?: TmdbItem | null) => String(item?.release_date || item?.first_air_date || "").slice(0, 4);
 export const creditsKey = (mediaType: string) => (mediaType === "tv" ? "aggregate_credits" : "credits");
 const castHeading = (mediaType: string) => t(mediaType === "tv" ? "seriesCast" : "topBilledCast");
+
+/** TMDB's departments and their label keys; one it adds later shows in English. */
+const DEPARTMENTS = new Map(
+  ["Acting", "Directing", "Writing", "Production", "Camera", "Editing", "Art", "Sound", "Lighting", "Costume & Make-Up", "Visual Effects", "Crew"].map(
+    (name) => [name, `department.${name.toLowerCase().replaceAll(/[^a-z]/g, "")}`],
+  ),
+);
+const department = (name: string) => {
+  const key = DEPARTMENTS.get(name);
+  return key ? t(key) : esc(name);
+};
 const formatDate = (iso: string, locale: string) =>
   new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(iso));
 
@@ -196,7 +207,13 @@ export const castPanel = (item: TmdbItem, mediaType: string, cast: TmdbCredit[])
     body: cast.length ? `<h4 class="imdb-section-heading">${castHeading(mediaType)}</h4>${castBlock(cast)}` : "",
   });
 
-/** A person's credits in their department (cast for actors), newest first: movies, then shows, at most 30. */
+// A guest in fewer episodes than this counts for less of the show's votes.
+const REGULAR_EPISODES = 10;
+/** How known someone is for a credit: the title's votes, shared out by their place in the cast or their episodes. */
+const fame = (c: TmdbCredit) =>
+  ((c.vote_count || 0) * Math.min(1, (c.episode_count ?? REGULAR_EPISODES) / REGULAR_EPISODES)) / (1 + (c.order ?? 0));
+
+/** A person's credits in their department (cast for actors): all films, all shows, and the 30 best known of both. */
 export const filmography = (info: TmdbDetails | null, person: TmdbItem) => {
   const dept = info?.known_for_department || person.known_for_department || "Acting";
   const inDept = (c: TmdbCredit) => c.department === dept;
@@ -208,26 +225,47 @@ export const filmography = (info: TmdbDetails | null, person: TmdbItem) => {
   const date = (c: TmdbItem) => c.first_air_date || c.release_date || "";
   const movies = credits(info?.movie_credits).map((c) => ({ ...c, media_type: "movie" })).filter((c) => c.title && c.release_date);
   const shows = credits(info?.tv_credits).map((c) => ({ ...c, media_type: "tv" })).filter((c) => c.name && date(c));
-  const newest = (a: TmdbItem, b: TmdbItem) => date(b).localeCompare(date(a));
-  return { dept, items: [...movies.toSorted(newest), ...shows.toSorted(newest)].slice(0, 30) };
+  const best = (a: TmdbCredit, b: TmdbCredit) => fame(b) - fame(a) || date(b).localeCompare(date(a));
+  return { dept, movies, shows, items: [...movies, ...shows].toSorted(best).slice(0, 30) };
 };
 
-export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: string, { locale, dateLocale }: View) => {
-  const { dept, items } = filmography(info, person);
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** Whole years between two ISO dates, as " (88 years old)"; "" when either is unusable. */
+const age = (birthday: string, on: string) => {
+  const years = Number(on.slice(0, 4)) - Number(birthday.slice(0, 4)) - (on.slice(5) < birthday.slice(5) ? 1 : 0);
+  return years > 0 ? ` (${years} ${t("yearsOld")})` : "";
+};
+
+// Talk shows, award nights and old clips are no part someone played.
+const AS_THEMSELVES = /(?:^(?:self|himself|herself|themsel(?:f|ves))\b)|(?:\barchive\b)/i;
+
+/** One short line: how many released films and shows they played in or made, and the Oscars won. */
+const career = (movies: TmdbCredit[], shows: TmdbCredit[], oscars: number) => {
+  const played = (c: TmdbCredit) => (c.first_air_date || c.release_date || "") <= today() && !AS_THEMSELVES.test(c.character ?? "");
+  const [films, series] = [movies.filter(played).length, shows.filter(played).length];
+  return [films && plural(films, "film"), series && plural(series, "show"), oscars && plural(oscars, "oscar")].filter(Boolean).join(" · ");
+};
+
+export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: string, { locale, dateLocale }: View, oscars = 0) => {
+  const { dept, movies, shows, items } = filmography(info, person);
   if (!items.length) return null;
   const href = `https://www.themoviedb.org/person/${person.id}`;
-  const strip = `<h4 class="imdb-section-heading">Filmography</h4><div class="imdb-filmography-scroll"><div class="imdb-filmography-strip">${movieCards(items)}</div></div>`;
+  const strip = `<h4 class="imdb-section-heading">${t("filmography")}</h4><div class="imdb-filmography-scroll"><div class="imdb-filmography-strip">${movieCards(items)}</div></div>`;
   if (!state.opts.personBio) return `${titleLink(href, name)}${strip}`;
   const bio = localized(info, "biography", locale);
-  const born = info?.birthday ? esc([formatDate(info.birthday, dateLocale), info.place_of_birth].filter(Boolean).join(", ")) : "";
-  const died = info?.deathday ? esc(formatDate(info.deathday, dateLocale)) : "";
+  const { birthday, deathday } = info ?? {};
+  const ageNow = birthday && !deathday ? age(birthday, today()) : "";
+  const ageThen = birthday && deathday ? age(birthday, deathday) : "";
+  const born = birthday ? [esc(formatDate(birthday, dateLocale)) + ageNow, esc(info?.place_of_birth ?? "")].filter(Boolean).join(", ") : "";
+  const died = deathday ? esc(formatDate(deathday, dateLocale)) + ageThen : "";
   const life = [labelled(t("born"), born), labelled(t("died"), died)].filter(Boolean).join(" · ");
   return card({
     poster: imgUrl(info?.profile_path || person.profile_path, PROFILE_SIZE),
-    meta: [esc(dept)],
+    meta: [department(dept)],
     title: name,
     href,
-    lines: [life ? `<div class="media-line">${life}</div>` : ""],
+    lines: [life, career(movies, shows, oscars)].filter(Boolean).map((line) => `<div class="media-line">${line}</div>`),
     body: (bio ? `<p class="media-plot tmdb-bio">${esc(bio)}</p>` : "") + strip,
   });
 };

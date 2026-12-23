@@ -21,6 +21,10 @@ export type TmdbCredit = TmdbItem & {
   roles?: { character?: string }[];
   job?: string;
   department?: string;
+  /** Place in a film's cast, 0 for the lead. */
+  order?: number;
+  /** How many episodes of a show the person was in. */
+  episode_count?: number;
 };
 
 export type TmdbCredits = { cast?: TmdbCredit[]; crew?: TmdbCredit[] };

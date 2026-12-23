@@ -1,6 +1,10 @@
 export type Ref = { type: string; id: string };
 
-export type Tab = { label: string; html: string; score: number; ref?: Ref };
+/**
+ * `noMusician`: an artist card for someone who is no musician; a person card of that search replaces it.
+ * `subtitleOnly`: a game with the searched name only after its colon; a film or show of that name (`namesake`) replaces it.
+ */
+export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean; subtitleOnly?: boolean; namesake?: boolean };
 
 export type Query = { raw: string; isbn: string | null; bookTitle: string | null };
 
@@ -37,9 +41,12 @@ export interface Source {
   wants(query: Query): boolean;
   /** True when only this source should answer (a game title ID is no movie search). */
   exclusive?(query: Query): boolean;
-  tabs(query: Query, ctx: Ctx, t?: unknown): Promise<Tab[]>;
+  /** `ms`: answer within it, with what is there by then; without it the source takes its own time. */
+  tabs(query: Query, ctx: Ctx, t?: unknown, ms?: number): Promise<Tab[]>;
   extend?(top: Tab, ctx: Ctx): Promise<Tab | null>;
   fallback?: boolean;
+  /** True when a card from another source need not wait long for this one's tabs: it is asked with a short `ms` too. */
+  extra?(query: Query): boolean;
 }
 
 /** A degoog settings field (the subset this plugin uses); several visibleWhen rules must all hold. */

@@ -2,7 +2,7 @@
   "kaos-machine-slot": {
     "name": "kaos-Machine",
     "description": "Schede di film, serie, libri e giochi: dettagli TMDB con il romanzo di origine in una scheda, libri per ISBN o \"libro 1984\", giochi PC da Steam e codici PlayStation con la compatibilità degli emulatori. Schede di artisti e album da MusicBrainz; brani con testo per \"music X\".",
-    "keywords": "serie, telefilm, attore, attrice, attori, regista, stagione, episodio, puntata, trama, doppiato, sottotitoli, cartone animato, colonna sonora",
+    "keywords": "serie, telefilm, attore, attrice, attori, filmografia, regista, stagione, episodio, puntata, trama, doppiato, sottotitoli, cartone animato, colonna sonora",
     "settings": {
       "apiKey": {
         "label": "Chiave API",
@@ -27,7 +27,7 @@
       },
       "personBio": {
         "label": "Mostra la biografia",
-        "description": "Foto, data e luogo di nascita e biografia sopra la filmografia di una persona."
+        "description": "Foto, data e luogo di nascita, carriera e biografia sopra la filmografia di una persona."
       },
       "exactTitle": {
         "label": "Corrispondenza esatta del titolo",
@@ -123,6 +123,13 @@
       "createdBy": "Ideata da",
       "born": "Nascita",
       "died": "Morte",
+      "yearsOld": "anni",
+      "film": "film",
+      "films": "film",
+      "show": "serie TV",
+      "shows": "serie TV",
+      "oscar": "Oscar",
+      "oscars": "Oscar",
       "hoursShort": "h",
       "minutesShort": "min",
       "season": "stagione",
@@ -130,7 +137,22 @@
       "episode": "episodio",
       "episodes": "episodi",
       "topBilledCast": "Cast principale",
-      "seriesCast": "Cast della serie"
+      "seriesCast": "Cast della serie",
+      "filmography": "Filmografia",
+      "department": {
+        "acting": "Recitazione",
+        "directing": "Regia",
+        "writing": "Sceneggiatura",
+        "production": "Produzione",
+        "camera": "Fotografia",
+        "editing": "Montaggio",
+        "art": "Scenografia",
+        "sound": "Suono",
+        "lighting": "Illuminazione",
+        "costumemakeup": "Costumi e trucco",
+        "visualeffects": "Effetti visivi",
+        "crew": "Troupe"
+      }
     }
   },
   "plugin-media": {

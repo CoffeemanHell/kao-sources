@@ -1,7 +1,9 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
 import test from "node:test";
+import { resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
+import { state as musicState } from "../plugins/kaos-machine/sources/music/state.ts";
 
 const memoryCache = () => {
   const m = new Map();
@@ -236,6 +238,43 @@ test("a person shows their filmography, 'X cast' shows the cast", async () => {
   assertNoInlineScript(castCard);
 });
 
+test("an actor who is no musician gets no artist tab beside the filmography", async () => {
+  const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json" } });
+  const claim = (qid) => ({ mainsnak: { datavalue: { value: { id: qid } } } });
+  // The gap itself is tested in core.test.mjs.
+  resetMusicbrainzGate(0, 0);
+  // A name of its own for each case: MusicBrainz searches are cached on disk.
+  const cards = async ({ name, mbid, tags = [], genres = [], person = true, detailsUp = true, jobs = [], labels = [] }) => {
+    slot.init({ template: "{{content}}", useCache: memoryCache });
+    slot.configure({ apiKey: "test-key", showMusic: "true", showGames: "false", showBooks: "false" });
+    const fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("/search/multi")) return json({ results: person ? [{ id: 9, media_type: "person", name, popularity: 50 }] : [] });
+      if (u.includes("/person/9")) return json({ movie_credits: { cast: [{ id: 1, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } });
+      if (u.includes("/ws/2/artist?")) return json({ artists: [{ id: mbid, name, tags: tags.map((tag) => ({ name: tag, count: 1 })) }] });
+      if (u.includes(`/ws/2/artist/${mbid}`)) return detailsUp ? json({ genres: genres.map((genre) => ({ name: genre, count: 1 })), relations: [] }) : json({}, 404);
+      if (u.includes("list=search")) return json({ query: { search: jobs.length || labels.length ? [{ title: "Q9" }] : [] } });
+      if (u.includes("action=wbgetentities")) return json({ entities: { Q9: { claims: { P106: jobs.map(claim), P264: labels.map(claim) } } } });
+      if (u.includes("/popularity/artist")) return json([{ artist_mbid: mbid, total_user_count: 2100 }]);
+      return json({});
+    };
+    const { html } = await slot.execute(name, { fetch });
+    return Object.entries({ person: "themoviedb.org/person/9", artist: "musicbrainz.org/artist/" }).filter(([, link]) => html.includes(link)).map(([card]) => card);
+  };
+  const [singer, actor, composer, musician] = ["Q177220", "Q33999", "Q36834", "Q639669"];
+  const id = (digit) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
+  assert.deepEqual(await cards({ name: "Sam Player", mbid: id("1"), tags: ["actor"] }), ["person"], "a tag that is no genre does not count");
+  assert.deepEqual(await cards({ name: "Sam Singer", mbid: id("2"), tags: ["arabesk"], genres: ["arabesk"] }), ["person", "artist"], "a singer who acts keeps both");
+  assert.deepEqual(await cards({ name: "Sam Alone", mbid: id("3"), person: false }), ["artist"], "without a person card the artist card stays");
+  assert.deepEqual(await cards({ name: "Sam Unsure", mbid: id("4"), tags: ["arabesk"], detailsUp: false }), ["person", "artist"], "no details: the search's tags decide");
+  // What the live server meets most: MusicBrainz busy, Wikidata there.
+  assert.deepEqual(await cards({ name: "Sam Busy", mbid: id("5"), tags: ["actor"], detailsUp: false, jobs: [actor, composer, musician] }), ["person"], "Wikidata calls many actors a musician or composer");
+  assert.deepEqual(await cards({ name: "Sam Sings", mbid: id("6"), detailsUp: false, jobs: [actor, singer] }), ["person", "artist"], "Wikidata knows a singer");
+  assert.deepEqual(await cards({ name: "Sam Label", mbid: id("7"), jobs: [composer], labels: ["Q5"] }), ["person", "artist"], "a record label is enough");
+  assert.deepEqual(await cards({ name: "Sam Signed", mbid: id("9"), labels: ["Q5"] }), ["person", "artist"], "also without any occupation on Wikidata");
+  assert.deepEqual(await cards({ name: "Sam Score", mbid: id("8"), genres: ["soundtrack"], jobs: [composer] }), ["person", "artist"], "so is a genre on MusicBrainz");
+});
+
 test("a failing source does not hide the others", async () => {
   slot.init({ template: "{{content}}", useCache: memoryCache });
   slot.configure({ apiKey: "test-key" });
@@ -304,6 +343,68 @@ test("a slow TMDB chain is cut at the slot budget, not at degoog's timeout", asy
   }
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(result, "answered within 9.5 s");
+});
+
+test("a card that is already there waits three seconds for a busy MusicBrainz, a search without one waits it out", async (t) => {
+  resetMusicbrainzGate(0, 0);
+  slot.init({ template: "{{content}}", useCache: memoryCache });
+  slot.configure({ apiKey: "test-key", showMusic: "true", showGames: "false", showBooks: "false" });
+  // The disk cache reads its file first: done before the clock is mocked.
+  await musicState.disk.get("ready");
+  const mbid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  // The mocked clock moves only once the music cache's real file reads had time to finish.
+  const realTimeout = setTimeout;
+  const tick = async () => {
+    await new Promise((resolve) => realTimeout(resolve, 3));
+    t.mock.timers.tick(100);
+  };
+  const late = (body, ms = 4000) => new Promise((resolve) => setTimeout(() => resolve(jsonResponse(body)), ms));
+  // Milliseconds until the answer, and which cards it has; MusicBrainz's searches take 4 s, Wikidata half a second a request.
+  const search = async (query, { name, film, filmMs = 0, onWikidata = false }) => {
+    const asked = [];
+    const fetch = async (url) => {
+      const u = String(url);
+      asked.push(u);
+      if (onWikidata && u.includes("action=wbsearchentities")) return late({ search: [{ id: "Q1", label: name }] }, 500);
+      if (onWikidata && u.includes("action=wbgetentities")) {
+        return late({ entities: { Q1: { labels: { en: { value: name } }, claims: { P434: [{ mainsnak: { datavalue: { value: mbid } } }] } } } }, 500);
+      }
+      if (u.includes("/search/multi")) return late({ results: film ? [{ id: 7, media_type: "movie", title: film, popularity: 90, vote_count: 9000 }] : [] }, filmMs);
+      if (new URL(u).hostname === "api.themoviedb.org") return jsonResponse({ id: 7, title: film, credits: { cast: [] } });
+      if (u.includes("/ws/2/artist?")) return late({ artists: [{ id: mbid, name, tags: [{ name: "rock", count: 1 }] }] });
+      if (u.includes("/ws/2/recording?")) return late({ recordings: [{ id: mbid, title: name, "artist-credit": [{ name: "Someone", artist: { id: mbid } }] }] });
+      if (u.includes("/popularity/artist")) return jsonResponse([{ artist_mbid: mbid, total_user_count: 2100 }]);
+      return jsonResponse({});
+    };
+    let result = null;
+    slot.execute(query, { fetch }).then((r) => (result = r));
+    let ms = 0;
+    for (; ms < 9500 && !result; ms += 100) await tick();
+    const links = { film: "themoviedb.org/movie/7", artist: "musicbrainz.org/artist/", song: "musicbrainz.org/recording/" };
+    assert.deepEqual(asked.filter((u, i) => asked.indexOf(u) !== i), [], "nothing is asked twice");
+    return { ms, cards: Object.keys(links).filter((card) => result?.html.includes(links[card])) };
+  };
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+
+  const both = { name: "Slow Band", film: "Slow Band" };
+  const first = await search("slow band", both);
+  assert.deepEqual(first.cards, ["film"]);
+  assert.ok(first.ms <= 3300, `the film card waited ${first.ms} ms`);
+  // The dropped lookup goes on: once it is answered, the next search has the artist too, without waiting.
+  for (let i = 0; i < 30; i++) await tick();
+  const second = await search("slow band", both);
+  assert.deepEqual(second.cards, ["film", "artist"]);
+  assert.ok(second.ms <= 300, `the cached artist took ${second.ms} ms`);
+
+  // What the live server meets most: MusicBrainz too busy to name the artist, Wikidata there.
+  const known = await search("known band", { name: "Known Band", film: "Known Band", onWikidata: true });
+  assert.deepEqual(known.cards, ["film", "artist"], "Wikidata names the artist in time");
+  assert.ok(known.ms <= 3300, `the film card waited ${known.ms} ms`);
+
+  assert.deepEqual((await search("early band", { name: "Early Band", film: "Early Band", filmMs: 4500 })).cards, ["film", "artist"], "the film took longer than the full music lookup: that one counts");
+
+  assert.deepEqual((await search("lone band", { name: "Lone Band" })).cards, ["artist"], "nothing else to show: the artist is waited for");
+  assert.deepEqual((await search("slow tune song", { name: "Slow Tune", film: "Slow Tune Song" })).cards, ["film", "song"], "a music word asks for the song: it is waited for");
 });
 
 test("a title with its year finds the film of that year", async () => {

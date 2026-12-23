@@ -2,7 +2,7 @@
   "kaos-machine-slot": {
     "name": "kaos-Machine",
     "description": "Film, dizi, kitap ve oyun kartları: TMDB ayrıntıları, uyarlandığı roman ayrı sekmede; ISBN veya \"kitap sefiller\" için kitap kartı; Steam'deki PC oyunları ve emülatör uyumluluğuyla PlayStation oyun kimlikleri. MusicBrainz'den sanatçı ve albüm kartları; \"müzik X\" için sözleriyle şarkılar.",
-    "keywords": "dizi, dizisi, filmi, oyuncu, oyuncular, oyuncuları, yönetmen, yönetmeni, sezon, bölüm, fragman, fragmanı, izle, belgesel, çizgi film, devam filmi, dublaj, altyazı, altyazılı, film müziği",
+    "keywords": "dizi, dizisi, dizileri, filmi, filmleri, filmografi, filmografisi, oyuncu, oyuncular, oyuncuları, yönetmen, yönetmeni, sezon, bölüm, fragman, fragmanı, izle, belgesel, çizgi film, devam filmi, dublaj, altyazı, altyazılı, film müziği",
     "settings": {
       "apiKey": {
         "label": "API Anahtarı",
@@ -27,7 +27,7 @@
       },
       "personBio": {
         "label": "Kişi biyografisini göster",
-        "description": "Kişinin filmografisinin üstünde fotoğraf, doğum tarihi, doğum yeri ve biyografi."
+        "description": "Kişinin filmografisinin üstünde fotoğraf, doğum tarihi ve yeri, kariyer özeti ve biyografi."
       },
       "exactTitle": {
         "label": "Tam başlık eşleşmesi",
@@ -123,6 +123,13 @@
       "createdBy": "Yaratıcı",
       "born": "Doğum",
       "died": "Ölüm",
+      "yearsOld": "yaşında",
+      "film": "film",
+      "films": "film",
+      "show": "dizi",
+      "shows": "dizi",
+      "oscar": "Oscar",
+      "oscars": "Oscar",
       "hoursShort": "sa",
       "minutesShort": "dk",
       "season": "sezon",
@@ -130,7 +137,22 @@
       "episode": "bölüm",
       "episodes": "bölüm",
       "topBilledCast": "Başroldeki Oyuncular",
-      "seriesCast": "Dizi Oyuncuları"
+      "seriesCast": "Dizi Oyuncuları",
+      "filmography": "Filmografi",
+      "department": {
+        "acting": "Oyuncu",
+        "directing": "Yönetmen",
+        "writing": "Senarist",
+        "production": "Yapımcı",
+        "camera": "Görüntü Yönetmeni",
+        "editing": "Kurgucu",
+        "art": "Sanat Yönetmeni",
+        "sound": "Ses",
+        "lighting": "Işık Şefi",
+        "costumemakeup": "Kostüm ve Makyaj Sanatçısı",
+        "visualeffects": "Görsel Efekt Sanatçısı",
+        "crew": "Ekip Üyesi"
+      }
     }
   },
   "plugin-media": {

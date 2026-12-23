@@ -1,12 +1,14 @@
-import { similarity, type Weights } from "../../core/match.ts";
+import { sameWords, similarity, words, type Weights } from "../../core/match.ts";
 import type { Fetch } from "../../core/types.ts";
 import { apiOrNull } from "./api.ts";
 import { state } from "./state.ts";
-import type { TmdbItem, TmdbTranslations } from "./types.ts";
+import type { TmdbDetails, TmdbItem, TmdbTranslations } from "./types.ts";
 
 export const TMDB_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 0.9 };
 const MAX_TABS = 5;
 const MAX_TITLE_LOOKUPS = 3;
+// TMDB's popularity is current interest: Red Dragon (2002) is under 5 with 5000 votes. This many make a film well known.
+const WELL_KNOWN_VOTES = 1000;
 
 /** "x cast" → "x", else null. */
 export const castTerm = (query: string) => {
@@ -25,7 +27,7 @@ const keywordPattern = (list: string) => {
 };
 
 const MEDIA_KEYWORDS = keywordPattern(
-  "movie,film,show,series,cast,actor,actress,director,season,episode,trailer,anime,manga,tv,imdb,tmdb,netflix,hulu," +
+  "movie,movies,film,films,show,series,cast,actor,actress,director,season,episode,trailer,anime,manga,tv,imdb,tmdb,netflix,hulu," +
     "streaming,watch,rating,review,screenplay,box office,boxoffice,filmography,remake,sequel,prequel,dubbed,subbed,ost,soundtrack",
 );
 
@@ -52,19 +54,41 @@ export const stripKeywords = (query: string, patterns: RegExp[]) =>
 
 const titlesOf = (r: TmdbItem): string[] => [r.title || r.name, r.original_title || r.original_name].filter((t): t is string => Boolean(t));
 
+export const popularity = (r: TmdbItem) => r.popularity || 0;
+
+/** Whether a film or show has exactly this title, in English or its own language. */
+export const hasTitle = (r: TmdbItem, term: string) => titlesOf(r).some((title) => similarity(term, title, TMDB_WEIGHTS) >= 1);
+
 export const confident = (query: string, result: TmdbItem | undefined, mediaIntent: boolean, exact = false) => {
   if (!result) return false;
   const loose = !state.opts.exactTitle && !exact;
   const sim = similarity(query, result.title || result.name || "", TMDB_WEIGHTS);
-  const pop = result.popularity || 0;
+  const pop = popularity(result);
   return (
-    (sim >= 1 && pop >= 5) ||
+    (sim >= 1 && (pop >= 5 || (result.vote_count || 0) >= WELL_KNOWN_VOTES)) ||
     (loose && sim >= 0.9 && pop >= 15) ||
     (loose && sim >= 0.7 && pop >= 40) ||
     (mediaIntent && sim >= 0.9) ||
     (mediaIntent && sim >= 0.7 && pop >= 10)
   );
 };
+
+/**
+ * The person a search names: a famous one, else anyone with exactly this full name. TMDB's popularity is low for most
+ * actors outside Hollywood (Şener Şen); a single word is too often a title or a plain word to count without it.
+ */
+export const findPerson = (results: TmdbItem[], term: string, exact: boolean) => {
+  const people = results.filter((r) => r.media_type === "person" && r.id);
+  const famous = people.find((r) => confident(term, r, false, exact));
+  const person = famous ?? (words(term).length > 1 ? people.find((r) => sameWords(term, r.name ?? "")) : undefined);
+  return { person, famous: famous !== undefined };
+};
+
+/** Whether a person worked on a title with enough votes to show on a plain search. */
+export const hasKnownTitle = (info: TmdbDetails | null) =>
+  [info?.movie_credits, info?.tv_credits]
+    .flatMap((list) => [...(list?.cast ?? []), ...(list?.crew ?? [])])
+    .some((credit) => (credit.vote_count || 0) >= state.minVotes);
 
 const allTitles = async (r: TmdbItem, fetch?: Fetch) => {
   const data = await apiOrNull<TmdbTranslations>(`${r.media_type}/${r.id}/translations`, fetch);
@@ -83,10 +107,9 @@ export const mediaMatches = async (results: TmdbItem[], term: string, mediaInten
     const titles = await Promise.all(candidates.map((r) => allTitles(r, fetch)));
     matches = candidates.filter((r, i) => titles[i].some((title) => confident(term, { ...r, title }, true, exact)));
   }
-  const isExact = (r: TmdbItem) => titlesOf(r).some((title) => similarity(term, title, TMDB_WEIGHTS) >= 1);
   const seen = new Set<string>();
   return matches
-    .toSorted((a, b) => Number(isExact(b)) - Number(isExact(a)) || (b.popularity || 0) - (a.popularity || 0))
+    .toSorted((a, b) => Number(hasTitle(b, term)) - Number(hasTitle(a, term)) || popularity(b) - popularity(a))
     .slice(0, MAX_TABS)
     .filter((m) => {
       const key = `${m.media_type}-${m.id}`;
