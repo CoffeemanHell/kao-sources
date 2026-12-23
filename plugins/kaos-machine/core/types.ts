@@ -1,7 +1,10 @@
 export type Ref = { type: string; id: string };
 
-/** `noMusician`: an artist card for someone who is no musician; a person card of that search replaces it. */
-export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean };
+/**
+ * `noMusician`: an artist card for someone who is no musician; a person card of that search replaces it.
+ * `subtitleOnly`: a game with the searched name only after its colon; a film or show of that name replaces it.
+ */
+export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean; subtitleOnly?: boolean };
 
 export type Query = { raw: string; isbn: string | null; bookTitle: string | null };
 
