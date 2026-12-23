@@ -48,7 +48,8 @@ export const isMusician = async (mbid: string, fetcher?: Fetch): Promise<boolean
   return cachedIn(state.disk, `wd:musician:${qid}`, async () => {
     const claims = (await entities([qid], { props: "claims" }, { fetcher }))[qid]?.claims;
     const jobs = claimIds(claims?.P106);
-    return jobs.length ? jobs.some((job) => MUSICIANS.has(job)) || claimIds(claims?.P264).length > 0 : null;
+    if (claimIds(claims?.P264).length || jobs.some((job) => MUSICIANS.has(job))) return true;
+    return jobs.length ? false : null;
   }, TTL.wiki);
 };
 

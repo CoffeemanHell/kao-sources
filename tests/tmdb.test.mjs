@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { forgetHostFailures } from "../plugins/kaos-machine/core/http.ts";
 import { tmdb } from "../plugins/kaos-machine/sources/tmdb/index.ts";
+import { oscarWins } from "../plugins/kaos-machine/sources/tmdb/oscars.ts";
 
 const json = (d) => new Response(JSON.stringify(d));
 
@@ -128,6 +130,55 @@ test("a less famous actor gets a card for a full name and a known title, after t
   assert.deepEqual(await labels("john carter film"), ["John Carter (Movie)"], "an unknown namesake stays out");
 });
 
+test("a famous person and a film of that name share the card, the more popular first", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const film = { id: 3, media_type: "movie", title: "John Carter", popularity: 40, vote_count: 9000 };
+  const loose = { id: 4, media_type: "movie", title: "John Carter Begins", popularity: 90, vote_count: 9000 };
+  const labels = async (raw, popularity) => {
+    const people = [{ id: 7, media_type: "person", name: "John Carpenter", popularity: 50 }, { id: 9, media_type: "person", name: "John Carter", popularity }];
+    const fetch = async (url) => {
+      const p = new URL(url).pathname;
+      if (p.endsWith("/search/multi")) return json({ results: [...people, film, loose] });
+      return json(p.includes("/person/") ? { movie_credits: { cast: [{ id: 5, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } } : { ...film, credits: { cast: [] } });
+    };
+    return (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch })).map((t) => t.label);
+  };
+  assert.deepEqual(await labels("john carter", 6), ["John Carter (Movie)", "John Carter"]);
+  assert.deepEqual(await labels("John Carter", 60), ["John Carter", "John Carter (Movie)"]);
+  assert.deepEqual(await labels("john carter movies", 60), ["John Carter", "John Carter (Movie)"], "no film that only starts with the name");
+});
+
+test("a film does not wait for the person of that name", { timeout: 3000 }, async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const person = { id: 9, media_type: "person", name: "John Carter", popularity: 1 };
+  const movie = { id: 3, media_type: "movie", title: "John Carter", popularity: 40, vote_count: 9000 };
+  let filmAsked;
+  const asked = new Promise((resolve) => (filmAsked = resolve));
+  const fetch = async (url) => {
+    const p = new URL(url).pathname;
+    if (p.endsWith("/search/multi")) return json({ results: [person, movie] });
+    if (p.includes("/person/")) return asked.then(() => new Response("busy", { status: 503 }));
+    filmAsked();
+    return json({ ...movie, credits: { cast: [] } });
+  };
+  const tabs = await tmdb.tabs({ raw: "john carter", isbn: null, bookTitle: null }, { fetch });
+  assert.deepEqual(tabs.map((t) => t.label), ["John Carter (Movie)"]);
+});
+
+test("the Oscar lookup's two requests share one timeout", async () => {
+  const fetcher = async (url) => {
+    if (!url.includes("wbgetclaims")) return new Promise(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return json({ claims: { P166: [{ mainsnak: { datavalue: { value: { id: "Q1" } } } }] } });
+  };
+  const started = Date.now();
+  await assert.rejects(oscarWins("Q65932", { fetcher, timeoutMs: 600 }));
+  assert.ok(Date.now() - started < 850, "the second request got only what the first left");
+  forgetHostFailures();
+});
+
 test("a person card's department and heading are translated in every language", async () => {
   const locale = (lang) => JSON.parse(readFileSync(new URL(`../plugins/kaos-machine/locales/${lang}.json`, import.meta.url), "utf8"));
   const label = (lang, key) => key.split(".").reduce((node, part) => node?.[part], locale(lang));
@@ -177,12 +228,14 @@ test("a person card counts age, titles and Oscars", async () => {
   const names = { Q1: "Academy Award for Best Actor", Q2: "Academy Awards", Q3: "Academy Honorary Award", Q4: "BAFTA Award for Best Actor" };
   let info;
   let awards = [];
-  let wikidataUp = true;
+  let wikidataDown = "";
   const fetch = async (url) => {
     const u = new URL(url);
     if (u.pathname.endsWith("/search/multi")) return json({ results: [{ id: 4173, media_type: "person", name: "Anthony Hopkins", popularity: 20 }] });
     if (u.hostname !== "www.wikidata.org") return json(info);
-    if (!wikidataUp) return new Response("busy", { status: 400 });
+    if (wikidataDown === "all") return new Response("busy", { status: 400 });
+    // Wikidata reports its own errors with status 200.
+    if (wikidataDown === u.searchParams.get("action")) return json({ error: { code: "internal_api_error" } });
     if (u.searchParams.get("action") === "wbgetclaims") return json({ claims: { P166: awards } });
     const ids = u.searchParams.get("ids").split("|");
     assert.ok(ids.length <= 50, "Wikidata takes 50 ids at most");
@@ -202,9 +255,10 @@ test("a person card counts age, titles and Oscars", async () => {
   // As on Wikidata: the 1992 win twice, once without its category. 60 other prizes need a second batch.
   awards = [...Array.from({ length: 60 }, (_, i) => claim(`Q${100 + i}`)), claim("Q1"), claim("Q1"), claim("Q1", "deprecated"), claim("Q2"), claim("Q3"), claim("Q4")];
 
-  wikidataUp = false;
-  assert.deepEqual((await lines()).slice(1), ["2 films · 2 shows"], "no Oscars while Wikidata is down");
-  wikidataUp = true;
+  for (wikidataDown of ["all", "wbgetclaims", "wbgetentities"]) {
+    assert.deepEqual((await lines()).slice(1), ["2 films · 2 shows"], `no Oscars while Wikidata is down: ${wikidataDown}`);
+  }
+  wikidataDown = "";
   const [life, ...rest] = await lines();
   assert.match(life, /^born .*\(49 yearsOld\), Port &lt;Talbot&gt;$/, "the birthday is tomorrow");
   assert.deepEqual(rest, ["2 films · 2 shows · 2 oscars"], "the answer without Oscars was not cached");

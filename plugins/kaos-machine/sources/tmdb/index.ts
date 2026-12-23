@@ -5,23 +5,26 @@ import { createCache } from "../../core/cache.ts";
 import type { Ctx, Fetch, InitCtx, Query, Settings, Source, Tab } from "../../core/types.ts";
 import { api, apiOrNull } from "./api.ts";
 import { optional, type HttpOptions } from "../../core/http.ts";
-import { description as wikidataDescription } from "../../core/wikidata.ts";
-import { castTerm, findPerson, hasMediaIntent, hasKnownTitle, keywordPatterns, mediaMatches, stripKeywords } from "./match.ts";
+import { description as wikidataDescription, isQid } from "../../core/wikidata.ts";
+import { castTerm, findPerson, hasMediaIntent, hasKnownTitle, hasTitle, keywordPatterns, mediaMatches, popularity, stripKeywords } from "./match.ts";
 import { oscarWins } from "./oscars.ts";
 import { castPanel, creditsKey, itemPanel, localeInfo, personPanel, tabLabel, type View } from "./render.ts";
 import { DEFAULT_MIN_VOTES, state, TTL, type Opts } from "./state.ts";
 import type { TmdbCollection, TmdbCredits, TmdbDetails, TmdbItem, TmdbList } from "./types.ts";
 
-// Wikidata (descriptions, Oscars) is waited for only this long after the search began: the whole answer has 9 s.
-const WIKIDATA_UNTIL_MS = 7500;
+// A person's details and Wikidata (descriptions, Oscars) are waited for only this long after the search began:
+// the whole answer has 9 s.
+const EXTRAS_UNTIL_MS = 7500;
 
 // Past the deadline no request starts; the timeout also bounds the wait for a Wikimedia slot and frees it.
-const before = async <T>(until: number, fetcher: Fetch | undefined, lookup: (options: HttpOptions) => Promise<T>): Promise<T | null> =>
+const before = async <T>(until: number, fetcher: Fetch | undefined, lookup: (options: HttpOptions & { timeoutMs: number }) => Promise<T>): Promise<T | null> =>
   Date.now() < until ? optional(lookup({ fetcher, timeoutMs: until - Date.now() }), until) : null;
 
-/** The Oscars for a person card, 0 when the card does not show them; null when Wikidata was late. */
-const oscarsFor = (info: TmdbDetails | null, until: number, fetch?: Fetch) =>
-  info && state.opts.personBio ? before(until, fetch, (options) => oscarWins(info.external_ids?.wikidata_id, options)) : 0;
+/** The Oscars for a person card, 0 when the card does not show them or Wikidata has no such person; null when Wikidata was late. */
+const oscarsFor = (info: TmdbDetails | null, until: number, fetch?: Fetch) => {
+  const qid = info?.external_ids?.wikidata_id;
+  return state.opts.personBio && isQid(qid) ? before(until, fetch, (options) => oscarWins(qid, options)) : 0;
+};
 
 const tab = (label: string, html: string, score = 1, ref?: Tab["ref"]): Tab => ({ label, html, score, ref });
 
@@ -36,9 +39,12 @@ const castTabs = async (results: TmdbItem[], fetch?: Fetch): Promise<Found> => {
 type Found = { tabs: Tab[]; complete: boolean };
 const NOTHING: Found = { tabs: [], complete: true };
 
+/** One search on its way to tabs. exact: only a same-title film or person counts (for "X book" queries, where a book was asked for). */
+type Search = { results: TmdbItem[]; term: string; intent: boolean; exact: boolean; view: View; until: number; fetch?: Fetch };
+
 // A failed details request drops only its own tab; the answer is then marked incomplete and not cached.
 // A description that did not come in time keeps its tab but is not cached either, so the next search can get it.
-const titleTabs = async (items: TmdbItem[], view: View, until: number, fetch?: Fetch): Promise<Found> => {
+const titleTabs = async (items: TmdbItem[], { term, view, until, fetch }: Search): Promise<Found> => {
   const translations = view.locale.lang ? ",translations" : "";
   let late = false;
   const describe = async (qid: unknown) => {
@@ -59,7 +65,10 @@ const titleTabs = async (items: TmdbItem[], view: View, until: number, fetch?: F
         state.opts.details ? describe(details?.external_ids?.wikidata_id) : "",
       ]);
       // Rank, not raw similarity: keeps TMDB's exact-first, then popularity order when tabs are merged.
-      return tab(tabLabel(item, mediaType), itemPanel(item, details, mediaType, collection, view, description), 1 - rank / 100, { type: mediaType, id: String(item.id) });
+      return {
+        ...tab(tabLabel(item, mediaType), itemPanel(item, details, mediaType, collection, view, description), 1 - rank / 100, { type: mediaType, id: String(item.id) }),
+        namesake: hasTitle(item, term),
+      };
     }),
   );
   const found = tabs.filter((t): t is Tab => t !== null);
@@ -90,9 +99,42 @@ const datedMatches = async (term: string, exact: boolean, fetch?: Fetch) => {
   return mediaMatches(ofYear.length ? ofYear : results, title, true, exact, fetch);
 };
 
-// exact: only a same-title film or person counts (for "X book" queries, where a book was asked for).
+/** The films and shows a search names; `namesakes`: only those of exactly that name, all that count beside a famous person. */
+const findTitles = async (s: Search, namesakes: boolean): Promise<Found & { items: TmdbItem[] }> => {
+  const matched = await mediaMatches(s.results, s.term, s.intent && !namesakes, s.exact || namesakes, s.fetch);
+  const items = matched.length || namesakes ? matched : await datedMatches(s.term, s.exact, s.fetch);
+  return { ...(items.length ? await titleTabs(items, s) : NOTHING), items };
+};
+
+/** A person's life and credits; null when TMDB failed or was late. */
+const personDetails = (person: TmdbItem, { view, until, fetch }: Search) =>
+  optional(apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits,external_ids${view.locale.lang ? ",translations" : ""}`, fetch), until);
+
+/** A person's card with the films and shows of that name. */
+const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise<Found> => {
+  // Beside the person's own requests: a slow person must not cost a film its card.
+  const titlesTask = findTitles(s, famous);
+  titlesTask.catch(() => {});
+  const info = await personDetails(person, s);
+  const known = hasKnownTitle(info);
+  const oscars = famous || known || s.intent ? await oscarsFor(info, s.until, s.fetch) : 0;
+  const name = person.name || s.term;
+  const html = personPanel(info, person, name, s.view, oscars ?? 0);
+  let titles = await titlesTask;
+  // No card for the famous person after all: the search goes on without them.
+  if (famous && !html && !titles.items.length) titles = await findTitles(s, false);
+  // A failed person request, or Oscars that came too late, are not cached: the next search asks again.
+  const complete = titles.complete && info !== null && oscars !== null;
+  // Someone less famous must be known from a title, or be all "X movies" found.
+  if (!html || !(famous || known || (s.intent && !titles.items.length))) return { tabs: titles.tabs, complete };
+  // They come after the titles of that name ("John Carter"), and so does a famous person who is less popular.
+  const leads = !titles.tabs.length || (famous && popularity(person) >= popularity(titles.items[0]));
+  const card = tab(name, html, leads ? 1 : 0.9, { type: "person", id: String(person.id) });
+  return { tabs: leads ? [card, ...titles.tabs] : [...titles.tabs, card], complete };
+};
+
 const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean): Promise<Found> => {
-  const until = Date.now() + WIKIDATA_UNTIL_MS;
+  const until = Date.now() + EXTRAS_UNTIL_MS;
   const cast = castTerm(raw);
   const term = cast ?? raw.trim();
   if (!term) return NOTHING;
@@ -106,31 +148,11 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
   if (cast !== null) return castTabs(results, ctx?.fetch);
 
   const { person, famous } = findPerson(results, searchTerm, exact);
-  const translations = view.locale.lang ? ",translations" : "";
-  const info = person ? await apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits,external_ids${translations}`, ctx?.fetch) : null;
-  const name = person?.name || searchTerm;
-  const ref = { type: "person", id: String(person?.id) };
-  const intent = hasMediaIntent(raw, patterns);
-  const known = hasKnownTitle(info);
-  // Runs beside the titles below; null when it came too late, and the answer is then not cached.
-  const wins = famous || known || intent ? oscarsFor(info, until, ctx?.fetch) : 0;
-  const personCard = async () => {
-    const oscars = await wins;
-    return { html: person && personPanel(info, person, name, view, oscars ?? 0), inTime: oscars !== null };
-  };
-  if (famous) {
-    const { html, inTime } = await personCard();
-    if (html) return { tabs: [tab(name, html, 1, ref)], complete: inTime };
-  }
-  const matched = await mediaMatches(results, searchTerm, intent, exact, ctx?.fetch);
-  const items = matched.length ? matched : await datedMatches(searchTerm, exact, ctx?.fetch);
-  const titles = items.length ? await titleTabs(items, view, until, ctx?.fetch) : NOTHING;
-  // A failed person request is not cached: the next search asks again.
-  const { html, inTime } = await personCard();
-  const complete = titles.complete && inTime && (!person || info !== null);
-  // Someone less famous comes after the titles of that name ("John Carter"), and must be known from one, or be all "X movies" found.
-  if (!html || !(known || (intent && !items.length))) return { tabs: titles.tabs, complete };
-  return { tabs: [...titles.tabs, tab(name, html, titles.tabs.length ? 0.9 : 1, ref)], complete };
+  const s: Search = { results, term: searchTerm, intent: hasMediaIntent(raw, patterns), exact, view, until, fetch: ctx?.fetch };
+  if (person) return withPerson(s, person, famous);
+  // Without the raw items: the answer goes to the cache.
+  const { tabs, complete } = await findTitles(s, false);
+  return { tabs, complete };
 };
 
 export const tmdb: Source = {

@@ -143,15 +143,15 @@
         "acting": "Oyuncu",
         "directing": "Yönetmen",
         "writing": "Senarist",
-        "production": "Yapım",
-        "camera": "Görüntü",
-        "editing": "Kurgu",
-        "art": "Sanat",
+        "production": "Yapımcı",
+        "camera": "Görüntü Yönetmeni",
+        "editing": "Kurgucu",
+        "art": "Sanat Yönetmeni",
         "sound": "Ses",
-        "lighting": "Işık",
-        "costumemakeup": "Kostüm ve Makyaj",
-        "visualeffects": "Görsel Efekt",
-        "crew": "Ekip"
+        "lighting": "Işık Şefi",
+        "costumemakeup": "Kostüm ve Makyaj Sanatçısı",
+        "visualeffects": "Görsel Efekt Sanatçısı",
+        "crew": "Ekip Üyesi"
       }
     }
   },

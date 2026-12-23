@@ -54,11 +54,16 @@ export const stripKeywords = (query: string, patterns: RegExp[]) =>
 
 const titlesOf = (r: TmdbItem): string[] => [r.title || r.name, r.original_title || r.original_name].filter((t): t is string => Boolean(t));
 
+export const popularity = (r: TmdbItem) => r.popularity || 0;
+
+/** Whether a film or show has exactly this title, in English or its own language. */
+export const hasTitle = (r: TmdbItem, term: string) => titlesOf(r).some((title) => similarity(term, title, TMDB_WEIGHTS) >= 1);
+
 export const confident = (query: string, result: TmdbItem | undefined, mediaIntent: boolean, exact = false) => {
   if (!result) return false;
   const loose = !state.opts.exactTitle && !exact;
   const sim = similarity(query, result.title || result.name || "", TMDB_WEIGHTS);
-  const pop = result.popularity || 0;
+  const pop = popularity(result);
   return (
     (sim >= 1 && (pop >= 5 || (result.vote_count || 0) >= WELL_KNOWN_VOTES)) ||
     (loose && sim >= 0.9 && pop >= 15) ||
@@ -102,10 +107,9 @@ export const mediaMatches = async (results: TmdbItem[], term: string, mediaInten
     const titles = await Promise.all(candidates.map((r) => allTitles(r, fetch)));
     matches = candidates.filter((r, i) => titles[i].some((title) => confident(term, { ...r, title }, true, exact)));
   }
-  const isExact = (r: TmdbItem) => titlesOf(r).some((title) => similarity(term, title, TMDB_WEIGHTS) >= 1);
   const seen = new Set<string>();
   return matches
-    .toSorted((a, b) => Number(isExact(b)) - Number(isExact(a)) || (b.popularity || 0) - (a.popularity || 0))
+    .toSorted((a, b) => Number(hasTitle(b, term)) - Number(hasTitle(a, term)) || popularity(b) - popularity(a))
     .slice(0, MAX_TABS)
     .filter((m) => {
       const key = `${m.media_type}-${m.id}`;

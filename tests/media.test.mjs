@@ -252,7 +252,7 @@ test("an actor who is no musician gets no artist tab beside the filmography", as
       if (u.includes("/person/9")) return json({ movie_credits: { cast: [{ id: 1, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } });
       if (u.includes("/ws/2/artist?")) return json({ artists: [{ id: mbid, name, tags: tags.map((tag) => ({ name: tag, count: 1 })) }] });
       if (u.includes(`/ws/2/artist/${mbid}`)) return detailsUp ? json({ genres: genres.map((genre) => ({ name: genre, count: 1 })), relations: [] }) : json({}, 404);
-      if (u.includes("list=search")) return json({ query: { search: jobs.length ? [{ title: "Q9" }] : [] } });
+      if (u.includes("list=search")) return json({ query: { search: jobs.length || labels.length ? [{ title: "Q9" }] : [] } });
       if (u.includes("action=wbgetentities")) return json({ entities: { Q9: { claims: { P106: jobs.map(claim), P264: labels.map(claim) } } } });
       if (u.includes("/popularity/artist")) return json([{ artist_mbid: mbid, total_user_count: 2100 }]);
       return json({});
@@ -270,6 +270,7 @@ test("an actor who is no musician gets no artist tab beside the filmography", as
   assert.deepEqual(await cards({ name: "Sam Busy", mbid: id("5"), tags: ["actor"], detailsUp: false, jobs: [actor, composer, musician] }), ["person"], "Wikidata calls many actors a musician or composer");
   assert.deepEqual(await cards({ name: "Sam Sings", mbid: id("6"), detailsUp: false, jobs: [actor, singer] }), ["person", "artist"], "Wikidata knows a singer");
   assert.deepEqual(await cards({ name: "Sam Label", mbid: id("7"), jobs: [composer], labels: ["Q5"] }), ["person", "artist"], "a record label is enough");
+  assert.deepEqual(await cards({ name: "Sam Signed", mbid: id("9"), labels: ["Q5"] }), ["person", "artist"], "also without any occupation on Wikidata");
   assert.deepEqual(await cards({ name: "Sam Score", mbid: id("8"), genres: ["soundtrack"], jobs: [composer] }), ["person", "artist"], "so is a genre on MusicBrainz");
 });
 

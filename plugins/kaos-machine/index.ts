@@ -63,7 +63,7 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   // An actor with a few recordings needs no artist card beside the filmography; a singer who acts keeps both.
   if (tabs.some((tab) => tab.ref?.type === "person")) tabs = tabs.filter((tab) => !tab.noMusician);
   // "red dragon" is the film, not "Wargame: Red Dragon"; "world at war" has no film and keeps its game.
-  if (tabs.some((tab) => tab.ref?.type === "movie" || tab.ref?.type === "tv")) tabs = tabs.filter((tab) => !tab.subtitleOnly);
+  if (tabs.some((tab) => tab.namesake)) tabs = tabs.filter((tab) => !tab.subtitleOnly);
   const sorted = tabs.toSorted((a, b) => b.score - a.score);
   // Whatever extend has not finished when the budget runs out is dropped.
   const extended = await Promise.race([extend(sorted, ctx), budget]).finally(() => clearTimeout(budgetTimer));
