@@ -22,7 +22,7 @@ const MAX_TABS = 6;
 const EXTEND_WAIT_MS = 3000;
 // The whole answer, slow sources (games: 8 s) plus extend, stays under that 10 s.
 const BUDGET_MS = 9000;
-// What a film, person, game or author card waits for the artist or album (a writer's card: the author) of that name, counted from the start of the search.
+// What a film, person, game or author card waits for the artist or album (a person's card: the author) of that name, counted from the start of the search.
 const EXTRA_WAIT_MS = 3000;
 // What a source told to answer by the deadline keeps for putting its card together.
 const RENDER_MS = 500;
@@ -54,13 +54,14 @@ const within = <T>(task: Promise<T>, ms: number, fallback: T): Promise<T> => wit
 const collect = async (sources: Source[], q: Query, ctx: Ctx, t: unknown, deadline: number, ms?: number): Promise<Tab[]> =>
   (await Promise.all(sources.map((s) => within(s.tabs(q, ctx, t, ms), Math.max(0, deadline - Date.now()), [])))).flat();
 
-/** A writer's books go right before their films; an actor or a director who wrote a few keeps the films only. */
+/** An author card goes right before or after the card of a person of that name, or is left out, as that card says. */
 const besidePerson = (tabs: Tab[]): Tab[] => {
   const person = tabs.find((tab) => tab.ref?.type === "person");
   if (!person) return tabs;
   return tabs.flatMap((tab) => {
     if (tab.ref?.type !== "author") return [tab];
-    return person.writer ? [{ ...tab, score: person.score + 0.001 }] : [];
+    if (!person.books) return [];
+    return [{ ...tab, score: person.score + (person.books === "before" ? 0.001 : -0.001) }];
   });
 };
 

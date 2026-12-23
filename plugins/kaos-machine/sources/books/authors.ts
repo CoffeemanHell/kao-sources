@@ -184,7 +184,7 @@ export const authors: Source = {
   init: setupEnv,
   wants: (q: Query) => q.isbn === null && q.bookTitle === null && isName(q.raw.trim()),
   extra: () => true,
-  beside: (tabs: Tab[]) => tabs.some((tab) => tab.writer),
+  beside: (tabs: Tab[]) => tabs.some((tab) => tab.books),
   async tabs(q: Query, ctx: Ctx, _t?: unknown, ms = AUTHOR_MS): Promise<Tab[]> {
     const until = Date.now() + ms;
     const lang = contentLanguage(ctx?.locale);

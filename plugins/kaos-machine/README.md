@@ -36,7 +36,7 @@ Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/
 
 - A plain search for a writer's exact name (or an alias on Wikidata) shows their card when at least three of their books have a Wikipedia page, so an actor who wrote one book has none. A pen name of one word ("voltaire") needs a page on 30 Wikimedia wikis, a surname alone ("dostoyevski", "kafka") on 200.
 - The books come from Wikidata: one entry per title, in the page's language, with the first year. Their covers come from Open Library, by its work id or the same title; a book without one shows its first letter. A book opens its Wikipedia page, else Open Library.
-- Beside a TMDB person card the author card shows only for someone TMDB knows for writing, and comes first; a director or an actor keeps the filmography only.
+- Beside a TMDB person card the author card comes first for someone TMDB knows for writing, and after the person for any other work (Zülfü Livaneli: sound); a director or an actor keeps the filmography only.
 - An author card does not wait for MusicBrainz, which is often busy: an artist of the same name shows only when already there. For a writer who makes music too (Leonard Cohen; the rule is under Music) it waits up to 3 seconds, like a film card.
 - Every plain search that looks like a name (letters only, up to five words) sends one search to Wikidata. A cover or a biography that is late is left out and is there on the next search. "Show book cards" turns the card off.
 
