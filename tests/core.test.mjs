@@ -4,6 +4,8 @@ import test from "node:test";
 import { readFile, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { inspect } from "node:util";
+import { entities, searchItems } from "../plugins/kaos-machine/core/wikidata.ts";
 import { esc, fill } from "../plugins/kaos-machine/core/html.ts";
 import { renderTabs } from "../plugins/kaos-machine/core/tabs.ts";
 import { similarity } from "../plugins/kaos-machine/core/match.ts";
@@ -371,6 +373,85 @@ test("waiting in the Wikimedia queue is not a failure of the host", async () => 
   for (let i = 0; i < 3; i++) await assert.rejects(getJson(`https://en.wikipedia.org/w?${i}`, { fetcher: ok, timeoutMs: 20 }));
   await Promise.all(stuck);
   assert.deepEqual(await getJson("https://en.wikipedia.org/w?after", { fetcher: ok, timeoutMs: 100 }), {}, "Wikipedia itself never failed");
+});
+
+test("a connection error reaches the caller and the log without the request's URL or key", async () => {
+  // As Bun reports it: the whole URL in `path`.
+  const refused = async (url) => {
+    throw Object.assign(new Error("Unable to connect. Is the computer able to access the url?"), { code: "ConnectionRefused", path: url });
+  };
+  const inMessage = async (url) => {
+    throw new Error(`could not fetch ${url}`);
+  };
+  for (const fetcher of [refused, inMessage]) {
+    const error = await getJson("https://api.key.test/3/search?api_key=SECRET", { fetcher }).catch((e) => e);
+    assert.doesNotMatch(inspect(error, { depth: 9 }), /SECRET/);
+    assert.match(error.message, /api\.key\.test/, "the host is still named");
+  }
+  assert.match((await getJson("https://api.key.test/a", { fetcher: refused }).catch((e) => e)).message, /ConnectionRefused/);
+});
+
+test("a request cut before the host had a fair time to answer is not the host's failure", async () => {
+  const slow = () => new Promise((resolve) => setTimeout(() => resolve(new Response("{}", { status: 200 })), 150));
+  for (let i = 0; i < 4; i++) await assert.rejects(getJson("https://www.wikidata.org/w/api.php?short", { fetcher: slow, timeoutMs: 30 }), /timed out/);
+  assert.deepEqual(await getJson("https://www.wikidata.org/w/api.php?long", { fetcher: slow }), {});
+  // A host that refuses is down, however little time the request had.
+  const refused = async () => { throw new Error("refused"); };
+  for (let i = 0; i < 3; i++) await assert.rejects(getJson("https://down.example/a", { fetcher: refused, timeoutMs: 1000 }));
+  await assert.rejects(getJson("https://down.example/a", { fetcher: refused }), /skipped/);
+  // Even one that refuses in the last moment: its own error, not our timer.
+  const lastMoment = async () => {
+    const started = Date.now();
+    while (Date.now() - started < 25);
+    throw new Error("refused");
+  };
+  for (let i = 0; i < 3; i++) await assert.rejects(getJson("https://late.example/a", { fetcher: lastMoment, timeoutMs: 20 }), /refused/);
+  await assert.rejects(getJson("https://late.example/a", { fetcher: refused }), /skipped/);
+});
+
+test("a MusicBrainz request whose turn leaves the host no time is not sent", async () => {
+  resetMusicbrainzGate(600, 600);
+  let sent = 0;
+  const ok = async () => (sent++, new Response("{}", { status: 200 }));
+  const url = (i) => `https://musicbrainz.org/ws/2/artist?query=left${i}&fmt=json`;
+  await getJson(url(1), { fetcher: ok });
+  const started = Date.now();
+  await assert.rejects(getJson(url(2), { fetcher: ok, timeoutMs: 1000 }), /queue is full/);
+  assert.ok(Date.now() - started < 300 && sent === 1, "refused at once: 400 ms would be left");
+  await getJson(url(3), { fetcher: ok, timeoutMs: 3000 });
+  assert.equal(sent, 2, "the refused request took no turn");
+  resetMusicbrainzGate();
+});
+
+test("an error Wikidata reports with status 200 is a failure, not an empty answer", async () => {
+  const error = (code) => async () => new Response(JSON.stringify({ error: { code } }), { status: 200 });
+  await assert.rejects(searchItems("Hades", 1, { fetcher: error("ratelimited") }), /ratelimited/);
+  await assert.rejects(entities(["Q1"], {}, { fetcher: error("internal_api_error") }));
+  assert.deepEqual(await entities(["Q1"], {}, { fetcher: error("no-such-entity") }), {}, "a deleted item is simply not there");
+});
+
+test("a maintenance page answered with status 200 does not replace a good list", async () => {
+  const { createRemoteDb, clearCaches } = await import("../plugins/kaos-machine/sources/games/util/remote-db.ts");
+  const { storedPath } = await import("../plugins/kaos-machine/core/disk-store.ts");
+  await clearCaches();
+  const lines = (text) => text.split("\n").filter((line) => line.includes(" = ")).map((line) => line.split(" = "));
+  const kinds = {
+    map: { parse: (text) => new Map(lines(text)), empty: () => new Map() },
+    object: { parse: (text) => Object.fromEntries(lines(text)), empty: () => ({}) },
+    array: { parse: lines, empty: () => [] },
+  };
+  for (const [kind, { parse, empty }] of Object.entries(kinds)) {
+    const db = createRemoteDb({ name: `bad-page-${kind}`, urls: ["https://example.test/list.txt"], parse, empty });
+    const good = await db.load(async () => new Response("A1 = Game"));
+    const old = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+    await utimes(storedPath(`bad-page-${kind}`), old, old);
+    db.reset();
+    await db.load(async () => new Response("<html>Site under maintenance</html>"));
+    await db.settled();
+    assert.deepEqual(db.known(), good, kind);
+    db.reset();
+    assert.deepEqual(await db.load(async () => { throw new Error("offline"); }), good, `${kind}: the file on disk is still the good one`);
+  }
 });
 
 test("a stored list is zstd on disk and reads back as the same text", async () => {

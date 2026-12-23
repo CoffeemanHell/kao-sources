@@ -120,7 +120,9 @@ export const createList = <T>({ name, download, parse, shared = false }: ListOpt
 
 type DbOptions<T> = { name: string; urls: string[]; parse(text: string): T; empty(): T; shared?: boolean };
 
-/** A list that is one file: the first of `urls` that answers. */
+const isEmptyList = (value: unknown) => (value instanceof Map ? value.size : Object.keys(value as object).length) === 0;
+
+/** A list that is one file: the first of `urls` that answers with one. */
 export const createRemoteDb = <T>({ name, urls, parse, empty, shared }: DbOptions<T>) => {
   const download = async (fetcher: Fetch | null) => {
     for (const url of urls) {
@@ -131,8 +133,10 @@ export const createRemoteDb = <T>({ name, urls, parse, empty, shared }: DbOption
           maxBytes: MAX_DB_BYTES,
           headers: { Accept: "*/*" },
         });
-        if (response.ok) return { text: response.text, value: parse(response.text) };
-        debug(`${name}: HTTP ${response.status} for ${url}`);
+        const value = response.ok ? parse(response.text) : null;
+        // A maintenance page answered with 200 parses to nothing: the old list stays.
+        if (value !== null && !isEmptyList(value)) return { text: response.text, value };
+        debug(`${name}: HTTP ${response.status}${response.ok ? " without a list" : ""} for ${url}`);
       } catch (error) {
         debug(`${name}: could not load ${url}:`, error);
       }

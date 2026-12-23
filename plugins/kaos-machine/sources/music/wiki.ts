@@ -5,6 +5,7 @@ import { sameWords, words } from "../../core/match.ts";
 import {
   articleSummary, claimIds, entities, isQid, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Entity,
 } from "../../core/wikidata.ts";
+import type { MusicQuery } from "./query.ts";
 import { state, TTL } from "./state.ts";
 
 export type Summary = { text: string; url: string };
@@ -69,11 +70,11 @@ const LABEL_LANGUAGES = "en|mul";
 const nameOf = (item: Entity | undefined, fallback = "") => String(item?.labels?.en?.value ?? item?.labels?.mul?.value ?? fallback);
 
 /** Items labelled exactly `text`, the most linked first: Lennon's "Imagine", not Ariana Grande's. */
-const labelled = async (text: string, fetcher?: Fetch): Promise<Entity[]> => {
-  const hits: any[] = (await wikidata({ action: "wbsearchentities", search: text, language: "en", uselang: "en", type: "item", limit: SEARCH_LIMIT }, { fetcher }))?.search ?? [];
+const labelled = async (text: string, fetcher?: Fetch, timeoutMs?: number): Promise<Entity[]> => {
+  const hits: any[] = (await wikidata({ action: "wbsearchentities", search: text, language: "en", uselang: "en", type: "item", limit: SEARCH_LIMIT }, { fetcher, timeoutMs }))?.search ?? [];
   const ids = hits.filter((hit) => sameWords(String(hit?.match?.text ?? hit?.label ?? ""), text)).map((hit) => hit?.id).filter(isQid);
   if (!ids.length) return [];
-  const items = await entities(ids, { props: "claims|sitelinks|labels", languages: LABEL_LANGUAGES }, { fetcher });
+  const items = await entities(ids, { props: "claims|sitelinks|labels", languages: LABEL_LANGUAGES }, { fetcher, timeoutMs });
   return ids.map((id) => items[id]).filter((item): item is Entity => Boolean(item)).toSorted((a, b) => fame(b) - fame(a));
 };
 
@@ -84,14 +85,31 @@ export const wikiArtist = (name: string, fetcher?: Fetch): Promise<WikiArtist | 
     return item ? { mbid: stringClaim(item, "P434"), name: nameOf(item, name) } : null;
   }, TTL.wiki);
 
+const isSong = (item: Entity) => claimIds(item.claims?.P31).some((type) => SONG_TYPES.has(type)) && claimIds(item.claims?.P175).length > 0;
+
+/** How long a search waits for musicNamed. Its requests end then too: they would keep Wikimedia slots from the cards. */
+export const NAME_MS = 1500;
+
+/**
+ * What the best-known music with exactly this name is: a song ("your song") or an artist or album ("roxy music", "the
+ * black album"); null when Wikidata has none. Songs first: a single has a release group (P436) too.
+ */
+export const musicNamed = (name: string, fetcher?: Fetch): Promise<MusicQuery["kind"] | null> =>
+  cachedIn(state.disk, `wd:named:${name.toLowerCase()}`, async () => {
+    for (const item of await labelled(name, fetcher, NAME_MS)) {
+      if (isSong(item)) return "track";
+      if (["P434", "P436"].some((property) => MBID.test(stringClaim(item, property)))) return "plain";
+    }
+    return null;
+  }, TTL.wiki);
+
 /**
  * Who first performed the best-known song with this title (its first performer, P175), with their MusicBrainz id;
  * null when Wikidata has no such song. MusicBrainz cannot tell: its search ranks by text, and covers outnumber the original.
  */
 export const songArtist = (title: string, fetcher?: Fetch): Promise<WikiArtist | null> =>
   cachedIn(state.disk, `wd:song:${title.toLowerCase()}`, async () => {
-    const song = (await labelled(title, fetcher)).find((item) =>
-      claimIds(item.claims?.P31).some((type) => SONG_TYPES.has(type)) && claimIds(item.claims?.P175).length);
+    const song = (await labelled(title, fetcher)).find(isSong);
     const performer = claimIds(song?.claims?.P175)[0];
     if (!performer) return null;
     const artist = (await entities([performer], { props: "claims|labels", languages: LABEL_LANGUAGES }, { fetcher }))[performer];

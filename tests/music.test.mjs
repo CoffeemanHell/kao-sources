@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
 import { bare, music } from "../plugins/kaos-machine/sources/music/index.ts";
 import { renderAlbum, renderArtist } from "../plugins/kaos-machine/sources/music/render.ts";
-import { wikidataOf, wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
+import { musicNamed, wikidataOf, wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -425,7 +425,7 @@ test("review fixes: namesakes, release ids, ISRC only for lyrics, clock rounding
 test("review fixes: Navidrome failures are retried soon, answers stay in this process, a new account starts fresh", async () => {
   freshMusic(ND);
   assert.equal(await ndCover("al-9", navidromeStub({ mode: "down" }).fetcher), "");
-  const kept = await musicState.memory.get(`nd:${musicState.navidromeGeneration}:cover:al-9`);
+  const kept = await musicState.covers.get(`nd:${musicState.navidromeGeneration}:cover:al-9`);
   assert.ok(kept.freshUntil - Date.now() <= 60_000, "a failed cover is kept a minute (error), not a day");
 
   const namespaces = [];
@@ -459,6 +459,24 @@ test("review fixes: Navidrome failures are retried soon, answers stay in this pr
   const second = navidromeStub();
   await ndSearch("radiohead", "plain", second.fetcher);
   assert.equal(new URL(second.log[0]).searchParams.get("u"), "someone-else");
+});
+
+test("Navidrome covers stay in memory for a day at most, and only the last few", async () => {
+  const degoog = createStore(null, "ext:kaos-machine:music-covers", 60_000);
+  freshMusic();
+  initMusic(() => degoog);
+  configureMusic(ND);
+  const { fetcher } = navidromeStub();
+  for (let i = 0; i < 40; i++) await ndCover(`al-${i}`, fetcher);
+  const entry = (i) => musicState.covers.get(`nd:${musicState.navidromeGeneration}:cover:al-${i}`);
+  assert.equal(await entry(0), null, "a cover can be megabytes: the oldest went");
+  const last = await entry(39);
+  assert.ok(last.freshUntil - Date.now() <= 24 * 3600_000 && last.staleUntil === undefined, "no week as a stand-in");
+  await degoog.clear();
+  assert.equal(await entry(39), null, "degoog's clear cache empties them too");
+  await ndCover("al-39", fetcher);
+  configureMusic({ ...ND, navidromeUser: "someone-else" });
+  assert.equal(await musicState.covers.get(`nd:${musicState.navidromeGeneration - 1}:cover:al-39`), null, "another account: its covers go");
 });
 
 test("review fixes: a clear whose file removal fails stays pending and is tried again", async () => {
@@ -956,6 +974,82 @@ test("song search: Wikidata's best-known song names the original artist, though 
     : make(false)(url, init));
   const [mine] = await music.tabs(query("music imagine"), { fetch: owner, signProxyUrl: signed });
   assert.equal(mine.ref.id, "nd-take", "the owner's own take of the original's artist: its MBID, not the original's");
+});
+
+test("a music word that is part of the name stays in the search", async () => {
+  const [ROXY, BLACK, ELTON] = ["331ce348-1b08-40b9-8ed7-0763b92bd003", "9d3a4bb8-0000-4000-8000-000000000001", "b83bc61f-8451-4a5d-8b8e-7e9ed295e822"];
+  const wiki = wikidataStub({
+    labels: { "roxy music": ["Q1"], "the black album": ["Q2"], "your song": ["Q3"] },
+    items: {
+      Q1: { claims: { P434: [claim(ROXY)] }, labels: { en: { value: "Roxy Music" } }, sitelinks: sitelinks(9) },
+      Q2: { claims: { P436: [claim(BLACK)] }, labels: { en: { value: "The Black Album" } }, sitelinks: sitelinks(9) },
+      // A single has a release group too: the song counts.
+      Q3: { claims: { P31: [claim({ id: "Q134556" })], P175: [claim({ id: "Q4" })], P436: [claim(BLACK)] }, sitelinks: sitelinks(9) },
+      Q4: { claims: { P434: [claim(ELTON)] }, labels: { en: { value: "Elton John" } } },
+    },
+  });
+  let wikiUp = true;
+  const fetch = async (url) => {
+    const u = String(url);
+    if (isWikidata(u)) return wikiUp ? wiki(u) : new Response("", { status: 503 });
+    const asked = (new URL(u).searchParams.get("query") ?? "").toLowerCase();
+    const answer = (body) => new Response(JSON.stringify(body));
+    if (u.includes("/ws/2/artist?")) return answer({ artists: asked.includes("roxy music") ? [{ id: ROXY, name: "Roxy Music", tags: [{ name: "rock", count: 1 }] }] : [] });
+    if (u.includes("/ws/2/release-group?")) return answer({ "release-groups": asked.includes("the black album") ? [{ id: BLACK, title: "The Black Album", "primary-type": "Album" }] : [] });
+    if (u.includes("/ws/2/recording?")) return answer({ recordings: asked.includes("creep") ? [{ id: "creep", title: "Creep", "artist-credit": [{ name: "Radiohead", artist: { id: RADIOHEAD } }] }] : [] });
+    return new Response("", { status: 404 });
+  };
+  freshMusic({ minListeners: "0", showLyrics: "false" });
+  await musicState.disk.clear();
+  const labels = async (raw) => (await music.tabs(query(raw), { fetch, signProxyUrl: signed })).map((tab) => tab.label.toLowerCase());
+  assert.deepEqual(await labels("roxy music"), ["roxy music (artist)"]);
+  assert.deepEqual(await labels("the black album"), ["the black album (album)"]);
+  assert.deepEqual(await labels("your song"), ["your song (song)"]);
+  assert.deepEqual(await labels("creep song"), ["creep (song)"], "no such name: the word says what is looked for");
+  wikiUp = false;
+  await musicState.disk.clear();
+  assert.deepEqual(await labels("creep song"), ["creep (song)"], "nor is a failed check in the way");
+});
+
+test("a whole name without a card leaves time for the search without its music word", async () => {
+  const wiki = wikidataStub({
+    labels: { "the black album": ["Q2"], "roxy music": ["Q2"] },
+    items: { Q2: { claims: { P436: [claim("9d3a4bb8-0000-4000-8000-000000000001")] }, sitelinks: sitelinks(9) } },
+  });
+  const owned = {
+    "the black": { album: [{ id: "al-7", name: "The Black", artist: "Someone", year: 2001 }] },
+    roxy: { song: [{ id: "so-7", title: "Roxy", artist: "Someone", album: "One", year: 2001, duration: 100 }] },
+  };
+  let asked = 0;
+  const fetch = async (url) => {
+    const { hostname, searchParams } = new URL(String(url));
+    if (isWikidata(String(url))) {
+      // Quick for the name (two requests), slow for all that follows.
+      if (++asked > 2) await sleep(900);
+      return wiki(url);
+    }
+    if (hostname !== "nd.example.test") return new Promise(() => {}); // MusicBrainz and the others never answer
+    await sleep(100);
+    return ndOk({ searchResult3: owned[searchParams.get("query")] ?? {} });
+  };
+  for (const [raw, label] of [["the black album", /^The Black \(/], ["roxy music", /^Roxy \(/]]) {
+    asked = 0;
+    freshMusic({ ...ND, showLyrics: "false" });
+    forgetHostFailures();
+    await musicState.disk.clear();
+    const started = Date.now();
+    const [tab] = await music.tabs(query(raw), { fetch, signProxyUrl: signed }, undefined, 1600);
+    assert.match(tab?.label ?? "", label, raw);
+    assert.ok(Date.now() - started < 1800, `${Date.now() - started} ms`);
+  }
+  forgetHostFailures();
+});
+
+test("the check for a whole name gives its Wikimedia slot back when the search stops waiting for it", async () => {
+  await musicState.disk.clear();
+  const started = Date.now();
+  assert.equal(await musicNamed("some song", () => new Promise(() => {})), null);
+  assert.ok(Date.now() - started < 1700, `${Date.now() - started} ms`);
 });
 
 test("plain search: a busy MusicBrainz artist search falls back on Wikidata; artist and album named together skip the threshold", async () => {

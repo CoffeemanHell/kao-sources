@@ -24,10 +24,12 @@ const findTabs = async (query: string, context: Ctx): Promise<GameTab[]> => {
   if (analysis.kind === "console") {
     return renderNameSearch(analysis, fetcher, context, { minReviews, intent: true, hinted: true, until });
   }
+  // "spy game" also finds the game Spy: not the searched name, so the film Spy Game replaces it.
+  const found = (tabs: GameTab[], withoutGameWord: boolean) => (withoutGameWord ? tabs.map((tab) => ({ ...tab, otherName: true })) : tabs);
   for (const name of analysis.names) {
     const plain = { minReviews, intent: name.intent, until };
     const tabs = await renderNameSearch({ ...name, platforms: ALL_PLATFORMS }, fetcher, context, plain);
-    if (tabs.length) return tabs;
+    if (tabs.length) return found(tabs, name.intent);
   }
   // No PC game: console-only games by exact name, from the local databases.
   for (const name of analysis.names) {
@@ -36,7 +38,7 @@ const findTabs = async (query: string, context: Ctx): Promise<GameTab[]> => {
     if (!name.intent && oneWord && name.key.length < CONSOLE_PLAIN_MIN_KEY) continue;
     const plain = { minReviews, intent: name.intent, until };
     const tabs = await renderNameSearch({ ...name, platforms: CONSOLE_PLAIN_PLATFORMS }, fetcher, context, plain);
-    if (tabs.length) return tabs;
+    if (tabs.length) return found(tabs, name.intent);
   }
   return [];
 };
@@ -64,7 +66,8 @@ export const games: Source = {
     }
   },
 
-  wants: (q: Query) => analyzeQuery(q.raw) !== null,
+  // Every ISBN is a book's: without this the book, a fallback, would wait for Steam's answer first.
+  wants: (q: Query) => q.isbn === null && analyzeQuery(q.raw) !== null,
 
   // Nintendo disc IDs look like words now and then ("BAKE01"): other sources still answer.
   exclusive: (q: Query) => {
@@ -77,7 +80,7 @@ export const games: Source = {
       const found = await withTimeout(findTabs(q.raw, context ?? {}), CARD_TIMEOUT_MS);
       const ids = analyzeQuery(q.raw)?.kind === "ids";
       // Ids rank first; name tabs keep their own order just under an exact movie match.
-      return found.map((tab, rank) => ({ label: tab.label, html: tab.panel, score: ids ? 1 : 0.99 - rank / 100, subtitleOnly: tab.subtitleOnly }));
+      return found.map((tab, rank) => ({ label: tab.label, html: tab.panel, score: ids ? 1 : 0.99 - rank / 100, otherName: tab.otherName }));
     } catch (error) {
       debug(`game search failed for "${q.raw}":`, error);
       return [];

@@ -13,9 +13,9 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { isMusician, songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
+import { isMusician, musicNamed, NAME_MS, songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
-import { parseMusicQuery } from "./query.ts";
+import { parseMusicQuery, type MusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
 import { configureMusic, DEFAULT_MIN_LISTENERS, initMusic, state } from "./state.ts";
 
@@ -244,8 +244,9 @@ const originalOf = async (title: string, singles: Recording[], known: WikiArtist
 };
 
 const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+  const searchBy = until - Math.min(FALLBACK_MS, (until - Date.now()) / 2);
   const [singles, nd, known] = await Promise.all([
-    optional(searchSingles(title, ctx?.fetch), until - FALLBACK_MS), optional(ndSearch(title, "track", ctx?.fetch), until - FALLBACK_MS).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
+    optional(searchSingles(title, ctx?.fetch), searchBy), optional(ndSearch(title, "track", ctx?.fetch), searchBy).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
   ]);
   const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => sameWords(r.title, title)), known, ctx, until) : [];
   // Neither names the original (an album track, only live, or a busy MusicBrainz): the most listened-to of
@@ -304,8 +305,16 @@ export const music: Source = {
   async tabs(q: Query, ctx: Ctx, _t?: unknown, ms = MUSIC_BUDGET_MS) {
     const parsed = parseMusicQuery(q.raw);
     if (!parsed) return [];
+    const until = Date.now() + ms;
+    const find = ({ kind, title }: MusicQuery, by: number) => (kind === "plain" ? plainTabs(title, ctx, by - Date.now()) : trackTabs(title, ctx, by));
     try {
-      return parsed.kind === "plain" ? await plainTabs(parsed.title, ctx, ms) : await trackTabs(parsed.title, ctx, Date.now() + ms);
+      // "roxy music", "the black album", "your song": the music word is part of the name.
+      const whole = q.raw.trim().replaceAll(/\s+/g, " ");
+      const named = parsed.title === whole ? null : await optional(musicNamed(whole, ctx?.fetch), Date.now() + Math.min(NAME_MS, ms / 2));
+      // A name whose card does not come (too few listeners, a busy MusicBrainz) leaves the other search its time.
+      const wholeBy = until - Math.min(FALLBACK_MS, (until - Date.now()) / 2);
+      const tabs = named ? await find({ kind: named, title: whole }, wholeBy) : [];
+      return tabs.length ? tabs : await find(parsed, until);
     } catch (error) {
       debug("music:", error);
       return [];

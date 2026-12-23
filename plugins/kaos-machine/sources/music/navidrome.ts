@@ -18,7 +18,7 @@ export type NdFound = { artists: NdArtist[]; albums: NdAlbum[]; songs: NdSong[] 
 const NOTHING: NdFound = Object.freeze({ artists: [], albums: [], songs: [] }) as NdFound;
 const SEARCH_COUNT = "5";
 // The original image, inlined (its URL carries the token). One past the cap is asked for again at FALLBACK_SIZE px:
-// every byte sits in the page's HTML and in memory for a day.
+// every byte sits in the page's HTML and in memory (the last covers, for a day).
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const FALLBACK_SIZE = "1200";
 const TIMEOUT_MS = 4000;
@@ -102,9 +102,10 @@ export const ndLyrics = async (song: NdSong, fetcher?: Fetch): Promise<string> =
 
 /** The cover as a data: URI: a getCoverArt URL carries the token, so it is never handed to the image proxy. */
 export const ndCover = async (coverArt: string, fetcher?: Fetch): Promise<string> => {
-  if (!coverArt) return "";
-  return (await remember(`cover:${coverArt}`, async () =>
-    (await coverOnce(coverArt, null, fetcher)) ?? (await coverOnce(coverArt, FALLBACK_SIZE, fetcher)) ?? "")) ?? "";
+  if (!coverArt || !state.navidrome) return "";
+  const load = async () => (await coverOnce(coverArt, null, fetcher)) ?? (await coverOnce(coverArt, FALLBACK_SIZE, fetcher)) ?? "";
+  // "miss": a found answer would stay a week longer as a stand-in, and covers are too big for that.
+  return (await cachedIn(state.covers, `nd:${state.navidromeGeneration}:cover:${coverArt}`, load, TTL.navidrome, () => "miss")) ?? "";
 };
 
 /** The cover at `size` (null: the original) as a data: URI; null when it is over the cap, "" when there is none. */

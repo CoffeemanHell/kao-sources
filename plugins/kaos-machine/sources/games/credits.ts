@@ -1,4 +1,5 @@
 import { cached } from "./util/cache.ts";
+import { decode } from "../../core/html.ts";
 import { getJson } from "../../core/http.ts";
 import { TTL } from "./state.ts";
 import type { Fetch } from "./types.ts";
@@ -13,6 +14,9 @@ const INFOBOX_ROLES = ["director", "producer", "artist"] as const;
 
 /** Names shown per role; the Wikidata lookup asks for no more than these. */
 export const MAX_CREDIT_NAMES = 3;
+
+/** Templates that only format or link their first value: "{{ill|Yoko Taro|ja|…}}", "{{nowrap|Yosuke Saito}}". */
+const TEXT_TEMPLATE = /^(ill|interlanguage link|nowrap|nobr|nihongo)$/i;
 
 const LIST_TEMPLATE = /^(ubl|ubil|unbulleted list|unbulleted|plainlist|plain list|flatlist|hlist|bulleted list)$/i;
 
@@ -116,30 +120,36 @@ const unlinked = (value: string) =>
 
 /**
  * Templates, innermost first, in one pass: a list becomes lines, anything else (efn, notes) goes; an
- * unclosed one stays. Each template keeps its name and body apart, so nothing is split twice.
+ * unclosed one stays. Each template keeps its name and values apart, so nothing is split twice.
  */
-type Frame = { name: string; body: string; piped: boolean };
+type Frame = { name: string; values: string[] };
 
 const addTo = (frame: Frame, text: string) => {
-  if (frame.piped) frame.body += text;
+  if (frame.values.length) frame.values[frame.values.length - 1] += text;
   else frame.name += text;
 };
 
-/** What a closed template leaves: a list's items as lines, anything else nothing. */
-const closedText = (frame: Frame) => (LIST_TEMPLATE.test(frame.name.trim()) ? `\n${frame.body}\n` : "");
+/** What a closed template leaves: a list's items as lines, a formatted name as it is, anything else nothing. */
+const closedText = ({ name, values }: Frame) => {
+  if (LIST_TEMPLATE.test(name.trim())) return `\n${values.join("\n")}\n`;
+  if (!TEXT_TEMPLATE.test(name.trim())) return "";
+  // The value named 1, else the first unnamed one: "lt=…" and "2=ja" are options.
+  const first = values.find((value) => /^\s*1\s*=/.test(value)) ?? values.find((value) => value.trim() && !/^\s*\w+\s*=/.test(value));
+  return (first ?? "").replace(/^\s*1\s*=/, "");
+};
 
 /** An unclosed template, given back as text. */
-const unclosedText = (frame: Frame) => "{{" + frame.name + (frame.piped ? "|" + frame.body : "");
+const unclosedText = ({ name, values }: Frame) => "{{" + name + (values.length ? "|" + values.join("\n") : "");
 
 const withoutTemplates = (value: string) => {
   const outer: Frame[] = [];
   // The text around the templates: no name, and its pipes stay pipes.
-  let frame: Frame = { name: "", body: "", piped: true };
+  let frame: Frame = { name: "", values: [""] };
   for (let i = 0; i < value.length; i++) {
     const pair = value.slice(i, i + 2);
     if (pair === "{{") {
       outer.push(frame);
-      frame = { name: "", body: "", piped: false };
+      frame = { name: "", values: [] };
       i++;
     } else if (pair === "}}" && outer.length) {
       const done = frame;
@@ -147,9 +157,8 @@ const withoutTemplates = (value: string) => {
       addTo(frame, closedText(done));
       i++;
     } else if (value[i] === "|" && outer.length) {
-      // The first pipe ends the name; the others part list items.
-      addTo(frame, frame.piped ? "\n" : "");
-      frame.piped = true;
+      // The first pipe ends the name; the others part the values.
+      frame.values.push("");
     } else {
       addTo(frame, value[i]);
     }
@@ -159,14 +168,14 @@ const withoutTemplates = (value: string) => {
     frame = outer.pop() as Frame;
     addTo(frame, unclosedText(open));
   }
-  return frame.body;
+  return frame.values[0];
 };
 
 /** "{{ubl|[[Shigenori Soejima]]|Mumon Usuda (''Royal'')}}{{efn|…}}" → ["Shigenori Soejima", "Mumon Usuda"]. */
 const namesIn = (value: string) => {
   const text = withoutTemplates(unlinked(value));
   const names = text.split(/\n|<br\s*\/?>|,/i).map((item) =>
-    item
+    decode(item)
       .replace(/\([^()]*\)/g, "") // "(Wii)", "(''Royal'')": platform and edition notes
       .replaceAll("''", "")
       .replace(/^[\s*]+/, "")

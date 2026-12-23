@@ -95,10 +95,10 @@ test("a less famous actor gets a card for a full name and a known title, after t
   let films = [];
   let votes = 400;
   let up = true;
-  let searched = "";
+  let searched = [];
   const fetch = async (url) => {
     const u = new URL(url);
-    if (u.pathname.endsWith("/search/multi")) return (searched = u.searchParams.get("query")), json({ results: [...people, ...films] });
+    if (u.pathname.endsWith("/search/multi")) return searched.push(u.searchParams.get("query")), json({ results: [...people, ...films] });
     if (u.pathname.includes("/search/")) return json({ results: [] });
     if (!u.pathname.includes("/person/")) return json({ ...films[0], credits: { cast: [] } });
     return up ? json({ movie_credits: { cast: [{ id: 5, title: "Eşkıya", release_date: "1996-11-29", vote_count: votes }] } }) : new Response("busy", { status: 503 });
@@ -115,7 +115,8 @@ test("a less famous actor gets a card for a full name and a known title, after t
   assert.deepEqual(await labels("Şener"), [], "one word is not a full name");
   for (const raw of ["Şener Şen filmleri", "Şener Şen movies", "Şener Şen filmografisi"]) {
     assert.deepEqual(await labels(raw), ["Şener Şen"], raw);
-    assert.equal(searched, "Şener Şen", raw);
+    // The whole text too: it could be a title ("Cast Away").
+    assert.deepEqual(searched.splice(0).slice(-2), ["Şener Şen", raw]);
   }
 
   votes = 3;
@@ -338,6 +339,78 @@ test("a TMDB id cannot break out of the season link", async () => {
   const [tab] = await tmdb.tabs({ raw: "dark", isbn: null, bookTitle: null }, { fetch });
   assert.match(tab.html, /tmdb-season-link/);
   assert.doesNotMatch(tab.html, /" onmouseover="/);
+});
+
+/** TMDB answers by search text; every details request gives a cast list. */
+const bySearch = (answers, asked = []) => async (url) => {
+  const u = new URL(url);
+  asked.push(u.pathname);
+  if (u.pathname.endsWith("/search/multi")) return json({ results: answers[u.searchParams.get("query").toLowerCase()] ?? [] });
+  return json({ credits: { cast: [] }, cast: [{ id: 5, name: "An Actor", character: "Lead" }] });
+};
+const labelsFor = async (raw, fetch) => (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch })).map((t) => t.label);
+
+test("a helper word that is part of the name stays in the search", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const item = (id, media_type, title, popularity, vote_count, extra) => ({ id, media_type, [media_type === "tv" ? "name" : "title"]: title, popularity, vote_count, ...extra });
+  const castAway = item(1, "movie", "Cast Away", 20, 12000);
+  const fetch = bySearch({
+    "cast away": [castAway], away: [item(2, "tv", "Away", 12, 700)],
+    "trailer park boys": [item(3, "tv", "Trailer Park Boys", 30, 600)],
+    "truman show": [item(4, "movie", "The Truman Show", 40, 19000)],
+    "dune movie": [item(5, "movie", "Dune Movie", 0.1, 2), item(6, "movie", "Dune", 90, 13000)], dune: [item(6, "movie", "Dune", 90, 13000)],
+  });
+  assert.deepEqual(await labelsFor("cast away", fetch), ["Cast Away (Movie)"]);
+  assert.deepEqual(await labelsFor("trailer park boys", fetch), ["Trailer Park Boys (TV)"]);
+  assert.deepEqual(await labelsFor("truman show", fetch), ["The Truman Show (Movie)"], "typed without its article");
+  assert.deepEqual(await labelsFor("dune movie", fetch), ["Dune (Movie)"], "an unknown film of the whole text does not hide the one asked for");
+});
+
+test("one of a search's two requests failing leaves the other's answer", async () => {
+  const film = (id, title, vote_count) => ({ id, media_type: "movie", title, popularity: 90, vote_count });
+  let failing = [];
+  const answers = bySearch({ "dune movie": [film(6, "Dune", 13000)], dune: [film(6, "Dune", 13000)], "cast away": [film(1, "Cast Away", 12000)], away: [film(2, "Away", 900)] });
+  const fetch = async (url) => (failing.includes(new URL(url).searchParams.get("query")) ? new Response("", { status: 503 }) : answers(url));
+  const labels = async (raw, ...down) => {
+    const entries = new Map();
+    tmdb.init({ useCache: () => ({ get: async (k) => entries.get(k) ?? null, set: async (k, v) => void entries.set(k, v) }) });
+    tmdb.configure({ apiKey: "k" });
+    failing = down;
+    return [await labelsFor(raw, fetch), entries.size ? "kept" : "asked again"];
+  };
+  assert.deepEqual(await labels("dune movie", "dune movie"), [["Dune (Movie)"], "asked again"]);
+  assert.deepEqual(await labels("cast away", "away"), [["Cast Away (Movie)"], "asked again"]);
+  assert.deepEqual(await labels("dune movie", "dune", "dune movie"), [[], "asked again"], "no answer is not \"no such film\"");
+  assert.deepEqual(await labels("dune movie"), [["Dune (Movie)"], "kept"]);
+});
+
+test("'X cast' finds a title that holds a helper word itself", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const fetch = bySearch({
+    "truman show": [{ id: 4, media_type: "movie", title: "The Truman Show", popularity: 40, vote_count: 19000 }],
+    truman: [{ id: 9, media_type: "movie", title: "Truman", popularity: 20, vote_count: 900 }],
+  });
+  assert.deepEqual(await labelsFor("truman show cast", fetch), ["The Truman Show"]);
+  assert.deepEqual(await labelsFor("truman cast", fetch), ["Truman"]);
+});
+
+test("'X cast' shows the cast of a film or show of that name only", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const asked = [];
+  const fetch = bySearch({
+    static: [{ id: 1, media_type: "tv", name: "Static Shock 1981", popularity: 1, vote_count: 1 }],
+    "tom hanks": [{ id: 31, media_type: "person", name: "Tom Hanks", popularity: 80 }],
+    eşkıya: [{ id: 2, media_type: "movie", title: "Eşkıya", popularity: 2, vote_count: 400 }],
+    obscure: [{ id: 3, media_type: "movie", title: "Obscure", popularity: 2, vote_count: 4 }],
+  }, asked);
+  assert.deepEqual(await labelsFor("static cast", fetch), [], "another name");
+  assert.deepEqual(await labelsFor("tom hanks cast", fetch), [], "a person has no cast");
+  assert.deepEqual(await labelsFor("obscure cast", fetch), [], "too few votes");
+  assert.deepEqual(asked.filter((path) => !path.endsWith("/search/multi")), [], "nothing else was asked for");
+  assert.deepEqual(await labelsFor("eşkıya cast", fetch), ["Eşkıya"], "its exact name and enough votes: popularity does not matter");
 });
 
 test("keyword patterns are built once per translator and again when a locale loads", async () => {

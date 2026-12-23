@@ -2,9 +2,10 @@ export type Ref = { type: string; id: string };
 
 /**
  * `noMusician`: an artist card for someone who is no musician; a person card of that search replaces it.
- * `subtitleOnly`: a game with the searched name only after its colon; a film or show of that name (`namesake`) replaces it.
+ * `otherName`: a game with only part of its name searched for ("Wargame: Red Dragon"), or named by only part of the
+ * search ("Spy" for "spy game"); a film or show of the searched name (`namesake`) replaces it.
  */
-export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean; subtitleOnly?: boolean; namesake?: boolean };
+export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean; otherName?: boolean; namesake?: boolean };
 
 export type Query = { raw: string; isbn: string | null; bookTitle: string | null };
 

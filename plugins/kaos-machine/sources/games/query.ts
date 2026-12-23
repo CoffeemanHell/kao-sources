@@ -5,11 +5,6 @@ import { CONSOLES } from "./platforms.ts";
 import { DEFAULT_SETTINGS, state } from "./state.ts";
 import type { Console, Platform, Target } from "./types.ts";
 
-const PS3_PREFIXES = new Set([
-  "BLES", "BLUS", "BCES", "BCUS", "BLJM", "BLAS", "BLKS", "BCJS", "BCAS",
-  "NPEB", "NPUB", "NPJB", "NPAB", "NPHB", "NPMB", "NPRB", "NPEG", "NPUG",
-]);
-
 const PS2_PREFIXES = new Set([
   "ALCH", "CPCS", "FVGK", "GUST", "GWS", "PAPX", "PBGP", "PBPX", "PCPX", "PDPX", "PSXC",
   "PUPX", "SCAJ", "SCCS", "SCED", "SCES", "SCKA", "SCPM", "SCPN", "SCPS", "SCUS", "SLAJ",
@@ -27,10 +22,12 @@ const identifyNintendo = (text: string): Target | null => {
   return match && /\d/.test(match[2]) ? { platform: NINTENDO_SYSTEMS[match[1]], id: text } : null;
 };
 
-const ID_RULES: { platform: Console; prefixes: Set<string>; pattern: RegExp; join(p: string, n: string): string }[] = [
+const ID_RULES: { platform: Console; prefixes?: Set<string>; pattern: RegExp; join(p: string, n: string): string }[] = [
   { platform: "ps2", prefixes: PS2_PREFIXES, pattern: /^([A-Z]{3,4})-?(\d{4,5})$/, join: (p: string, n: string) => `${p}-${n}` },
   { platform: "ps4", prefixes: PS4_PREFIXES, pattern: /^([A-Z]{4})-?(\d{5})$/, join: (p: string, n: string) => `${p}${n}` },
-  { platform: "ps3", prefixes: PS3_PREFIXES, pattern: /^([A-Z]{4})-?(\d{5})$/, join: (p: string, n: string) => `${p}${n}` },
+  // Discs are BC.. and BL.. (XC.. some of Sony's own), downloads NP..: the third letter is the region, the fourth one
+  // of those GameTDB lists. "BLOB12345" is no id: an id keeps the other sources from answering.
+  { platform: "ps3", pattern: /^(B[CL][AEJKU][ABDMNSTX]|NP[AEHIJKMRU][A-Z]|XC[EU]S)-?(\d{5})$/, join: (p: string, n: string) => `${p}${n}` },
 ];
 
 const MAX_TARGETS = 4;
@@ -83,7 +80,7 @@ export const identify = (query: unknown): Target | null => {
   if (text.length < 6 || text.length > 16) return null;
   for (const rule of ID_RULES) {
     const match = rule.pattern.exec(text);
-    if (match && rule.prefixes.has(match[1])) {
+    if (match && (rule.prefixes?.has(match[1]) ?? true)) {
       return { platform: rule.platform, id: rule.join(match[1], match[2]) };
     }
   }
