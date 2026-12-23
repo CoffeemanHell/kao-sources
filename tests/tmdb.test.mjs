@@ -172,7 +172,7 @@ test("a person card counts age, active years, titles and Oscars", async () => {
   tmdb.init(memory());
   tmdb.configure({ apiKey: "k" });
   const film = (id, release_date, character = "Hannibal") => ({ id, title: `Film ${id}`, release_date, vote_count: 900, character });
-  const show = (id, first_air_date, character) => ({ id, name: `Show ${id}`, first_air_date, vote_count: 900, character });
+  const show = (id, first_air_date, character, first_credit_air_date) => ({ id, name: `Show ${id}`, first_air_date, vote_count: 900, character, first_credit_air_date });
   const claim = (id, rank = "normal") => ({ rank, mainsnak: { datavalue: { value: { id } } } });
   const names = { Q1: "Academy Award for Best Actor", Q2: "Academy Awards", Q3: "Academy Honorary Award", Q4: "BAFTA Award for Best Actor" };
   let info;
@@ -197,17 +197,17 @@ test("a person card counts age, active years, titles and Oscars", async () => {
   info = {
     birthday: iso(-50, 1), place_of_birth: "Port <Talbot>", external_ids: { wikidata_id: "Q65932" },
     movie_credits: { cast: [film(1, "1968-10-26"), film(2, "1991-02-14"), film(3, "1950-01-01", "Self"), film(4, "1951-01-01", "Hannibal (archive footage)"), film(5, iso(2, 0))] },
-    tv_credits: { cast: [show(6, "2016-10-02", "Ford"), show(7, "1960-01-01", "Himself - Guest")] },
+    tv_credits: { cast: [show(6, "2016-10-02", "Ford", "2016-10-02"), show(7, "1960-01-01", "Himself - Guest", "1960-01-01"), show(8, "1951-12-24", "Quasimodo", "1982-02-04"), show(9, "1952-01-01", "Guest", null)] },
   };
   // As on Wikidata: the 1992 win twice, once without its category. 60 other prizes need a second batch.
   awards = [...Array.from({ length: 60 }, (_, i) => claim(`Q${100 + i}`)), claim("Q1"), claim("Q1"), claim("Q1", "deprecated"), claim("Q2"), claim("Q3"), claim("Q4")];
 
   wikidataUp = false;
-  assert.deepEqual((await lines()).slice(1), ["yearsActive 1968–2016", "2 films · 1 show"], "no Oscars while Wikidata is down");
+  assert.deepEqual((await lines()).slice(1), ["yearsActive 1968–2016", "2 films · 3 shows"], "no Oscars while Wikidata is down; a guest in a show from 1951 did not start then");
   wikidataUp = true;
   const [life, ...rest] = await lines();
   assert.match(life, /^born .*\(49 yearsOld\), Port &lt;Talbot&gt;$/, "the birthday is tomorrow");
-  assert.deepEqual(rest, ["yearsActive 1968–2016", "2 films · 1 show · 2 oscars"], "the answer without Oscars was not cached");
+  assert.deepEqual(rest, ["yearsActive 1968–2016", "2 films · 3 shows · 2 oscars"], "the answer without Oscars was not cached");
 
   info = { birthday: "1929-05-04", deathday: "1993-05-04", movie_credits: { cast: [film(1, "1953-08-27"), film(2, "2001-01-01")] } };
   const [dead, ...career] = await lines("Anthony  Hopkins");
