@@ -420,7 +420,7 @@ test("recognises title ids and nothing else", () => {
 });
 
 test("with plain search off, the slot triggers only when every word is a title id", () => {
-  slot.configure({ pcPlainSearch: "false" });
+  slot.configure({ pcPlainSearch: "false", showBooks: "false" });
   for (const query of ["BLUS30464", "BLUS30464 patch", "BLUS30464, BLES01807", "ps3 BLUS30464"]) {
     assert.equal(slot.trigger(query), true, query);
   }

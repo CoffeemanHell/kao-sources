@@ -3,7 +3,7 @@ import { shorten } from "../../core/html.ts";
 import type { Fetch } from "../../core/types.ts";
 import { sameWords, words } from "../../core/match.ts";
 import {
-  articleSummary, claimIds, entities, isQid, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Entity,
+  articleSummary, claimIds, entities, fame, isQid, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Entity,
 } from "../../core/wikidata.ts";
 import type { MusicQuery } from "./query.ts";
 import { state, TTL } from "./state.ts";
@@ -71,7 +71,6 @@ const SEARCH_LIMIT = "50";
 
 const stringClaim = (item: Entity | undefined, property: string) =>
   String((item?.claims?.[property]?.[0]?.mainsnak?.datavalue?.value as string | undefined) ?? "");
-const fame = (item: Entity | undefined) => Object.keys(item?.sitelinks ?? {}).length;
 // Many names now sit only in the multilingual label ("mul"), not in English.
 const LABEL_LANGUAGES = "en|mul";
 const nameOf = (item: Entity | undefined, fallback = "") => String(item?.labels?.en?.value ?? item?.labels?.mul?.value ?? fallback);

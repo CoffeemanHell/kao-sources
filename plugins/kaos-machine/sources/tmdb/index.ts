@@ -132,7 +132,8 @@ const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise
   const name = person.name || s.term;
   const html = personPanel(info, person, name, s.view, oscars ?? 0);
   const ready = Boolean(html) && (famous || known);
-  const card = (score: number) => tab(name, html ?? "", score, { type: "person", id: String(person.id) });
+  const writer = (info?.known_for_department || person.known_for_department) === "Writing";
+  const card = (score: number): Tab => ({ ...tab(name, html ?? "", score, { type: "person", id: String(person.id) }), writer });
   // A card that is ready does not wait past the deadline for the titles; without one they are all there is.
   let titles = await (ready ? optional(titlesTask, s.until) : titlesTask);
   if (!titles) return { tabs: [card(1)], complete: false };

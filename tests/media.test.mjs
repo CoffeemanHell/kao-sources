@@ -1,7 +1,7 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
+import { forgetHostFailures, resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
 import { state as musicState } from "../plugins/kaos-machine/sources/music/state.ts";
 
@@ -44,8 +44,8 @@ test("TMDB answers are cached and every request has a timeout", async () => {
 
 test("an empty answer is not cached (it may be a TMDB failure)", async () => {
   slot.init({ template: "{{content}}", useCache: memoryCache });
-  // PC game search off: only TMDB is asked.
-  slot.configure({ apiKey: "test-key", pcPlainSearch: "false" });
+  // PC game search and books (authors) off: only TMDB is asked.
+  slot.configure({ apiKey: "test-key", pcPlainSearch: "false", showBooks: "false" });
   let calls = 0;
   const fetch = async () => (calls++, new Response("rate limited", { status: 429 }));
   assert.equal((await slot.execute("dune", { fetch })).html, "");
@@ -293,9 +293,9 @@ test("a failing source does not hide the others", async () => {
   assert.match((await slot.execute("dune book", { fetch })).html, /openlibrary\.org\/works/);
 });
 
-test("without a TMDB key and PC game search a plain query asks nothing", async () => {
+test("without a TMDB key, PC game search and books a plain query asks nothing", async () => {
   slot.init({ template: "{{content}}", useCache: memoryCache });
-  slot.configure({ pcPlainSearch: "false" });
+  slot.configure({ pcPlainSearch: "false", showBooks: "false" });
   let calls = 0;
   const fetch = async () => (calls++, new Response("{}"));
   assert.equal(slot.trigger("dune"), false);
@@ -451,6 +451,8 @@ test("each category can be turned off on its own", async () => {
   assert.equal(slot.trigger("1984 book"), true);
 
   slot.configure({ apiKey: "test-key", showMovies: "false", pcPlainSearch: "false" });
+  assert.equal(slot.trigger("dune"), true, "books on: a plain name can be an author's");
+  slot.configure({ apiKey: "test-key", showMovies: "false", showBooks: "false", pcPlainSearch: "false" });
   assert.equal(slot.trigger("dune"), false);
   slot.configure({ showMusic: "true", pcPlainSearch: "false" });
   assert.equal(slot.trigger("radiohead"), true, "music on: a plain name triggers");
@@ -501,6 +503,7 @@ test("a film's meta line uses its Wikidata description in the page's language", 
 });
 
 test("a slow Wikidata description does not cost the film its card", { timeout: 25000 }, async () => {
+  forgetHostFailures(); // the lookups an earlier test left hanging count against Wikidata too
   let wikidataDown = true;
   const json = (d) => new Response(JSON.stringify(d), { headers: { "content-type": "application/json" } });
   const item = { id: 27205, media_type: "movie", title: "Inception", release_date: "2010-07-15", popularity: 90, vote_count: 9000 };
@@ -521,6 +524,7 @@ test("a slow Wikidata description does not cost the film its card", { timeout: 2
     assert.match(html, /Inception/);
     assert.match(html, /media-meta">2010 · /, "year and genres stand in for the description");
     wikidataDown = false;
+    forgetHostFailures();
     assert.match((await slot.execute("inception", { fetch, locale: "en-US" })).html, /directed by Christopher Nolan/, "the card without it was not kept");
   } finally {
     slot.configure({});
