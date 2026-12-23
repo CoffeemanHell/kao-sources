@@ -5,6 +5,7 @@ Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/
 | Search | Shows |
 | --- | --- |
 | `the silence of the lambs` | TMDB card, with the novel it is based on as a second tab |
+| `şener şen`, `tom hanks movies` | The person's biography and filmography; someone less famous needs a title that passes **Minimum votes** |
 | `9780451524935`, `kitap sefiller`, `1984 book` | Book card |
 | `the witcher 3`, `fallout 2`, `mario kart wii`, `god of war ps2` | Game card: PC from Steam (else GOG, else itch.io); the same game on consoles is one card (PC, else the newest console) with "Also on PS4 · Switch", which also names the platforms Wikidata lists (P400) |
 | `radiohead`, `ok computer` | Artist or album card from MusicBrainz |

@@ -1,8 +1,8 @@
-import { similarity, type Weights } from "../../core/match.ts";
+import { sameWords, similarity, words, type Weights } from "../../core/match.ts";
 import type { Fetch } from "../../core/types.ts";
 import { apiOrNull } from "./api.ts";
 import { state } from "./state.ts";
-import type { TmdbItem, TmdbTranslations } from "./types.ts";
+import type { TmdbDetails, TmdbItem, TmdbTranslations } from "./types.ts";
 
 export const TMDB_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 0.9 };
 const MAX_TABS = 5;
@@ -25,7 +25,7 @@ const keywordPattern = (list: string) => {
 };
 
 const MEDIA_KEYWORDS = keywordPattern(
-  "movie,film,show,series,cast,actor,actress,director,season,episode,trailer,anime,manga,tv,imdb,tmdb,netflix,hulu," +
+  "movie,movies,film,films,show,series,cast,actor,actress,director,season,episode,trailer,anime,manga,tv,imdb,tmdb,netflix,hulu," +
     "streaming,watch,rating,review,screenplay,box office,boxoffice,filmography,remake,sequel,prequel,dubbed,subbed,ost,soundtrack",
 );
 
@@ -65,6 +65,23 @@ export const confident = (query: string, result: TmdbItem | undefined, mediaInte
     (mediaIntent && sim >= 0.7 && pop >= 10)
   );
 };
+
+/**
+ * The person a search names: a famous one, else anyone with exactly this full name. TMDB's popularity is low for most
+ * actors outside Hollywood (Şener Şen); a single word is too often a title or a plain word to count without it.
+ */
+export const findPerson = (results: TmdbItem[], term: string, exact: boolean) => {
+  const people = results.filter((r) => r.media_type === "person" && r.id);
+  const famous = people.find((r) => confident(term, r, false, exact));
+  const person = famous ?? (words(term).length > 1 ? people.find((r) => sameWords(term, r.name ?? "")) : undefined);
+  return { person, famous: famous !== undefined };
+};
+
+/** Whether a person worked on a title with enough votes to show on a plain search. */
+export const hasKnownTitle = (info: TmdbDetails | null) =>
+  [info?.movie_credits, info?.tv_credits]
+    .flatMap((list) => [...(list?.cast ?? []), ...(list?.crew ?? [])])
+    .some((credit) => (credit.vote_count || 0) >= state.minVotes);
 
 const allTitles = async (r: TmdbItem, fetch?: Fetch) => {
   const data = await apiOrNull<TmdbTranslations>(`${r.media_type}/${r.id}/translations`, fetch);

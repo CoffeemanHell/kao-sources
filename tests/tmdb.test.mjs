@@ -1,5 +1,6 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { tmdb } from "../plugins/kaos-machine/sources/tmdb/index.ts";
 
@@ -83,6 +84,48 @@ test("a failed person request still shows the movie", async () => {
   };
   const tabs = await tmdb.tabs({ raw: "john carter", isbn: null, bookTitle: null }, { fetch });
   assert.deepEqual(tabs.map((t) => t.ref), [{ type: "movie", id: "3" }]);
+});
+
+test("a less famous actor gets a card for a full name and a known title, after the films of that name", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  let people = [];
+  let films = [];
+  let votes = 400;
+  let up = true;
+  let searched = "";
+  const fetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/search/multi")) return (searched = u.searchParams.get("query")), json({ results: [...people, ...films] });
+    if (u.pathname.includes("/search/")) return json({ results: [] });
+    if (!u.pathname.includes("/person/")) return json({ ...films[0], credits: { cast: [] } });
+    return up ? json({ movie_credits: { cast: [{ id: 5, title: "Eşkıya", release_date: "1996-11-29", vote_count: votes }] } }) : new Response("busy", { status: 503 });
+  };
+  const translations = { tr: { "kaos-machine-slot": { keywords: JSON.parse(readFileSync(new URL("../plugins/kaos-machine/locales/tr.json", import.meta.url), "utf8"))["kaos-machine-slot"].keywords } } };
+  const labels = async (raw) => (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch }, { translations })).map((t) => t.label);
+
+  people = [{ id: 7, media_type: "person", name: "Şener Şenol", popularity: 2 }, { id: 8, media_type: "person", name: "Şener Şen", popularity: 1.2 }];
+  up = false;
+  assert.deepEqual(await labels("şener şen"), []);
+  up = true;
+  assert.deepEqual(await labels("şener şen"), ["Şener Şen"], "a failed request was not cached as no card");
+  assert.deepEqual(await labels("Sener Sen"), ["Şener Şen"], "typed without Turkish letters");
+  assert.deepEqual(await labels("Şener"), [], "one word is not a full name");
+  for (const raw of ["Şener Şen filmleri", "Şener Şen movies", "Şener Şen filmografisi"]) {
+    assert.deepEqual(await labels(raw), ["Şener Şen"], raw);
+    assert.equal(searched, "Şener Şen", raw);
+  }
+
+  votes = 3;
+  assert.deepEqual(await labels("ŞENER ŞEN"), [], "known from nothing");
+  assert.deepEqual(await labels("Şener Şen oyuncu"), ["Şener Şen"], "unless films or actors were asked for");
+
+  votes = 400;
+  people = [{ id: 9, media_type: "person", name: "John Carter", popularity: 1 }];
+  films = [{ id: 3, media_type: "movie", title: "John Carter", popularity: 40, vote_count: 9000 }];
+  assert.deepEqual(await labels("john carter"), ["John Carter (Movie)", "John Carter"], "the film stays first");
+  votes = 3;
+  assert.deepEqual(await labels("john carter film"), ["John Carter (Movie)"], "an unknown namesake stays out");
 });
 
 test("a TMDB id cannot break out of the season link", async () => {
