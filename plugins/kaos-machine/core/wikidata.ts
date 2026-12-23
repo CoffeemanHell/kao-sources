@@ -21,8 +21,13 @@ export const claimItem = (claim: Claim | undefined) => (claim?.mainsnak?.dataval
 /** Item ids of a property's claims, anything else dropped. */
 export const claimIds = (claims: Claim[] | undefined): string[] => (claims ?? []).map(claimItem).filter(isQid);
 
-export const wikidata = (params: Record<string, string>, options: HttpOptions = {}): Promise<any> =>
-  getJson(`${WIKIDATA_API}?${new URLSearchParams({ ...params, format: "json" })}`, options);
+/** Rejects on the errors Wikidata reports with status 200 (its rate limit, a busy server); an item it does not have is no error. */
+export const wikidata = async (params: Record<string, string>, options: HttpOptions = {}): Promise<any> => {
+  const data = await getJson(`${WIKIDATA_API}?${new URLSearchParams({ ...params, format: "json" })}`, options);
+  const code = data?.error?.code;
+  if (data?.error && code !== "no-such-entity") throw new Error(`www.wikidata.org: ${code}`);
+  return data;
+};
 
 /** Items found by a search ("haswbstatement:P1733=292030 …"), best first. */
 export const searchItems = async (srsearch: string, limit: number, options?: HttpOptions): Promise<string[]> => {

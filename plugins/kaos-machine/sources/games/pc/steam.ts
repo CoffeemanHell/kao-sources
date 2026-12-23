@@ -184,6 +184,9 @@ const pcSimilarity = (query: string, name: string) => {
   return subtitleMatch ? Math.max(overlap, PC_MIN_SIMILARITY) : overlap;
 };
 
+/** "鬼谷八荒 Tale of Immortal" → "Tale of Immortal": Steam lists some games under both names. */
+const latinPart = (name: string) => (/\p{Script=Latin}/u.test(name) ? name.replaceAll(/[^\p{Script=Latin}\P{L}]+/gu, " ") : name);
+
 const isConfidentPcMatch = (similarity: number, reviews: number, { minReviews, intent }: Plain) =>
   (similarity >= 1 && reviews >= minReviews) ||
   (similarity >= PC_PREFIX_SIMILARITY && reviews >= minReviews * PC_PREFIX_REVIEW_FACTOR) ||
@@ -201,7 +204,7 @@ export const searchPc = async (
   const term = stripEdition(title.trim()).replaceAll(/\s[–—-]\s/g, " ");
   const found = (await steamSearch(term, fetcher)) ?? [];
   const ranked = found
-    .map((app) => ({ ...app, similarity: pcSimilarity(title, app.name) }))
+    .map((app) => ({ ...app, similarity: Math.max(pcSimilarity(title, app.name), pcSimilarity(title, latinPart(app.name))) }))
     .filter((app) => app.similarity >= (state.settings.pcLooseMatches ? PC_MIN_SIMILARITY : 1))
     .sort((a, b) => b.similarity - a.similarity)
     .slice(0, MAX_TABS);

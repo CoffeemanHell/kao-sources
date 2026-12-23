@@ -13,9 +13,9 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { isMusician, songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
+import { isMusician, musicNamed, songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
-import { parseMusicQuery } from "./query.ts";
+import { parseMusicQuery, type MusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
 import { configureMusic, DEFAULT_MIN_LISTENERS, initMusic, state } from "./state.ts";
 
@@ -24,6 +24,8 @@ const MUSIC_BUDGET_MS = 7000;
 // What MusicBrainz's first searches leave of it: a busy one (three tries, each after a pause) must not eat the time
 // the fallbacks (Wikidata, the other search) and the card's details need. Half of a shorter budget.
 const FALLBACK_MS = 2500;
+// For "is the whole text a name?" before the search itself, which MusicBrainz's queue makes slow enough.
+const NAME_MS = 1500;
 const NO_ND: Awaited<ReturnType<typeof ndSearch>> = { artists: [], albums: [], songs: [] };
 // The original upload, the best Cover Art Archive has; degoog's image proxy takes up to 25 MB.
 const COVER_ART = (mbid: string) => `https://coverartarchive.org/release-group/${mbid}/front`;
@@ -304,8 +306,14 @@ export const music: Source = {
   async tabs(q: Query, ctx: Ctx, _t?: unknown, ms = MUSIC_BUDGET_MS) {
     const parsed = parseMusicQuery(q.raw);
     if (!parsed) return [];
+    const until = Date.now() + ms;
+    const find = ({ kind, title }: MusicQuery) => (kind === "plain" ? plainTabs(title, ctx, until - Date.now()) : trackTabs(title, ctx, until));
     try {
-      return parsed.kind === "plain" ? await plainTabs(parsed.title, ctx, ms) : await trackTabs(parsed.title, ctx, Date.now() + ms);
+      // "roxy music", "the black album", "your song": the music word is part of the name.
+      const whole = q.raw.trim().replaceAll(/\s+/g, " ");
+      const named = parsed.title === whole ? null : await optional(musicNamed(whole, ctx?.fetch), Date.now() + Math.min(NAME_MS, ms / 2));
+      const tabs = named ? await find({ kind: named, title: whole }) : [];
+      return tabs.length ? tabs : await find(parsed);
     } catch (error) {
       debug("music:", error);
       return [];

@@ -159,6 +159,61 @@ test("a book without a Wikipedia summary is a miss, not a day-long hit", async (
   assert.equal(work[1], 6 * 60 * 60 * 1000);
 });
 
+test("a book's cover or text service that hangs costs its part, not the card", async () => {
+  const json = (d) => new Response(JSON.stringify(d));
+  const bookFetch = (hanging) => async (url) => {
+    const { hostname, pathname, searchParams } = new URL(url);
+    if (hostname === hanging) return new Promise(() => {});
+    if (hostname === "openlibrary.org" && pathname === "/search.json") return json({ docs: [{ key: "/works/OL9W", title: "Nineteen Eighty-Four", author_name: ["George Orwell"], cover_i: 5 }] });
+    if (hostname === "openlibrary.org") return json({ description: "Big Brother is watching." });
+    if (searchParams.get("list") === "search") return json({ query: { search: [{ title: "Q208460" }] } });
+    if (searchParams.get("props") === "sitelinks") return json({ entities: { Q208460: { sitelinks: { enwiki: { title: "Nineteen Eighty-Four" } } } } });
+    if (hostname === "www.wikidata.org") return json({ entities: { Q208460: { descriptions: { en: { value: "1949 novel" } } } } });
+    if (hostname === "en.wikipedia.org") return json({ type: "standard", extract: "A novel by George Orwell." });
+    return json({});
+  };
+  const q = { raw: "9780451524935", isbn: "9780451524935", bookTitle: null };
+  for (const hanging of ["inventaire.io", "www.wikidata.org"]) {
+    books.init({});
+    const started = Date.now();
+    const [tab] = await books.tabs(q, { fetch: bookFetch(hanging), locale: "en-US" }, undefined, 1000);
+    assert.ok(Date.now() - started < 1100, `${hanging}: ${Date.now() - started} ms`);
+    assert.match(tab?.html ?? "", /Big Brother is watching/, hanging);
+    if (hanging === "inventaire.io") assert.match(tab.html, /1949 novel/, "the facts still had their time");
+  }
+  // The slot tells the books, a fallback, what the other sources left of its nine seconds.
+  const { slot } = await import("../plugins/kaos-machine/index.ts");
+  slot.init({ template: "{{content}}" });
+  slot.configure({});
+  const { tabs } = books;
+  let given;
+  books.tabs = async (_q, _ctx, _t, ms) => ((given = ms), []);
+  try {
+    await slot.execute("9780451524935", { fetch: async () => json({}) });
+  } finally {
+    books.tabs = tabs;
+  }
+  assert.ok(given > 5000 && given < 9000, `${given} ms`);
+});
+
+test("a book beside its film does not wait for a hanging cover service", async () => {
+  const json = (d) => new Response(JSON.stringify(d));
+  const fetch = async (url) => {
+    const { hostname, pathname, searchParams } = new URL(url);
+    if (hostname === "inventaire.io") return new Promise(() => {});
+    if (hostname === "openlibrary.org" && pathname === "/search.json") return json({ docs: [{ key: "/works/OL8W", title: "The Silence of the Lambs", author_name: ["Thomas Harris"], isbn: ["9780312924584"] }] });
+    if (searchParams.get("srsearch") === "haswbstatement:P4947=274") return json({ query: { search: [{ title: "Q133654" }] } });
+    if (searchParams.get("action") === "wbgetclaims") return json({ claims: { P144: [{ mainsnak: { datavalue: { value: { id: "Q897685" } } } }] } });
+    if (hostname === "www.wikidata.org") return json({ entities: { Q897685: { labels: { en: { value: "The Silence of the Lambs" } }, claims: { P50: [{ mainsnak: { datavalue: { value: { id: "Q1" } } } }], P648: [{ mainsnak: { datavalue: { value: "OL24376962M" } } }] } } } });
+    return json({});
+  };
+  books.init({});
+  const started = Date.now();
+  const tab = await books.extend({ label: "", html: "", score: 1, ref: { type: "movie", id: "274" } }, { fetch });
+  assert.equal(tab?.ref.id, "/works/OL8W");
+  assert.ok(Date.now() - started < 3000, "the slot waits three seconds for it");
+});
+
 test("a book's meta line uses its Wikidata description in the page's language", async () => {
   const json = (d) => new Response(JSON.stringify(d));
   const fetch = async (url) => {

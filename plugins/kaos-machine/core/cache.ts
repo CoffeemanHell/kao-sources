@@ -12,8 +12,8 @@ const STALE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 const isEmpty = (v: unknown) => v == null || v === "" || (Array.isArray(v) && v.length === 0);
 const byContent = (v: unknown): keyof Ttl => (isEmpty(v) ? "miss" : "hit");
 
-/** degoog's cache, or (tests, no degoog) a small in-memory one that drops the oldest entry past 500. */
-export const createStore = (useCache: UseCache | null | undefined, ns: string, defaultTtl: number): Store => {
+/** degoog's cache, or (tests, no degoog, a store of this process only) an in-memory one that drops the oldest entry past `limit`. */
+export const createStore = (useCache: UseCache | null | undefined, ns: string, defaultTtl: number, limit = MEMORY_LIMIT): Store => {
   // Each release has its own namespaces: an update starts with an empty cache, and the old one is never read again.
   if (typeof useCache === "function") return useCache(`${ns}@${VERSION}`, defaultTtl);
   const entries = new Map<string, { value: unknown; expires: number }>();
@@ -27,7 +27,7 @@ export const createStore = (useCache: UseCache | null | undefined, ns: string, d
     async set(key, value, ttl = defaultTtl) {
       entries.delete(key);
       const oldest = entries.keys().next().value;
-      if (entries.size >= MEMORY_LIMIT && oldest !== undefined) entries.delete(oldest);
+      if (entries.size >= limit && oldest !== undefined) entries.delete(oldest);
       entries.set(key, { value, expires: Date.now() + ttl });
     },
     async clear() {

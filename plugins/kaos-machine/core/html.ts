@@ -30,5 +30,6 @@ export const decode = (value: string) =>
     .replaceAll("&quot;", '"')
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
+    .replaceAll("&nbsp;", " ")
     .replaceAll("&amp;", "&")
     .trim();

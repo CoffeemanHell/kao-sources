@@ -1,4 +1,5 @@
 import { cached } from "./util/cache.ts";
+import { decode } from "../../core/html.ts";
 import { getJson } from "../../core/http.ts";
 import { TTL } from "./state.ts";
 import type { Fetch } from "./types.ts";
@@ -13,6 +14,9 @@ const INFOBOX_ROLES = ["director", "producer", "artist"] as const;
 
 /** Names shown per role; the Wikidata lookup asks for no more than these. */
 export const MAX_CREDIT_NAMES = 3;
+
+/** Templates that only format or link their first value: "{{ill|Yoko Taro|ja|…}}", "{{nowrap|Yosuke Saito}}". */
+const TEXT_TEMPLATE = /^(ill|interlanguage link|nowrap|nobr|nihongo)$/i;
 
 const LIST_TEMPLATE = /^(ubl|ubil|unbulleted list|unbulleted|plainlist|plain list|flatlist|hlist|bulleted list)$/i;
 
@@ -125,8 +129,15 @@ const addTo = (frame: Frame, text: string) => {
   else frame.name += text;
 };
 
-/** What a closed template leaves: a list's items as lines, anything else nothing. */
-const closedText = (frame: Frame) => (LIST_TEMPLATE.test(frame.name.trim()) ? `\n${frame.body}\n` : "");
+/** What a closed template leaves: a list's items as lines, a formatted name as it is, anything else nothing. */
+const closedText = (frame: Frame) => {
+  const name = frame.name.trim();
+  if (LIST_TEMPLATE.test(name)) return `\n${frame.body}\n`;
+  if (!TEXT_TEMPLATE.test(name)) return "";
+  // The first unnamed value ("lt=…" is an option), or the one named 1.
+  const value = frame.body.split("\n").find((part) => part.trim() && !/^\s*[a-z]\w*\s*=/i.test(part)) ?? "";
+  return value.replace(/^\s*1\s*=/, "");
+};
 
 /** An unclosed template, given back as text. */
 const unclosedText = (frame: Frame) => "{{" + frame.name + (frame.piped ? "|" + frame.body : "");
@@ -166,7 +177,7 @@ const withoutTemplates = (value: string) => {
 const namesIn = (value: string) => {
   const text = withoutTemplates(unlinked(value));
   const names = text.split(/\n|<br\s*\/?>|,/i).map((item) =>
-    item
+    decode(item)
       .replace(/\([^()]*\)/g, "") // "(Wii)", "(''Royal'')": platform and edition notes
       .replaceAll("''", "")
       .replace(/^[\s*]+/, "")

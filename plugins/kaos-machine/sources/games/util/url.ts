@@ -13,8 +13,11 @@ export const safeUrl = (value: unknown, domain?: string) => {
   }
 };
 
-/** "Pokémon Sword" → ["pokemon", "sword"]: accents go first, so "pokemon" still matches. The one rule for game names. */
+/**
+ * "Pokémon Sword" → ["pokemon", "sword"]: accents go first, so "pokemon" still matches. Letters of every alphabet
+ * count: "ghost of tsushima 攻略" is not the game's name. The one rule for game names.
+ */
 export const nameWords = (value: unknown) =>
-  text(value).normalize("NFD").replaceAll(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  text(value).normalize("NFD").replaceAll(/\p{M}/gu, "").replaceAll("ı", "i").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 export const normalizeName = (value: unknown) => nameWords(value).join("");

@@ -23,6 +23,11 @@ export const DEFAULT_MIN_LISTENERS = 1000;
 
 export type Navidrome = { url: string; user: string; password: string };
 
+// A cover is up to 2.7 MB as text: 32 of them stay under 90 MB.
+const MAX_COVERS = 32;
+
+const libraryStore = (limit?: number) => createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit, limit);
+
 export const state: {
   minListeners: number;
   showLyrics: boolean;
@@ -30,13 +35,15 @@ export const state: {
   navidromeGeneration: number;
   disk: Store;
   memory: Store;
+  covers: Store;
 } = {
   minListeners: DEFAULT_MIN_LISTENERS,
   showLyrics: true,
   navidrome: null,
   navidromeGeneration: 0,
   disk: createStore(null, "ext:kaos-machine:music-disk", TTL.entity.hit),
-  memory: createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit),
+  memory: libraryStore(),
+  covers: libraryStore(MAX_COVERS),
 };
 
 /** `store`, emptied when degoog's "clear cache" has removed its marker. */
@@ -63,7 +70,8 @@ export const initMusic = (useCache?: UseCache | null) => {
   state.disk = createDiskStore("music", marker);
   // Process memory only: degoog's cache can be a shared Valkey, and the owner's library stays on this server. Only
   // the marker goes to degoog's cache, so a clear there also drops library answers (edited tags show at once).
-  state.memory = followingClear(createStore(null, "ext:kaos-machine:navidrome", TTL.navidrome.hit), marker, "navidrome");
+  state.memory = followingClear(libraryStore(), marker, "navidrome");
+  state.covers = followingClear(libraryStore(MAX_COVERS), marker, "navidrome-covers");
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -80,6 +88,7 @@ export const configureMusic = (settings: Settings) => {
   if (JSON.stringify(navidrome) !== JSON.stringify(state.navidrome)) {
     state.navidromeGeneration++;
     void state.memory.clear?.();
+    void state.covers.clear?.();
   }
   state.navidrome = navidrome;
 };

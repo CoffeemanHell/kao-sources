@@ -28,8 +28,10 @@ const oscarsFor = (info: TmdbDetails | null, until: number, fetch?: Fetch) => {
 
 const tab = (label: string, html: string, score = 1, ref?: Tab["ref"]): Tab => ({ label, html, score, ref });
 
-const castTabs = async (results: TmdbItem[], fetch?: Fetch): Promise<Found> => {
-  const item = results.find((r) => r.media_type === "movie" || r.media_type === "tv") || results[0];
+/** "X cast": the cast of what a plain search for X shows, else of a less popular title of exactly that name ("static cast" is C++). */
+const castTabs = async ({ results, term, exact, fetch }: Search): Promise<Found> => {
+  const named = results.find((r) => r.media_type !== "person" && hasTitle(r, term) && (r.vote_count || 0) >= state.minVotes);
+  const item = (await mediaMatches(results, term, false, exact, fetch))[0] ?? named;
   if (!item?.id) return NOTHING;
   const mediaType = item.media_type || "movie";
   const credits = await api<TmdbCredits>(`${mediaType}/${item.id}/${creditsKey(mediaType)}`, fetch);
@@ -143,10 +145,21 @@ const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise
   return { tabs: leads ? [card(1), ...titles.tabs] : [...titles.tabs, card(0.9)], complete };
 };
 
+const searchMulti = async (query: string, fetch?: Fetch) =>
+  (await api<TmdbList>(`search/multi?query=${encodeURIComponent(query)}`, fetch))?.results || [];
+
+/** "cast away", "truman show": the film or show whose name is the whole text, helper word and all. */
+const wholeName = async (s: Search): Promise<Found | null> => {
+  const term = [s.term, `the ${s.term}`].find((name) => s.results.some((r) => hasTitle(r, name)));
+  const found = term ? await findTitles({ ...s, term }, true) : null;
+  return found?.items.length ? { tabs: found.tabs, complete: found.complete } : null;
+};
+
 const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean): Promise<Found> => {
   const until = Date.now() + EXTRAS_UNTIL_MS;
   const cast = castTerm(raw);
-  const term = cast ?? raw.trim();
+  const whole = raw.trim().replaceAll(/\s+/g, " ");
+  const term = cast ?? whole;
   if (!term) return NOTHING;
   const searchTerm = stripKeywords(term, patterns) || term;
   const view: View = {
@@ -154,11 +167,16 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
     dateLocale: parseLocale(ctx?.locale).toString(),
   };
   // api() throws on a TMDB failure, so the empty answer is not cached.
-  const results = (await api<TmdbList>(`search/multi?query=${encodeURIComponent(searchTerm)}`, ctx?.fetch))?.results || [];
-  if (cast !== null) return castTabs(results, ctx?.fetch);
+  const [results, wholeResults] = await Promise.all([
+    searchMulti(searchTerm, ctx?.fetch),
+    searchTerm === whole ? null : searchMulti(whole, ctx?.fetch),
+  ]);
+  const s: Search = { results, term: searchTerm, intent: hasMediaIntent(raw, patterns), exact, view, until, fetch: ctx?.fetch };
+  const named = wholeResults && (await wholeName({ ...s, results: wholeResults, term: whole }));
+  if (named) return named;
+  if (cast !== null) return castTabs(s);
 
   const { person, famous } = findPerson(results, searchTerm, exact);
-  const s: Search = { results, term: searchTerm, intent: hasMediaIntent(raw, patterns), exact, view, until, fetch: ctx?.fetch };
   if (person) return withPerson(s, person, famous);
   // Without the raw items: the answer goes to the cache.
   const { tabs, complete } = await findTitles(s, false);

@@ -24,7 +24,7 @@ const EXTERNAL_ICON =
 
 export const t = translator(I18N_NAMESPACE);
 
-export type GameTab = { label: string; panel: string; subtitleOnly?: boolean };
+export type GameTab = { label: string; panel: string; otherName?: boolean };
 
 /** When a search must be done: the slot's card deadline, less a margin for rendering. */
 export const searchDeadline = () => Date.now() + CARD_TIMEOUT_MS - 500;
@@ -349,7 +349,7 @@ const pcTabs = async (games: PcGame[], fetcher: Fetch | null, context: Ctx | und
     ),
   );
   return games
-    .map((game, i) => ({ label: pcLabel(game.name, game.year), panel: panels[i], subtitleOnly: isSubtitleOf(alsoOn.key, game.name) }))
+    .map((game, i) => ({ label: pcLabel(game.name, game.year), panel: panels[i], otherName: isSubtitleOf(alsoOn.key, game.name) }))
     .filter((tab) => tab.panel);
 };
 
@@ -417,6 +417,8 @@ const renderCard = (game: ConsoleCard, { wiki, facts, credits, emuWiki, coverUrl
   });
 };
 
+const ARTWORK_NAME_WAIT_MS = 1000;
+
 const renderTarget = async (
   { platform: key, id }: Target,
   fetcher: Fetch | null,
@@ -433,7 +435,8 @@ const renderTarget = async (
     const wantsCover = state.settings.showCover && Boolean(state.settings.steamGridDbApiKey);
     const artworkTask = wantsCover ? optional(resolveArtwork(game.name, fetcher), until) : Promise.resolve(null);
     if (platform.adoptArtworkTitle) {
-      const artwork = await artworkTask;
+      // The other lookups search by this name: a slow SteamGridDB leaves them the list's own.
+      const artwork = await optional(artworkTask, Math.min(until, Date.now() + ARTWORK_NAME_WAIT_MS));
       if (artwork?.title) game.name = artwork.title;
     }
     const language = contentLanguage(context?.locale);
