@@ -1917,6 +1917,7 @@ test("words in another alphabet count, and so do names", async () => {
   const { normalizeName, nameWords } = _internals;
   assert.notEqual(normalizeName("ゼルダ"), normalizeName("セルタ"), "a voiced kana is another letter");
   assert.equal(normalizeName("ゼルダ"), normalizeName("ゼルダ".normalize("NFD")), "however it is encoded");
+  for (const [a, b] of [["Мой", "Мои"], ["їжак", "іжак"], ["ЎС", "УС"]]) assert.notEqual(normalizeName(a), normalizeName(b), `${a} is not ${b}`);
   assert.deepEqual(nameWords("हिन्दी खेल"), ["हिन्दी", "खेल"], "a vowel sign does not end a word");
   assert.deepEqual(nameWords("Pokémon Ёлка İzmir ❤️ 7"), ["pokemon", "елка", "izmir", "7"], "accents still go");
 });

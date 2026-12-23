@@ -15,11 +15,11 @@ export const safeUrl = (value: unknown, domain?: string) => {
 
 /**
  * "Pokémon Sword" → ["pokemon", "sword"]: accents (U+0300 to U+036F) go first, so "pokemon" still matches. Letters of
- * every alphabet count, with the marks that make them other letters (ゼ, not セ): "ghost of tsushima 攻略" is not the
- * game's name. The one rule for game names.
+ * every alphabet count, with the marks that make them other letters (ゼ, not セ; й, not и; but ё is often typed е):
+ * "ghost of tsushima 攻略" is not the game's name. The one rule for game names.
  */
 export const nameWords = (value: unknown): string[] =>
-  text(value).normalize("NFD").replaceAll(/[\u0300-\u036f]/g, "").normalize("NFC").replaceAll("ı", "i").toLowerCase()
+  text(value).normalize("NFD").replaceAll(/(?<!\p{Script=Cyrillic})[\u0300-\u036f]|(?<=е)\u0308/giu, "").normalize("NFC").replaceAll("ı", "i").toLowerCase()
     .match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
 
 export const normalizeName = (value: unknown) => nameWords(value).join("");
