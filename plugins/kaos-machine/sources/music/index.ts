@@ -13,7 +13,7 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { isMusician, musicNamed, NAME_MS, songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
+import { isMusician, musicNamed, NAME_MS, songArtist, wikiAlbum, wikiAlbumNamed, wikiArtist, wikidataOf, wikiSummary, type WikiAlbum, type WikiArtist } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
 import { parseMusicQuery, type MusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
@@ -90,7 +90,7 @@ const summaryOf = (property: "P434" | "P436", mbid: string, details: Promise<{ w
     return qid ? wikiSummary(qid, contentLanguage(ctx?.locale), ctx?.fetch) : null;
   })(), until);
 
-const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
+const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number): Promise<Tab | null> => {
   const known = async () => (await wikiArtist(title, ctx?.fetch))?.mbid;
   const base = await choose({ kind: "artist", known }, mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : sameWords(nd?.name ?? "", a.name))], until, ctx?.fetch);
   if (!base && !nd) return null;
@@ -110,10 +110,9 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
     origin: [details?.beginArea, details?.area].filter((place, i, all) => place && all.indexOf(place) === i).join(", "),
     members: details?.members ?? [], links: details?.links ?? [], summary: summary ?? null,
   };
-  // Wikidata first: MusicBrainz is too often busy. Without either, nothing says this is no musician
-  // (Wikidata's stand-in, `named`, has no genres of its own).
-  const genres = details?.genres ?? (named ? null : base?.genres);
-  const musician = Boolean(details?.genres.length) || (onWikidata ?? genres?.length !== 0);
+  // One of the two must say so: without an answer in time, an actor's filmography stands alone. The search's own tags
+  // do not count ("actor", "american").
+  const musician = Boolean(details?.genres.length) || onWikidata === true;
   return {
     label: artistLabel(view), html: renderArtist(view), score: similarity(title, view.name), ref: { type: "artist", id: mbid || `nd:${nd?.id}` },
     noMusician: !nd && !musician,
@@ -159,28 +158,34 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
   return { label: albumLabel(view), html: renderAlbum(view), score: Math.max(similarity(title, view.title), similarity(title, `${view.artist} ${view.title}`)), ref: { type: "album", id: mbid || `nd:${nd?.id}` } };
 };
 
+const asAlbum = (known: WikiAlbum): Album => ({ ...known, releaseMbid: "", type: "Album", genres: [] });
+
 const plainTabs = async (title: string, ctx: Ctx, ms: number): Promise<Tab[]> => {
   const until = Date.now() + ms;
   const fallbackMs = Math.min(FALLBACK_MS, ms / 2);
   // One failed search (a busy MusicBrainz) costs its own card only.
   const searchBy = until - fallbackMs;
-  // A busy MusicBrainz (null, not "none"): Wikidata names the artist and its MBID; the details come later or from the
-  // cache. Asked before the searches are given up, and for half the fallback time at most: the cards still need their
-  // own lookups. A name Wikidata does not know is MusicBrainz's again.
-  const findArtists = async () => {
-    const search = searchArtists(title, ctx?.fetch);
+  // A busy MusicBrainz (null, not "none"): Wikidata names the artist and the album with their MBIDs, in one lookup;
+  // the details come later or from the cache. Asked before the searches are given up, and for half the fallback time
+  // at most: the cards still need their own lookups. A name Wikidata does not know is MusicBrainz's again.
+  const find = async <T>(search: Promise<T[] | null>, known: () => Promise<T | null>, name: (hit: T) => string): Promise<T[]> => {
     const early = await optional(search, searchBy - fallbackMs / 2);
-    const known = early ? null : await optional(wikiArtist(title, ctx?.fetch), until - fallbackMs / 2);
-    if (known) return { hits: [{ mbid: known.mbid, name: known.name, country: "", type: "", begin: "", end: "", genres: [] }], named: true };
-    const artists = early ?? (await optional(search, searchBy)) ?? [];
-    return { hits: artists.filter((a) => sameWords(a.name, title)), named: false };
+    const standIn = early ? null : await optional(known(), until - fallbackMs / 2);
+    return standIn ? [standIn] : (early ?? (await optional(search, searchBy)) ?? []).filter((hit) => sameWords(name(hit), title));
   };
-  const [{ hits: artistHits, named: fromWikidata }, albums, nd] = await Promise.all([
-    findArtists(), optional(searchAlbums(title, ctx?.fetch), searchBy).then((found) => found ?? []),
+  const [artistHits, foundAlbums, nd] = await Promise.all([
+    find<Artist>(searchArtists(title, ctx?.fetch), async () => {
+      const known = await wikiArtist(title, ctx?.fetch);
+      return known && { ...known, country: "", type: "", begin: "", end: "", genres: [] };
+    }, (artist) => artist.name),
+    find<Album>(searchAlbums(title, ctx?.fetch), async () => {
+      const known = await wikiAlbumNamed(title, ctx?.fetch);
+      return known && asAlbum(known);
+    }, (album) => album.title),
     optional(ndSearch(title, "plain", ctx?.fetch), searchBy).then((found) => found ?? NO_ND),
   ]);
   const ndArtist = nd.artists.find((a) => sameWords(a.name, title));
-  let albumHits = albums.filter((a) => sameWords(a.title, title));
+  let albumHits = foundAlbums;
   let ndAlbum = nd.albums.find((a) => sameWords(bare(a.title), title));
   let split = false;
   // Neither an artist nor an album by that name: the artist and the album in one query, either way round ("king
@@ -192,12 +197,12 @@ const plainTabs = async (title: string, ctx: Ctx, ms: number): Promise<Tab[]> =>
     // A busy MusicBrainz leaves Wikidata half the fallback time to name the album.
     const both = await optional(searchArtistAlbums(title, ctx?.fetch), until - fallbackMs / 2);
     const wiki = both ? null : await optional(wikiAlbum(title, ctx?.fetch), until);
-    const found = (both ?? (wiki ? [{ ...wiki, releaseMbid: "", type: "Album", genres: [] }] : [])).filter(named);
+    const found = (both ?? (wiki ? [asAlbum(wiki)] : [])).filter(named);
     albumHits = found.toSorted((a, b) => Number(b.type === "Album") - Number(a.type === "Album"));
     split = true;
   }
   const tabs = await Promise.allSettled([
-    artistTab(title, artistHits, ndArtist, ctx, until, fromWikidata),
+    artistTab(title, artistHits, ndArtist, ctx, until),
     albumTab(title, albumHits, ndAlbum, ctx, until, split),
   ]);
   return tabs.flatMap((tab) => (tab.status === "fulfilled" && tab.value ? [tab.value] : []));
