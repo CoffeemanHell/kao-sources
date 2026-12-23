@@ -80,9 +80,13 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   }));
   let tabs = await collect(main.filter((s) => !s.extra?.(q)), q, ctx, t, deadline);
   for (const { source, brief, full } of extras) {
+    if (!tabs.length) {
+      tabs = await full;
+      continue;
+    }
+    const early = source.beside?.(tabs) === false ? [] : await brief;
     // Slow other sources can leave the full one time to finish: then it counts.
-    const joining = tabs.length ? within(full, 0, source.beside?.(tabs) === false ? [] : await brief) : full;
-    tabs = tabs.concat(await joining);
+    tabs = tabs.concat(await within(full, 0, early));
   }
   if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline, deadline - Date.now() - RENDER_MS);
   // An actor or a writer with a few recordings needs no artist card beside theirs; a singer who acts keeps both.
