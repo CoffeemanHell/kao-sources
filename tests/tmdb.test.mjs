@@ -149,6 +149,25 @@ test("a person card's department and heading are translated in every language", 
   assert.match(await card("Stunts & <b>"), /Stunts &amp; &lt;b&gt;/, "an unknown department shows as TMDB writes it");
 });
 
+test("a filmography starts with what the person is best known for", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const film = (id, title, release_date, vote_count, order) => ({ id, title, release_date, vote_count, order });
+  const show = (id, name, first_air_date, vote_count, episode_count) => ({ id, name, first_air_date, vote_count, episode_count });
+  const credits = {
+    // Votes and places in the cast as on TMDB: Thor: Ragnarok has more votes than The Silence of the Lambs, in a small part.
+    movie_credits: { cast: [film(1, "Wife & Dog", "2027-01-01", 0, 0), film(2, "Avengers: Doomsday", "2026-12-18", 0, 40), film(3, "Thor: Ragnarok", "2017-10-02", 22983, 8), film(4, "Hannibal", "2001-02-08", 5500, 0), film(5, "Thor", "2011-04-21", 23259, 3), film(6, "The Silence of the Lambs", "1991-02-14", 19081, 1)] },
+    tv_credits: { cast: [show(7, "Westworld", "2016-10-02", 5400, 16), show(8, "A Talk Show", "2014-02-17", 9000, 1)] },
+  };
+  const person = { id: 4173, media_type: "person", name: "Anthony Hopkins", popularity: 20 };
+  const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [person] }) : json(credits));
+  const [tab] = await tmdb.tabs({ raw: "anthony hopkins", isbn: null, bookTitle: null }, { fetch });
+  assert.deepEqual([...tab.html.matchAll(/imdb-movie-title">([^<]*)/g)].map((m) => m[1]), [
+    "The Silence of the Lambs", "Thor", "Hannibal", "Westworld", "Thor: Ragnarok", "A Talk Show", "Wife &amp; Dog", "Avengers: Doomsday",
+  ]);
+  assert.deepEqual(tab.ref, { type: "person", id: "4173" });
+});
+
 test("a TMDB id cannot break out of the season link", async () => {
   tmdb.init(memory());
   tmdb.configure({ apiKey: "k" });

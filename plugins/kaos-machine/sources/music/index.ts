@@ -98,7 +98,12 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
     origin: [details?.beginArea, details?.area].filter((place, i, all) => place && all.indexOf(place) === i).join(", "),
     members: details?.members ?? [], links: details?.links ?? [], summary: summary ?? null,
   };
-  return { label: artistLabel(view), html: renderArtist(view), score: similarity(title, view.name), ref: { type: "artist", id: mbid || `nd:${nd?.id}` } };
+  // Only a MusicBrainz answer says there is no genre: Wikidata's stand-in (`named`) or a busy MusicBrainz says nothing.
+  const known = details?.genres ?? (named ? null : base?.genres);
+  return {
+    label: artistLabel(view), html: renderArtist(view), score: similarity(title, view.name), ref: { type: "artist", id: mbid || `nd:${nd?.id}` },
+    noMusician: !nd && known?.length === 0,
+  };
 };
 
 // Navidrome tags an album with a release id, MusicBrainz search gives release groups: the id pairs with either, and

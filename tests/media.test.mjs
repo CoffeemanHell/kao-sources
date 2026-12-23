@@ -1,6 +1,7 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
 import test from "node:test";
+import { resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
 
 const memoryCache = () => {
@@ -234,6 +235,33 @@ test("a person shows their filmography, 'X cast' shows the cast", async () => {
   // The best image TMDB has: its sized files are heavily compressed.
   assert.match(castCard, /image\.tmdb\.org\/t\/p\/original\/hanks\.jpg/);
   assertNoInlineScript(castCard);
+});
+
+test("an actor without a music genre gets no artist tab beside the filmography", async () => {
+  const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json" } });
+  // The gap itself is tested in core.test.mjs.
+  resetMusicbrainzGate(0, 0);
+  // A name of its own for each case: MusicBrainz searches are cached on disk.
+  const cards = async ({ name, mbid, tags = [], genres = [], person = true, detailsUp = true }) => {
+    slot.init({ template: "{{content}}", useCache: memoryCache });
+    slot.configure({ apiKey: "test-key", showMusic: "true", showGames: "false", showBooks: "false" });
+    const fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("/search/multi")) return json({ results: person ? [{ id: 9, media_type: "person", name, popularity: 50 }] : [] });
+      if (u.includes("/person/9")) return json({ movie_credits: { cast: [{ id: 1, title: "A Film", release_date: "2001-01-01", vote_count: 900 }] } });
+      if (u.includes("/ws/2/artist?")) return json({ artists: [{ id: mbid, name, tags: tags.map((tag) => ({ name: tag, count: 1 })) }] });
+      if (u.includes(`/ws/2/artist/${mbid}`)) return detailsUp ? json({ genres: genres.map((genre) => ({ name: genre, count: 1 })), relations: [] }) : json({}, 404);
+      if (u.includes("/popularity/artist")) return json([{ artist_mbid: mbid, total_user_count: 2100 }]);
+      return json({});
+    };
+    const { html } = await slot.execute(name, { fetch });
+    return Object.entries({ person: "themoviedb.org/person/9", artist: "musicbrainz.org/artist/" }).filter(([, link]) => html.includes(link)).map(([card]) => card);
+  };
+  const id = (digit) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
+  assert.deepEqual(await cards({ name: "Sam Player", mbid: id("1"), tags: ["actor"] }), ["person"], "a tag that is no genre does not count");
+  assert.deepEqual(await cards({ name: "Sam Singer", mbid: id("2"), tags: ["arabesk"], genres: ["arabesk"] }), ["person", "artist"], "a singer who acts keeps both");
+  assert.deepEqual(await cards({ name: "Sam Alone", mbid: id("3"), person: false }), ["artist"], "without a person card the artist card stays");
+  assert.deepEqual(await cards({ name: "Sam Unsure", mbid: id("4"), tags: ["arabesk"], detailsUp: false }), ["person", "artist"], "no details: the search's tags decide");
 });
 
 test("a failing source does not hide the others", async () => {
