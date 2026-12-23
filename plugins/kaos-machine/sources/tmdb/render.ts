@@ -240,19 +240,11 @@ const age = (birthday: string, on: string) => {
 // Talk shows, award nights and old clips are no part someone played.
 const AS_THEMSELVES = /(?:^(?:self|himself|herself|themsel(?:f|ves))\b)|(?:\barchive\b)/i;
 
-/** Two short lines: the years of the first and last film or first episode of a show, then how many films and shows, and Oscars won. */
-const career = (movies: TmdbCredit[], shows: TmdbCredit[], oscars: number, deathday?: string) => {
-  const until = deathday || today();
-  const date = (c: TmdbCredit) => c.first_air_date || c.release_date || "";
-  const played = (c: TmdbCredit) => date(c) <= today() && !AS_THEMSELVES.test(c.character ?? "");
-  const [films, series] = [movies.filter(played), shows.filter(played)];
-  // A show without the person's own date is left out: Anthony Hopkins was in one that began in 1951, when he was 13.
-  const dates = [...films.map(date), ...series.map((c) => c.first_credit_air_date || "")].filter(Boolean);
-  // A title released after their death does not stretch the career.
-  const years = dates.filter((d) => d <= until).map((d) => Number(d.slice(0, 4))).toSorted((a, b) => a - b);
-  const span = [...new Set([years.at(0), years.at(-1)])].filter(Boolean).join("–");
-  const counts = [films.length && plural(films.length, "film"), series.length && plural(series.length, "show"), oscars && plural(oscars, "oscar")];
-  return [labelled(t("yearsActive"), esc(span)), counts.filter(Boolean).join(" · ")];
+/** One short line: how many released films and shows they played in or made, and the Oscars won. */
+const career = (movies: TmdbCredit[], shows: TmdbCredit[], oscars: number) => {
+  const played = (c: TmdbCredit) => (c.first_air_date || c.release_date || "") <= today() && !AS_THEMSELVES.test(c.character ?? "");
+  const [films, series] = [movies.filter(played).length, shows.filter(played).length];
+  return [films && plural(films, "film"), series && plural(series, "show"), oscars && plural(oscars, "oscar")].filter(Boolean).join(" · ");
 };
 
 export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: string, { locale, dateLocale }: View, oscars = 0) => {
@@ -273,7 +265,7 @@ export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: st
     meta: [department(dept)],
     title: name,
     href,
-    lines: [life, ...career(movies, shows, oscars, deathday)].filter(Boolean).map((line) => `<div class="media-line">${line}</div>`),
+    lines: [life, career(movies, shows, oscars)].filter(Boolean).map((line) => `<div class="media-line">${line}</div>`),
     body: (bio ? `<p class="media-plot tmdb-bio">${esc(bio)}</p>` : "") + strip,
   });
 };
