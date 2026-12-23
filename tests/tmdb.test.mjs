@@ -190,7 +190,7 @@ test("a person card counts age, active years, titles and Oscars", async () => {
   };
   const lines = async (raw = "anthony hopkins") =>
     [...(await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch, locale: "en" }))[0].html.matchAll(/<div class="media-line">(.*?)<\/div>/g)]
-      .map((m) => m[1].replaceAll(/<[^>]+>/g, "").replaceAll(/{{ t:kaos-machine-slot\.template\.(\w+) }}/g, "$1"));
+      .map((m) => m[1].replaceAll('<span class="media-label">', "").replaceAll("</span>", "").replaceAll(/{{ t:kaos-machine-slot\.template\.(\w+) }}/g, "$1"));
 
   const now = new Date();
   const iso = (years, days) => new Date(Date.UTC(now.getUTCFullYear() + years, now.getUTCMonth(), now.getUTCDate() + days)).toISOString().slice(0, 10);
