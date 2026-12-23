@@ -1,5 +1,4 @@
-import { indexed, regionOf } from "./common.ts";
-import { normalizeName } from "../util/url.ts";
+import { regionOf, rowsNamed } from "./common.ts";
 import { createRemoteDb } from "../util/remote-db.ts";
 import type { ConsoleCard, Fetch, Row } from "../types.ts";
 
@@ -15,12 +14,15 @@ const FILES: Readonly<Record<TdbConsole, { file: string; folder: string }>> = Ob
   switch: { file: "switch", folder: "Switch" },
 });
 
-/** "RMCE01 = Mario Kart Wii" lines; the first line names the list. */
-export const parseTdb = (text: unknown) => {
+const isNintendoId = (id: string) => /^[A-Z0-9]{4,6}$/.test(id);
+
+/** "RMCE01 = Mario Kart Wii" lines whose id `isId` accepts; the first line names the list. */
+export const parseTdb = (text: unknown, isId = isNintendoId) => {
   const db = new Map<string, string>();
   for (const line of (typeof text === "string" ? text : "").split(/\r?\n/)) {
-    const match = /^([A-Z0-9]{4,6}) = (.+)$/.exec(line.trim());
-    if (match) db.set(match[1], match[2].trim());
+    const match = /^([A-Z0-9]+)\s*=(.+)$/.exec(line.trim());
+    const name = match?.[2].trim();
+    if (match && name && isId(match[1])) db.set(match[1], name);
   }
   return db;
 };
@@ -31,7 +33,7 @@ const databases = new Map(
     createRemoteDb({
       name: `gametdb-${file}`,
       urls: [`https://www.gametdb.com/${file}tdb.txt?LANG=EN`],
-      parse: parseTdb,
+      parse: (text: string) => parseTdb(text),
       empty: () => new Map<string, string>(),
     }),
   ]),
@@ -42,6 +44,8 @@ const belongs = (platform: TdbConsole, id: string) => {
   if (platform === "gc") return /^[GD]/.test(id);
   return platform !== "wii" || !/^[GD]/.test(id);
 };
+
+const OTHER_IN_FILE: Partial<Record<TdbConsole, TdbConsole>> = { gc: "wii", wii: "gc" };
 
 const load = (platform: TdbConsole, fetcher: Fetch | null) => databases.get(FILES[platform].file)!.load(fetcher);
 
@@ -67,12 +71,11 @@ export const resolveTdbCard = async (platform: TdbConsole, id: string, fetcher: 
 
 export const searchTdb = async (platform: TdbConsole, key: string, fetcher: Fetch | null) => {
   const db = await load(platform, fetcher);
-  const index = indexed(db, (map) => [...map].map(([id, name]) => ({ id, name, normalized: normalizeName(name) })));
-  const rows: Row[] = [];
-  for (const { id, name, normalized } of index) {
-    if (belongs(platform, id) && normalized.includes(key)) {
-      rows.push({ id, platform, name, region: regionOf(platform, id), tone: "unknown" });
-    }
-  }
-  return rows;
+  // One index per file: the Wii file's rows name their own console.
+  const rows = rowsNamed(db, key, (titles) =>
+    [...titles].map(([id, name]): Row => {
+      const system = belongs(platform, id) ? platform : OTHER_IN_FILE[platform] ?? platform;
+      return { id, platform: system, name, region: regionOf(system, id), tone: "unknown" };
+    }));
+  return rows.filter((row) => row.platform === platform);
 };

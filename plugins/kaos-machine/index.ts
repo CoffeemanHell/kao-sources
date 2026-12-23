@@ -3,6 +3,7 @@
 import { fill } from "./core/html.ts";
 import { withTimeout } from "./core/http.ts";
 import { setBrowserLanguage } from "./core/locale.ts";
+import { toggle } from "./core/settings.ts";
 import { renderTabs } from "./core/tabs.ts";
 import type { Ctx, InitCtx, Query, SettingField, Settings, Source, Tab } from "./core/types.ts";
 import { books, parseIsbn, parseKeywordTitle } from "./sources/books/index.ts";
@@ -24,8 +25,6 @@ const BUDGET_MS = 9000;
 const EMPTY = Object.freeze({ title: "", html: "" });
 
 let template = "{{content}}";
-
-const isOff = (value: unknown) => value === false || value === "false";
 
 /** A category's on/off switch; its other settings show only while it is on. */
 const categoryToggle = (key: string, label: string, fieldset: string, description: string): SettingField => ({
@@ -167,7 +166,7 @@ export const slot = {
   configure(settings: Settings) {
     setBrowserLanguage(settings?.browserLanguage);
     for (const source of SOURCES) source.configure?.(settings);
-    active = SOURCES.filter((source) => !isOff(settings?.[SOURCE_TOGGLES[source.id]]));
+    active = SOURCES.filter((source) => toggle(settings?.[SOURCE_TOGGLES[source.id]]));
   },
 
   trigger(query: string) {

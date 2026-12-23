@@ -1,8 +1,8 @@
-import type { Console, Region } from "../types.ts";
+import { normalizeName } from "../util/url.ts";
+import type { Console, Region, Row } from "../types.ts";
 
-const COMPAT_TONES = new Set([
-  "unknown", "nothing", "loadable", "intro", "boots", "menus", "ingame", "playable", "perfect",
-]);
+/** How well a game runs, worst first. */
+export const COMPAT_TONES: readonly string[] = ["unknown", "nothing", "loadable", "intro", "boots", "menus", "ingame", "playable", "perfect"];
 
 const PS2_REGION_BY_DISC: readonly [RegExp, Region][] = Object.freeze([
   [/^PAL/, "eu"],
@@ -32,7 +32,7 @@ export const toTone = (raw: unknown) => {
     .toLowerCase()
     .replace(/^status-/, "")
     .replace(/[^a-z]/g, "");
-  return COMPAT_TONES.has(tone) ? tone : "unknown";
+  return COMPAT_TONES.includes(tone) ? tone : "unknown";
 };
 
 export const regionOf = (platform: Console, id: string, rawRegion = ""): Region | null => {
@@ -49,14 +49,17 @@ export const regionOf = (platform: Console, id: string, rawRegion = ""): Region 
   return null;
 };
 
-/** Normalized names, built once per loaded database instead of on every search. */
-const nameIndex = new WeakMap<object, unknown[]>();
+type Named = { row: Row; normalized: string };
 
-export const indexed = <D extends object, R>(db: D, build: (db: D) => R[]): R[] => {
-  let rows = nameIndex.get(db) as R[] | undefined;
-  if (!rows) {
-    rows = build(db);
-    nameIndex.set(db, rows);
+/** Normalized names, built once per loaded database instead of on every search. */
+const nameIndex = new WeakMap<object, Named[]>();
+
+/** The games of `db` whose name holds `key`; `toRows` lists them all, and runs once per loaded database. */
+export const rowsNamed = <D extends object>(db: D, key: string, toRows: (db: D) => Row[]): Row[] => {
+  let index = nameIndex.get(db);
+  if (!index) {
+    index = toRows(db).map((row) => ({ row, normalized: normalizeName(row.name) }));
+    nameIndex.set(db, index);
   }
-  return rows;
+  return index.filter(({ normalized }) => normalized.includes(key)).map(({ row }) => row);
 };

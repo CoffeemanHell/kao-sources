@@ -1,14 +1,13 @@
 // itch.io games, from its public browse lists (robots.txt keeps /search off limits; it has no search API).
 // The lists are read once a day, kept small (one array per game, no field names) and stored on disk with zstd.
-import { readStored, writeStored } from "../../../core/disk-store.ts";
 import { httpGet } from "../../../core/http.ts";
 import { decode } from "../../../core/html.ts";
-import { DAY_MS, ERROR_TTL_MS, debug } from "../state.ts";
+import { sleep } from "../../../core/time.ts";
 import type { Fetch } from "../types.ts";
+import { createList } from "../util/remote-db.ts";
 import { safeUrl } from "../util/url.ts";
 import { pcMatchKey } from "./steam.ts";
 
-const STORE_NAME = "itch-games";
 /** The best-rated list: the only browse list that shows how many ratings a game has (best-selling shows none). */
 const LIST = "top-rated";
 // itch.io stops at page 200 (36 games each).
@@ -102,20 +101,18 @@ const toIndex = (rows: Row[]): Index => {
   return index;
 };
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Every page of one list until it ends (or fails): one request at a time, with a pause between. */
-const readList = async (list: string, fetcher: Fetch | null): Promise<Row[]> => {
+const readList = async (name: string, fetcher: Fetch | null): Promise<Row[]> => {
   const rows: Row[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    if (page > 1) await wait(PAGE_DELAY_MS);
+    if (page > 1) await sleep(PAGE_DELAY_MS);
     // A page that fails throws: half a list must not replace a whole one.
-    const response = await httpGet(`https://itch.io/games/${list}?page=${page}&format=json`, {
+    const response = await httpGet(`https://itch.io/games/${name}?page=${page}&format=json`, {
       fetcher,
       timeoutMs: PAGE_TIMEOUT_MS,
       headers: { Accept: "application/json" },
     });
-    if (!response.ok) throw new Error(`itch.io ${list} page ${page}: HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`itch.io ${name} page ${page}: HTTP ${response.status}`);
     const content = (JSON.parse(response.text) as { content?: unknown }).content;
     // A page with no game is past the list's end.
     if (typeof content !== "string" || !/class="game_cell[\s"]/.test(content)) break;
@@ -124,62 +121,18 @@ const readList = async (list: string, fetcher: Fetch | null): Promise<Row[]> => 
   return rows;
 };
 
-/** One row per game: a game that moved up a page while the list was read is kept once. */
-const download = async (fetcher: Fetch | null): Promise<Row[]> => [
-  ...new Map((await readList(LIST, fetcher)).map((row) => [row[1], row])).values(),
-];
+const list = createList<Index>({
+  name: "itch-games",
+  download: async (fetcher) => {
+    // One row per game: a game that moved up a page while the list was read is kept once.
+    const rows = [...new Map((await readList(LIST, fetcher)).map((row) => [row[1], row])).values()];
+    return rows.length ? { text: JSON.stringify(rows), value: toIndex(rows) } : null;
+  },
+  parse: (text) => toIndex(JSON.parse(text) as Row[]),
+});
 
-let index: Index | null = null;
-let savedAt = 0;
-let retryAt = 0;
-let fromDisk: Promise<void> | null = null;
-let downloading: Promise<void> | null = null;
-let epoch = 0;
-
-const refresh = async (fetcher: Fetch | null) => {
-  const started = epoch;
-  const rows = await download(fetcher).catch((error: unknown) => {
-    debug("itch.io list:", error);
-    return [];
-  });
-  // resetItch() ran meanwhile: this list belongs to before it.
-  if (started !== epoch) return;
-  if (!rows.length) {
-    retryAt = Date.now() + ERROR_TTL_MS;
-    return;
-  }
-  index = toIndex(rows);
-  savedAt = Date.now();
-  await writeStored(STORE_NAME, JSON.stringify(rows));
-};
-
-/**
- * The itch.io games by match key, or null before the first list is in. Never waits for a download:
- * the list on disk is read once, and a missing or day-old list is downloaded in the background.
- */
-export const itchIndex = async (fetcher: Fetch | null): Promise<Index | null> => {
-  fromDisk ??= readStored(STORE_NAME).then((stored) => {
-    if (!stored || index) return;
-    try {
-      index = toIndex(JSON.parse(stored.text) as Row[]);
-      savedAt = stored.savedAt;
-    } catch (error) {
-      debug("itch.io: the list on disk does not parse:", error);
-    }
-  });
-  await fromDisk;
-  if (Date.now() - savedAt >= DAY_MS && Date.now() >= retryAt) {
-    downloading ??= refresh(fetcher)
-      .catch((error: unknown) => {
-        debug("itch.io: could not read the lists:", error);
-        retryAt = Date.now() + ERROR_TTL_MS;
-      })
-      .finally(() => {
-        downloading = null;
-      });
-  }
-  return index;
-};
+/** The itch.io games by match key, or null before the first list is in: it takes minutes, so no search waits for it. */
+export const itchIndex = (fetcher: Fetch | null) => list.current(fetcher);
 
 /** The itch.io games named exactly `title`, most rated first. */
 export const itchGames = async (title: string, fetcher: Fetch | null): Promise<ItchGame[]> =>
@@ -215,14 +168,7 @@ export const itchPageOf = async (title: string, makers: string[], fetcher: Fetch
   (await itchGames(title, fetcher)).find((game) => sameMaker(game.author, makers))?.url ?? "";
 
 /** Resolves once a background download (if any) is over. */
-export const itchDownloaded = () => downloading ?? Promise.resolve();
+export const itchDownloaded = () => list.settled();
 
 /** Forgets the list, so tests start from nothing. */
-export const resetItch = () => {
-  epoch++;
-  index = null;
-  savedAt = 0;
-  retryAt = 0;
-  fromDisk = null;
-  downloading = null;
-};
+export const resetItch = () => list.reset();

@@ -14,14 +14,6 @@ export const castTerm = (query: string) => {
   return /\scast$/i.test(q) ? q.slice(0, -"cast".length).trim() : null;
 };
 
-// Questions and tasks, not titles. Several small patterns instead of one huge alternation.
-export const NON_MEDIA_PATTERNS = [
-  /^what\s(?:is|are|does|do)\s(?:a|an|the)?\s?(?:best\s)?(?:way|method|difference|meaning|purpose|reason)/i,
-  /^(?:how|why|define|buy|download|install|code|error|fix|debug)\s/i,
-  /^(?:where\s(?:can|do|is)|when\s(?:did|does|is|was)|(?:can|should)\si|price\sof)/i,
-  /^(?:weather|recipe|www\.|https?:)/i,
-];
-
 const keywordPattern = (list: string) => {
   const words = list
     .split(",")
@@ -40,9 +32,9 @@ const MEDIA_KEYWORDS = keywordPattern(
 // Locales can load later, so a cached build counts the languages it saw.
 const patternsByTranslator = new WeakMap<object, { languages: number; patterns: RegExp[] }>();
 
-/** English keywords plus the kaos-machine-slot.keywords of every locale degoog loaded; rebuilt only when that set grows. */
 type Translator = { translations?: Record<string, Record<string, { keywords?: string } | undefined> | undefined> };
 
+/** English keywords plus the kaos-machine-slot.keywords of every locale degoog loaded; rebuilt only when that set grows. */
 export const keywordPatterns = (t: unknown): RegExp[] => {
   const banks = Object.values((t as Translator | undefined)?.translations || {});
   const known = t && typeof t === "object" ? patternsByTranslator.get(t) : undefined;

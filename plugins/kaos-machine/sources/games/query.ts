@@ -1,4 +1,7 @@
+import { isQuestion } from "../../core/match.ts";
+import { minimum } from "../../core/settings.ts";
 import { normalizeName } from "./util/url.ts";
+import { CONSOLES } from "./platforms.ts";
 import { DEFAULT_SETTINGS, state } from "./state.ts";
 import type { Console, Platform, Target } from "./types.ts";
 
@@ -41,17 +44,9 @@ const PC_QUERY_MAX_LENGTH = 100;
  * request per search). A one-word name shorter than this needs "game"/"oyunu" too, so "cars"
  * or "up" do not open a game card; names of two or more words ("skate 3") do not.
  */
-export const CONSOLE_PLAIN_PLATFORMS: readonly Platform[] = Object.freeze(["ps1", "ps2", "ps3", "ps4", "gc", "wii", "wiiu", "ds", "3ds", "switch"]);
+export const CONSOLE_PLAIN_PLATFORMS: readonly Platform[] = Object.freeze(Object.keys(CONSOLES) as Console[]);
 
 export const CONSOLE_PLAIN_MIN_KEY = 8;
-
-// Questions and tasks, not game names. Several small patterns instead of one huge alternation.
-const NON_GAME_PATTERNS = [
-  /^what\s(?:is|are|does|do)\s(?:a|an|the)?\s?(?:best\s)?(?:way|method|difference|meaning|purpose|reason)/i,
-  /^(?:how|why|define|buy|download|install|code|error|fix|debug)\s/i,
-  /^(?:where\s(?:can|do|is)|when\s(?:did|does|is|was)|(?:can|should)\si|price\sof)/i,
-  /^(?:weather|recipe|www\.|https?:)/i,
-];
 
 const GAME_QUERY_SUFFIX = /(?<=\s)(?:video\s?games?|games?|(?:video\s)?oyun(?:u|lar[ıi])?)$/i;
 
@@ -73,7 +68,7 @@ const QUERY_NOISE_WORDS = new Set([
   "patch", "patches", "update", "updates", "id", "ids", "serial", "title", "compat", "compatibility",
 ]);
 
-export const ALL_PLATFORMS: readonly Platform[] = Object.freeze(["pc", "ps1", "ps2", "ps3", "ps4", "gc", "wii", "wiiu", "ds", "3ds", "switch"]);
+export const ALL_PLATFORMS: readonly Platform[] = Object.freeze(["pc", ...CONSOLE_PLAIN_PLATFORMS]);
 
 export type Name = { title: string; key: string; intent: boolean };
 
@@ -129,7 +124,7 @@ export const analyzeQuery = (query: unknown): Analysis | null => {
   const { hint, words } = splitQuery(text);
   const targets = text.length >= 6 && text.length <= 100 ? idTargets(words) : null;
   if (targets) return { kind: "ids", targets };
-  if (!state.settings.pcPlainSearch || text.length > PC_QUERY_MAX_LENGTH || NON_GAME_PATTERNS.some((re) => re.test(text))) return null;
+  if (!state.settings.pcPlainSearch || text.length > PC_QUERY_MAX_LENGTH || isQuestion(text)) return null;
   if (hint) {
     // "god of war ps2": the platform says it is a game search.
     const title = nameWords(words).join(" ").replace(GAME_QUERY_SUFFIX, "").trim();
@@ -151,12 +146,6 @@ export const analyzeQuery = (query: unknown): Analysis | null => {
   return names.length ? { kind: "pc", names } : null;
 };
 
-export const itchMinRatings = () => {
-  const value = Number.parseInt(state.settings.itchMinRatings, 10);
-  return Number.isInteger(value) && value >= 0 ? value : Number(DEFAULT_SETTINGS.itchMinRatings);
-};
+export const itchMinRatings = () => minimum(state.settings.itchMinRatings, Number(DEFAULT_SETTINGS.itchMinRatings));
 
-export const pcMinReviews = () => {
-  const value = Number.parseInt(state.settings.pcMinReviews, 10);
-  return Number.isInteger(value) && value >= 0 ? value : Number(DEFAULT_SETTINGS.pcMinReviews);
-};
+export const pcMinReviews = () => minimum(state.settings.pcMinReviews, Number(DEFAULT_SETTINGS.pcMinReviews));

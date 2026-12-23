@@ -3,7 +3,9 @@ import { getJson } from "../../core/http.ts";
 import { TTL } from "./state.ts";
 import type { Fetch } from "./types.ts";
 
-export type Role = "developer" | "publisher" | "director" | "producer" | "artist";
+/** In the order a card lists them. */
+export const CREDIT_ROLES = ["developer", "publisher", "director", "producer", "artist"] as const;
+export type Role = (typeof CREDIT_ROLES)[number];
 export type Credits = Partial<Record<Role, string[]>>;
 
 /** The roles read from the English Wikipedia infobox; developer and publisher come from the stores. */

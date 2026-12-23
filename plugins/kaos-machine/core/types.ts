@@ -4,7 +4,8 @@ export type Tab = { label: string; html: string; score: number; ref?: Ref };
 
 export type Query = { raw: string; isbn: string | null; bookTitle: string | null };
 
-export type Fetch = typeof fetch;
+/** Any fetch: the global one, degoog's proxied one, or a test fake taking a URL string. */
+export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export type Store = {
   get(key: string): Promise<unknown>;

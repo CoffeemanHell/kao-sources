@@ -1,7 +1,7 @@
 import { cached } from "./util/cache.ts";
-import { safeUrl } from "./util/url.ts";
-import { getJson, httpGet, wikipediaPageSummary } from "../../core/http.ts";
-import { entities as wikidataEntities, isQid, searchItems } from "../../core/wikidata.ts";
+import { CONSOLES } from "./platforms.ts";
+import { getJson, httpGet } from "../../core/http.ts";
+import { articleSummary, entities as wikidataEntities, pagesOf, searchItems, siteFilter, wikisFor, type WikiPage } from "../../core/wikidata.ts";
 import { TTL, debug } from "./state.ts";
 import type { Console, Fetch, Wiki } from "./types.ts";
 import { wikiCode } from "../../core/locale.ts";
@@ -21,10 +21,10 @@ const withoutQualifier = (title: string) => {
   return (open >= 0 && title.endsWith(")") ? title.slice(0, open) : title).trim();
 };
 
-/** `onlyExact`: no near names; for a small game a near name is usually another game. */
 /** Letters and digits of any script, accents dropped: "大神!" and "大神" share a key, "Pokémon" is "pokemon". */
 const matchKey = (name: string) => name.normalize("NFKD").toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
+/** `onlyExact`: no near names; for a small game a near name is usually another game. */
 const searchWikipediaTitles = async (title: string, hint: string, fetcher: Fetch | null, onlyExact = false): Promise<string[]> => {
   const query = new URLSearchParams({
     action: "query",
@@ -60,18 +60,14 @@ const searchWikipediaTitles = async (title: string, hint: string, fetcher: Fetch
 
 export { wikiLanguage } from "../../core/locale.ts";
 
-const wikiBase = (language: string) => `https://${language}.wikipedia.org`;
-
-const getWikipediaSummary = async (title: string, fetcher: Fetch | null, language = "en"): Promise<Wiki | null> => {
-  const base = wikiBase(language);
-  const data = await wikipediaPageSummary(language, title, { fetcher });
-  if (!data?.extract || data.type === "disambiguation") return null;
-  const qid = String(data.wikibase_item ?? "");
+const getWikipediaSummary = async (page: string, fetcher: Fetch | null, wiki = "en"): Promise<Wiki | null> => {
+  const summary = await articleSummary({ wiki, page }, { fetcher });
+  if (!summary) return null;
   return {
-    extract: String(data.extract),
-    url: safeUrl(data.content_urls?.desktop?.page, `${language}.wikipedia.org`) || `${base}/wiki/${wikiSlug(title)}`,
+    extract: summary.text,
+    url: summary.url || `https://${wiki}.wikipedia.org/wiki/${wikiSlug(page)}`,
     // The game's Wikidata item: its series, description and credits come from there.
-    ...(isQid(qid) ? { qid } : {}),
+    ...(summary.qid ? { qid: summary.qid } : {}),
   };
 };
 
@@ -90,10 +86,9 @@ const wikiTranslationTitle = async (title: string, language: string, fetcher: Fe
   return translated ? String(translated) : null;
 };
 
-
 /** Wikidata items of the platforms (P400) behind each wiki hint; PC is any of several. */
-const WIKIDATA_PLATFORMS: Readonly<Record<string, string>> = Object.freeze({ PS1: "Q10677", PS2: "Q10680", PS3: "Q10683", PS4: "Q5014725",
-  GC: "Q182172", Wii: "Q8079", WiiU: "Q56942", DS: "Q170323", "3DS": "Q203597", Switch: "Q19610114",
+const WIKIDATA_PLATFORMS: Readonly<Record<string, string>> = Object.freeze({
+  ...Object.fromEntries(Object.values(CONSOLES).map(({ hint, item }) => [hint, item])),
   // Old GOG games are listed on MS-DOS, not Windows or "personal computer".
   PC: "Q16338|Q1406|Q170434",
 });
@@ -103,7 +98,6 @@ const WIKIDATA_PLATFORMS: Readonly<Record<string, string>> = Object.freeze({ PS1
  * platform (P400) and match the title, then their `<language>wiki` page (English as fallback).
  * Returns null when Wikidata has no such game with a page, so the text search below still runs.
  */
-
 const wikidataGameSummary = async (title: string, hint: string, fetcher: Fetch | null, language: string, onlyExact: boolean) => {
   const platform = WIKIDATA_PLATFORMS[hint];
   if (!platform) return null;
@@ -111,21 +105,16 @@ const wikidataGameSummary = async (title: string, hint: string, fetcher: Fetch |
   try {
     const ids = await searchItems(`haswbstatement:P31=Q7889 haswbstatement:${platformStatement} ${title}`, 3, { fetcher });
     if (!ids.length) return null;
-    const sites = [...new Set([`${language}wiki`, "enwiki"])];
-    const entities = await wikidataEntities(ids, { props: "sitelinks", sitefilter: sites.join("|") }, { fetcher });
+    const wikis = wikisFor(language);
+    const entities = await wikidataEntities(ids, { props: "sitelinks", sitefilter: siteFilter(wikis) }, { fetcher });
     // The best-ranked game that has a page in some wanted language decides; no mixing of games.
-    const named = (page: string | undefined) =>
-      !!page && (!onlyExact || [page.toLowerCase(), withoutQualifier(page.toLowerCase())].includes(title.toLowerCase()));
-    const id = ids.find((qid) => sites.some((site) => named(entities[qid]?.sitelinks?.[site]?.title)));
-    if (!id) return null;
-    const page = (site: string) => entities[id]?.sitelinks?.[site]?.title;
-    const localPage = page(`${language}wiki`);
-    if (language !== "en" && localPage) {
-      const local = await getWikipediaSummary(localPage, fetcher, language);
-      if (local) return local;
+    const named = ({ page }: WikiPage) => !onlyExact || [page.toLowerCase(), withoutQualifier(page.toLowerCase())].includes(title.toLowerCase());
+    const pages = ids.map((qid) => pagesOf(entities[qid], wikis)).find((found) => found.some(named)) ?? [];
+    for (const { wiki, page } of pages) {
+      const summary = await getWikipediaSummary(page, fetcher, wiki);
+      if (summary) return summary;
     }
-    const englishPage = page("enwiki");
-    return englishPage ? await getWikipediaSummary(englishPage, fetcher, "en") : null;
+    return null;
   } catch (error) {
     debug(`wikidata lookup failed for "${title}":`, error);
     return null;

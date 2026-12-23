@@ -1,4 +1,4 @@
-import { accordion, card, labelled } from "../../core/card.ts";
+import { accordion, card, iconLink, labelled, linkRow } from "../../core/card.ts";
 import { esc } from "../../core/html.ts";
 import { translator } from "../../core/locale.ts";
 import type { Lyrics } from "./lyrics.ts";
@@ -66,7 +66,6 @@ const memberRow = (m: Member) => {
   return span ? esc(m.name) + ' <span class="media-label">' + esc(span) + "</span>" : esc(m.name);
 };
 
-/** Every genre, beside the cover. */
 /** Every genre, at most two lines tall (the rest ends in "…"; the whole list is the tooltip). */
 const genreLine = (list: string[]) => {
   if (!list.length) return "";
@@ -92,15 +91,8 @@ const siteLine = (links: Link[]) => {
 const iconRow = (links: Link[], musicbrainz: string | undefined, listenbrainz: string | undefined) => {
   const own = [{ type: "musicbrainz", url: musicbrainz }, { type: "listenbrainz", url: listenbrainz }].filter((l): l is Link => Boolean(l.url));
   const all = [...own, ...links];
-  const items = all.filter((l) => LINK_NAMES[l.type]).map(({ type, url }) => {
-    const name = esc(LINK_NAMES[type]);
-    const icon = LINK_ICONS[type];
-    const inner = icon
-      ? `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="${icon}"/></svg>`
-      : name;
-    return `<a class="media-music-link${icon ? "" : " media-music-link--text"}" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${name}" aria-label="${name}">${inner}</a>`;
-  });
-  return items.length ? `<div class="media-music-links">${items.join("")}</div>` : "";
+  const items = all.filter((l) => LINK_NAMES[l.type]).map(({ type, url }) => iconLink(url, type, esc(LINK_NAMES[type]), LINK_ICONS[type]));
+  return items.length ? linkRow(items.join("")) : "";
 };
 
 const lbLink = (kind: "artist" | "album", mbid: string) => (mbid ? `${LISTENBRAINZ}/${kind}/${mbid}/` : undefined);

@@ -1,3 +1,5 @@
+import { isQuestion } from "../../core/match.ts";
+
 /** "plain" looks for artists and albums; a music word first or last ("music creep", "creep şarkı") asks for a song. */
 export type MusicQuery = { kind: "plain" | "track"; title: string };
 
@@ -25,10 +27,16 @@ export const parseMusicQuery = (raw: string): MusicQuery | null => {
     parts.pop();
     kind = "track";
   }
+  // "Weather Report album" is judged as "Weather Report"; "album Weather" as typed, for "Weather" alone is a question.
+  let asked = text;
   const isAlbumWord = (word: string | undefined) => folds(String(word)).some((form) => ALBUM_WORDS.has(form));
-  if (kind === "plain" && parts.length > 1 && isAlbumWord(parts.at(-1))) parts.pop();
-  else if (kind === "plain" && parts.length > 1 && isAlbumWord(parts[0])) parts.shift();
+  if (kind === "plain" && parts.length > 1 && isAlbumWord(parts.at(-1))) {
+    parts.pop();
+    asked = parts.join(" ");
+  } else if (kind === "plain" && parts.length > 1 && isAlbumWord(parts[0])) parts.shift();
   const title = parts.join(" ");
   if (title.length < MIN_LENGTH || (kind === "plain" && isMusicWord(title))) return null;
+  // A music word asks for a song whatever its name ("why can't we be friends music").
+  if (kind === "plain" && isQuestion(asked)) return null;
   return { kind, title };
 };

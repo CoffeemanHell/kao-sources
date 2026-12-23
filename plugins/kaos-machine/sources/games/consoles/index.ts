@@ -10,14 +10,12 @@ import type { Console, ConsoleCard, Fetch, Row } from "../types.ts";
 const MAX_NAME_RESULTS = 8;
 
 export type ConsolePlatform = {
-  wikiHint: string;
   adoptArtworkTitle: boolean;
   resolve(id: string, fetcher: Fetch | null, until?: number): Promise<ConsoleCard | null>;
   compat?(name: string, fetcher: Fetch | null): Promise<NamedCompat | null>;
 };
 
-const tdb = (platform: TdbConsole, wikiHint: string, compat?: ConsolePlatform["compat"]): ConsolePlatform => ({
-  wikiHint,
+const tdb = (platform: TdbConsole, compat?: ConsolePlatform["compat"]): ConsolePlatform => ({
   adoptArtworkTitle: true,
   resolve: (id, fetcher) => resolveTdbCard(platform, id, fetcher),
   compat,
@@ -26,17 +24,17 @@ const tdb = (platform: TdbConsole, wikiHint: string, compat?: ConsolePlatform["c
 const tdbSearch = (platform: TdbConsole) => (key: string, fetcher: Fetch | null) => searchTdb(platform, key, fetcher);
 
 export const PLATFORMS: Readonly<Record<Console, ConsolePlatform>> = Object.freeze({
-  ps1: { wikiHint: "PS1", adoptArtworkTitle: true, resolve: resolvePs1Card },
+  ps1: { adoptArtworkTitle: true, resolve: resolvePs1Card },
   // PS1 and PS2 share serial prefixes: a serial the PS2 list lacks may be a PS1 game.
-  ps2: { wikiHint: "PS2", adoptArtworkTitle: true, resolve: async (id, fetcher) => (await resolvePs2Card(id, fetcher)) ?? resolvePs1Card(id, fetcher) },
-  ps3: { wikiHint: "PS3", adoptArtworkTitle: false, resolve: resolvePs3Card },
-  ps4: { wikiHint: "PS4", adoptArtworkTitle: true, resolve: resolvePs4Card },
-  gc: tdb("gc", "GC"),
-  wii: tdb("wii", "Wii"),
-  wiiu: tdb("wiiu", "WiiU", cemuCompat),
-  ds: tdb("ds", "DS"),
-  "3ds": tdb("3ds", "3DS", azaharCompat),
-  switch: tdb("switch", "Switch"),
+  ps2: { adoptArtworkTitle: true, resolve: async (id, fetcher) => (await resolvePs2Card(id, fetcher)) ?? resolvePs1Card(id, fetcher) },
+  ps3: { adoptArtworkTitle: false, resolve: resolvePs3Card },
+  ps4: { adoptArtworkTitle: true, resolve: resolvePs4Card },
+  gc: tdb("gc"),
+  wii: tdb("wii"),
+  wiiu: tdb("wiiu", cemuCompat),
+  ds: tdb("ds"),
+  "3ds": tdb("3ds", azaharCompat),
+  switch: tdb("switch"),
 });
 
 const NAME_SEARCHERS: Readonly<Record<Console, (key: string, fetcher: Fetch | null) => Promise<Row[]>>> = Object.freeze({ ps1: searchPs1, ps2: searchPs2, ps3: searchPs3Local, ps4: searchPs4,
