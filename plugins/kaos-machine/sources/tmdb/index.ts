@@ -6,7 +6,7 @@ import type { Ctx, Fetch, InitCtx, Query, Settings, Source, Tab } from "../../co
 import { api, apiOrNull } from "./api.ts";
 import { optional } from "../../core/http.ts";
 import { description as wikidataDescription } from "../../core/wikidata.ts";
-import { castTerm, confident, hasMediaIntent, keywordPatterns, mediaMatches, stripKeywords } from "./match.ts";
+import { castTerm, findPerson, hasMediaIntent, hasKnownTitle, keywordPatterns, mediaMatches, stripKeywords } from "./match.ts";
 import { castPanel, creditsKey, itemPanel, localeInfo, personPanel, tabLabel, type View } from "./render.ts";
 import { DEFAULT_MIN_VOTES, state, TTL, type Opts } from "./state.ts";
 import type { TmdbCollection, TmdbCredits, TmdbDetails, TmdbItem, TmdbList } from "./types.ts";
@@ -97,16 +97,20 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
   const results = (await api<TmdbList>(`search/multi?query=${encodeURIComponent(searchTerm)}`, ctx?.fetch))?.results || [];
   if (cast !== null) return castTabs(results, ctx?.fetch);
 
-  const person = results.find((r) => r.media_type === "person");
-  if (person?.id && confident(searchTerm, person, false, exact)) {
-    const info = await apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits${view.locale.lang ? ",translations" : ""}`, ctx?.fetch);
-    const html = personPanel(info, person, person.name || searchTerm, view);
-    if (html) return { tabs: [tab(person.name || searchTerm, html)], complete: true };
-  }
+  const { person, famous } = findPerson(results, searchTerm, exact);
+  const info = person ? await apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits${view.locale.lang ? ",translations" : ""}`, ctx?.fetch) : null;
+  const name = person?.name || searchTerm;
+  const html = person && personPanel(info, person, name, view);
+  if (html && famous) return { tabs: [tab(name, html)], complete: true };
   const intent = hasMediaIntent(raw, patterns);
   const matched = await mediaMatches(results, searchTerm, intent, exact, ctx?.fetch);
   const items = matched.length ? matched : await datedMatches(searchTerm, exact, ctx?.fetch);
-  return items.length ? titleTabs(items, view, started + DESCRIPTION_UNTIL_MS, ctx?.fetch) : NOTHING;
+  const titles = items.length ? await titleTabs(items, view, started + DESCRIPTION_UNTIL_MS, ctx?.fetch) : NOTHING;
+  // A failed person request is not cached: the next search asks again.
+  const complete = titles.complete && (!person || info !== null);
+  // Someone less famous comes after the titles of that name ("John Carter"), and must be known from one, or be all "X movies" found.
+  if (!html || !(hasKnownTitle(info) || (intent && !items.length))) return { tabs: titles.tabs, complete };
+  return { tabs: [...titles.tabs, tab(name, html, titles.tabs.length ? 0.9 : 1)], complete };
 };
 
 export const tmdb: Source = {
