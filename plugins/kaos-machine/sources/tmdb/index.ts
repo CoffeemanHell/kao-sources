@@ -19,6 +19,10 @@ const WIKIDATA_UNTIL_MS = 7500;
 const before = async <T>(until: number, fetcher: Fetch | undefined, lookup: (options: HttpOptions) => Promise<T>): Promise<T | null> =>
   Date.now() < until ? optional(lookup({ fetcher, timeoutMs: until - Date.now() }), until) : null;
 
+/** The Oscars for a person card, 0 when the card does not show them; null when Wikidata was late. */
+const oscarsFor = (info: TmdbDetails | null, until: number, fetch?: Fetch) =>
+  info && state.opts.personBio ? before(until, fetch, (options) => oscarWins(info.external_ids?.wikidata_id, options)) : 0;
+
 const tab = (label: string, html: string, score = 1, ref?: Tab["ref"]): Tab => ({ label, html, score, ref });
 
 const castTabs = async (results: TmdbItem[], fetch?: Fetch): Promise<Found> => {
@@ -109,7 +113,7 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
   const intent = hasMediaIntent(raw, patterns);
   const known = hasKnownTitle(info);
   // Runs beside the titles below; null when it came too late, and the answer is then not cached.
-  const wins = info && state.opts.personBio && (famous || known || intent) ? before(until, ctx?.fetch, (options) => oscarWins(info.external_ids?.wikidata_id, options)) : 0;
+  const wins = famous || known || intent ? oscarsFor(info, until, ctx?.fetch) : 0;
   const personCard = async () => {
     const oscars = await wins;
     return { html: person && personPanel(info, person, name, view, oscars ?? 0), inTime: oscars !== null };

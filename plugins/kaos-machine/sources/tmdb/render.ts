@@ -238,7 +238,7 @@ const age = (birthday: string, on: string) => {
 };
 
 // Talk shows, award nights and old clips are no part someone played.
-const AS_THEMSELVES = /^(?:self|himself|herself|themsel(?:f|ves))\b|\barchive\b/i;
+const AS_THEMSELVES = /(?:^(?:self|himself|herself|themsel(?:f|ves))\b)|(?:\barchive\b)/i;
 
 /** Two short lines: the years of the first and last released title, then how many films and shows, and Oscars won. */
 const career = (movies: TmdbCredit[], shows: TmdbCredit[], oscars: number, deathday?: string) => {
@@ -247,7 +247,7 @@ const career = (movies: TmdbCredit[], shows: TmdbCredit[], oscars: number, death
   const played = (c: TmdbCredit) => date(c) <= today() && !AS_THEMSELVES.test(c.character ?? "");
   const [films, series] = [movies.filter(played), shows.filter(played)];
   // A title released after their death does not stretch the career.
-  const years = [...films, ...series].map(date).filter((d) => d <= until).map((d) => d.slice(0, 4)).toSorted();
+  const years = [...films, ...series].map(date).filter((d) => d <= until).map((d) => Number(d.slice(0, 4))).toSorted((a, b) => a - b);
   const span = [...new Set([years.at(0), years.at(-1)])].filter(Boolean).join("–");
   const counts = [films.length && plural(films.length, "film"), series.length && plural(series.length, "show"), oscars && plural(oscars, "oscar")];
   return [labelled(t("yearsActive"), esc(span)), counts.filter(Boolean).join(" · ")];
@@ -261,8 +261,10 @@ export const personPanel = (info: TmdbDetails | null, person: TmdbItem, name: st
   if (!state.opts.personBio) return `${titleLink(href, name)}${strip}`;
   const bio = localized(info, "biography", locale);
   const { birthday, deathday } = info ?? {};
-  const born = birthday ? [esc(formatDate(birthday, dateLocale)) + (deathday ? "" : age(birthday, today())), esc(info?.place_of_birth ?? "")].filter(Boolean).join(", ") : "";
-  const died = deathday ? esc(formatDate(deathday, dateLocale)) + (birthday ? age(birthday, deathday) : "") : "";
+  const ageNow = birthday && !deathday ? age(birthday, today()) : "";
+  const ageThen = birthday && deathday ? age(birthday, deathday) : "";
+  const born = birthday ? [esc(formatDate(birthday, dateLocale)) + ageNow, esc(info?.place_of_birth ?? "")].filter(Boolean).join(", ") : "";
+  const died = deathday ? esc(formatDate(deathday, dateLocale)) + ageThen : "";
   const life = [labelled(t("born"), born), labelled(t("died"), died)].filter(Boolean).join(" · ");
   return card({
     poster: imgUrl(info?.profile_path || person.profile_path, PROFILE_SIZE),
