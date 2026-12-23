@@ -23,6 +23,20 @@ export const claimItem = (claim: Claim | undefined) => (claim?.mainsnak?.dataval
 /** Item ids of a property's claims, anything else dropped. */
 export const claimIds = (claims: Claim[] | undefined): string[] => (claims ?? []).map(claimItem).filter(isQid);
 
+// Singer, singer-songwriter, songwriter, rapper. Not musician or composer: Wikidata calls Tom Hanks and Anthony Hopkins that.
+const MUSICIANS = new Set(["Q177220", "Q488205", "Q753110", "Q2252262"]);
+
+/**
+ * A record label (P264), or a singer with a genre (P136) or a discography (P358): "singer" alone is also said of
+ * actors who sang in a film (Meryl Streep). null when the item names no occupation.
+ */
+export const musicianBy = (claims: Entity["claims"]): boolean | null => {
+  const has = (property: string) => claimIds(claims?.[property]).length > 0;
+  const jobs = claimIds(claims?.P106);
+  if (has("P264") || (jobs.some((job) => MUSICIANS.has(job)) && (has("P136") || has("P358")))) return true;
+  return jobs.length ? false : null;
+};
+
 // Its search refuses now and then, at once and only for a moment: "Search is currently too busy. Please try again later."
 const SEARCH_BUSY = "cirrussearch-too-busy-error";
 const SEARCH_BUSY_PAUSE_MS = 500;

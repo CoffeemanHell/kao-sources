@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { authors, isBookQuery, parseIsbn, parseKeywordTitle, confidentMatch, earliestYear, spell, books } from "../plugins/kaos-machine/sources/books/index.ts";
 import { similarity as titleSimilarity } from "../plugins/kaos-machine/core/match.ts";
+import { resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
 import test from "node:test";
 
@@ -413,5 +414,38 @@ test("in the slot a writer's books come before their films; an actor's card stay
     assert.deepEqual(await labels("Writing", { showBooks: "false" }), ["films"], "the book setting turns it off");
   } finally {
     slot.configure({});
+  }
+});
+
+test("a writer's card does not wait for a busy MusicBrainz, unless they make music too", async () => {
+  resetMusicbrainzGate(0, 0);
+  slot.init({ template: "{{content}}" });
+  slot.configure({ showMusic: "true", showGames: "false", showMovies: "false" });
+  const mbid = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  // MusicBrainz takes 0.8 s to name an artist of that name.
+  const search = async (name, claims = {}) => {
+    const wikidata = authorFetch({ author: { ...PAMUK, labels: { tr: { value: name } }, claims: { ...PAMUK.claims, ...claims } } });
+    const fetch = async (url) => {
+      const { hostname, pathname } = new URL(url);
+      if (hostname === "api.listenbrainz.org") return new Response(JSON.stringify([{ artist_mbid: mbid, total_user_count: 2100 }]));
+      if (hostname !== "musicbrainz.org") return wikidata(url);
+      if (pathname === `/ws/2/artist/${mbid}`) return new Response(JSON.stringify({ id: mbid, genres: [{ name: "folk", count: 3 }] }));
+      if (pathname === "/ws/2/artist") await new Promise((resolve) => setTimeout(resolve, 800));
+      return new Response(JSON.stringify(pathname === "/ws/2/artist" ? { artists: [{ id: mbid, name }] } : {}));
+    };
+    const started = Date.now();
+    const { html } = await slot.execute(name.toLowerCase(), { fetch, locale: "tr-TR" });
+    return { ms: Date.now() - started, cards: ["Benim Adım", "musicbrainz.org/artist/"].map((part) => html.includes(part)) };
+  };
+  const id = (qid) => [{ mainsnak: { datavalue: { value: { id: qid } } } }];
+  try {
+    const writer = await search("Quiet Writer");
+    assert.deepEqual(writer.cards, [true, false]);
+    assert.ok(writer.ms < 500, `the card waited ${writer.ms} ms`);
+    // Zülfü Livaneli, Leonard Cohen: the artist card belongs there.
+    assert.deepEqual((await search("Singing Writer", { P264: id("Q1") })).cards, [true, true], "a record label");
+  } finally {
+    slot.configure({});
+    resetMusicbrainzGate();
   }
 });
