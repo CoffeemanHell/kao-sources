@@ -98,7 +98,8 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
   if (cast !== null) return castTabs(results, ctx?.fetch);
 
   const { person, famous } = findPerson(results, searchTerm, exact);
-  const info = person ? await apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits${view.locale.lang ? ",translations" : ""}`, ctx?.fetch) : null;
+  const translations = view.locale.lang ? ",translations" : "";
+  const info = person ? await apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits${translations}`, ctx?.fetch) : null;
   const name = person?.name || searchTerm;
   const html = person && personPanel(info, person, name, view);
   if (html && famous) return { tabs: [tab(name, html)], complete: true };
