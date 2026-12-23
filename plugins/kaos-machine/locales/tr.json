@@ -27,7 +27,7 @@
       },
       "personBio": {
         "label": "Kişi biyografisini göster",
-        "description": "Kişinin filmografisinin üstünde fotoğraf, doğum tarihi, doğum yeri ve biyografi."
+        "description": "Kişinin filmografisinin üstünde fotoğraf, doğum tarihi ve yeri, kariyer özeti ve biyografi."
       },
       "exactTitle": {
         "label": "Tam başlık eşleşmesi",
@@ -123,6 +123,14 @@
       "createdBy": "Yaratıcı",
       "born": "Doğum",
       "died": "Ölüm",
+      "yearsActive": "Etkin yıllar",
+      "yearsOld": "yaşında",
+      "film": "film",
+      "films": "film",
+      "show": "dizi",
+      "shows": "dizi",
+      "oscar": "Oscar",
+      "oscars": "Oscar",
       "hoursShort": "sa",
       "minutesShort": "dk",
       "season": "sezon",

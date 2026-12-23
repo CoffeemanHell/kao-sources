@@ -4,15 +4,20 @@ import { minimum, toggle } from "../../core/settings.ts";
 import { createCache } from "../../core/cache.ts";
 import type { Ctx, Fetch, InitCtx, Query, Settings, Source, Tab } from "../../core/types.ts";
 import { api, apiOrNull } from "./api.ts";
-import { optional } from "../../core/http.ts";
+import { optional, type HttpOptions } from "../../core/http.ts";
 import { description as wikidataDescription } from "../../core/wikidata.ts";
 import { castTerm, findPerson, hasMediaIntent, hasKnownTitle, keywordPatterns, mediaMatches, stripKeywords } from "./match.ts";
+import { oscarWins } from "./oscars.ts";
 import { castPanel, creditsKey, itemPanel, localeInfo, personPanel, tabLabel, type View } from "./render.ts";
 import { DEFAULT_MIN_VOTES, state, TTL, type Opts } from "./state.ts";
 import type { TmdbCollection, TmdbCredits, TmdbDetails, TmdbItem, TmdbList } from "./types.ts";
 
-// The description waits only this long after the search began: the whole answer has 9 s.
-const DESCRIPTION_UNTIL_MS = 7500;
+// Wikidata (descriptions, Oscars) is waited for only this long after the search began: the whole answer has 9 s.
+const WIKIDATA_UNTIL_MS = 7500;
+
+// Past the deadline no request starts; the timeout also bounds the wait for a Wikimedia slot and frees it.
+const before = async <T>(until: number, fetcher: Fetch | undefined, lookup: (options: HttpOptions) => Promise<T>): Promise<T | null> =>
+  Date.now() < until ? optional(lookup({ fetcher, timeoutMs: until - Date.now() }), until) : null;
 
 const tab = (label: string, html: string, score = 1, ref?: Tab["ref"]): Tab => ({ label, html, score, ref });
 
@@ -33,8 +38,7 @@ const titleTabs = async (items: TmdbItem[], view: View, until: number, fetch?: F
   const translations = view.locale.lang ? ",translations" : "";
   let late = false;
   const describe = async (qid: unknown) => {
-    // Past the deadline no request starts; the timeout also bounds the wait for a Wikimedia slot and frees it.
-    const text = Date.now() < until ? await optional(wikidataDescription(qid, view.locale.lang ?? "en", { fetcher: fetch, timeoutMs: until - Date.now() }), until) : null;
+    const text = await before(until, fetch, (options) => wikidataDescription(qid, view.locale.lang ?? "en", options));
     late ||= text === null;
     return text ?? "";
   };
@@ -84,7 +88,7 @@ const datedMatches = async (term: string, exact: boolean, fetch?: Fetch) => {
 
 // exact: only a same-title film or person counts (for "X book" queries, where a book was asked for).
 const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean): Promise<Found> => {
-  const started = Date.now();
+  const until = Date.now() + WIKIDATA_UNTIL_MS;
   const cast = castTerm(raw);
   const term = cast ?? raw.trim();
   if (!term) return NOTHING;
@@ -99,19 +103,29 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
 
   const { person, famous } = findPerson(results, searchTerm, exact);
   const translations = view.locale.lang ? ",translations" : "";
-  const info = person ? await apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits${translations}`, ctx?.fetch) : null;
+  const info = person ? await apiOrNull<TmdbDetails>(`person/${person.id}?append_to_response=movie_credits,tv_credits,external_ids${translations}`, ctx?.fetch) : null;
   const name = person?.name || searchTerm;
-  const html = person && personPanel(info, person, name, view);
   const ref = { type: "person", id: String(person?.id) };
-  if (html && famous) return { tabs: [tab(name, html, 1, ref)], complete: true };
   const intent = hasMediaIntent(raw, patterns);
+  const known = hasKnownTitle(info);
+  // Runs beside the titles below; null when it came too late, and the answer is then not cached.
+  const wins = info && state.opts.personBio && (famous || known || intent) ? before(until, ctx?.fetch, (options) => oscarWins(info.external_ids?.wikidata_id, options)) : 0;
+  const personCard = async () => {
+    const oscars = await wins;
+    return { html: person && personPanel(info, person, name, view, oscars ?? 0), inTime: oscars !== null };
+  };
+  if (famous) {
+    const { html, inTime } = await personCard();
+    if (html) return { tabs: [tab(name, html, 1, ref)], complete: inTime };
+  }
   const matched = await mediaMatches(results, searchTerm, intent, exact, ctx?.fetch);
   const items = matched.length ? matched : await datedMatches(searchTerm, exact, ctx?.fetch);
-  const titles = items.length ? await titleTabs(items, view, started + DESCRIPTION_UNTIL_MS, ctx?.fetch) : NOTHING;
+  const titles = items.length ? await titleTabs(items, view, until, ctx?.fetch) : NOTHING;
   // A failed person request is not cached: the next search asks again.
-  const complete = titles.complete && (!person || info !== null);
+  const { html, inTime } = await personCard();
+  const complete = titles.complete && inTime && (!person || info !== null);
   // Someone less famous comes after the titles of that name ("John Carter"), and must be known from one, or be all "X movies" found.
-  if (!html || !(hasKnownTitle(info) || (intent && !items.length))) return { tabs: titles.tabs, complete };
+  if (!html || !(known || (intent && !items.length))) return { tabs: titles.tabs, complete };
   return { tabs: [...titles.tabs, tab(name, html, titles.tabs.length ? 0.9 : 1, ref)], complete };
 };
 

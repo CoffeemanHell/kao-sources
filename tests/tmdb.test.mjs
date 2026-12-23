@@ -142,7 +142,7 @@ test("a person card's department and heading are translated in every language", 
   const departments = ["Acting", "Directing", "Writing", "Production", "Camera", "Editing", "Art", "Sound", "Lighting", "Costume & Make-Up", "Visual Effects", "Crew"];
   for (const dept of departments) {
     const keys = [...(await card(dept)).matchAll(/{{ t:([\w.-]+) }}/g)].map((m) => m[1]);
-    assert.equal(keys.length, 2, `${dept}: the department and the heading`);
+    assert.equal(keys.length, 4, `${dept}: the department, the years, the film count and the heading`);
     assert.equal(label("en", keys[0]), dept);
     for (const lang of ["en", "tr", "it"]) for (const key of keys) assert.equal(typeof label(lang, key), "string", `${lang}: ${key}`);
   }
@@ -166,6 +166,53 @@ test("a filmography starts with what the person is best known for", async () => 
     "The Silence of the Lambs", "Thor", "Hannibal", "Westworld", "Thor: Ragnarok", "A Talk Show", "Wife &amp; Dog", "Avengers: Doomsday",
   ]);
   assert.deepEqual(tab.ref, { type: "person", id: "4173" });
+});
+
+test("a person card counts age, active years, titles and Oscars", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const film = (id, release_date, character = "Hannibal") => ({ id, title: `Film ${id}`, release_date, vote_count: 900, character });
+  const show = (id, first_air_date, character) => ({ id, name: `Show ${id}`, first_air_date, vote_count: 900, character });
+  const claim = (id, rank = "normal") => ({ rank, mainsnak: { datavalue: { value: { id } } } });
+  const names = { Q1: "Academy Award for Best Actor", Q2: "Academy Awards", Q3: "Academy Honorary Award", Q4: "BAFTA Award for Best Actor" };
+  let info;
+  let awards = [];
+  let wikidataUp = true;
+  const fetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/search/multi")) return json({ results: [{ id: 4173, media_type: "person", name: "Anthony Hopkins", popularity: 20 }] });
+    if (u.hostname !== "www.wikidata.org") return json(info);
+    if (!wikidataUp) return new Response("busy", { status: 400 });
+    if (u.searchParams.get("action") === "wbgetclaims") return json({ claims: { P166: awards } });
+    const ids = u.searchParams.get("ids").split("|");
+    assert.ok(ids.length <= 50, "Wikidata takes 50 ids at most");
+    return json({ entities: Object.fromEntries(ids.map((id) => [id, { labels: { en: { value: names[id] ?? `Prize ${id}` } } }])) });
+  };
+  const lines = async (raw = "anthony hopkins") =>
+    [...(await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch, locale: "en" }))[0].html.matchAll(/<div class="media-line">(.*?)<\/div>/g)]
+      .map((m) => m[1].replaceAll(/<[^>]+>/g, "").replaceAll(/{{ t:kaos-machine-slot\.template\.(\w+) }}/g, "$1"));
+
+  const now = new Date();
+  const iso = (years, days) => new Date(Date.UTC(now.getUTCFullYear() + years, now.getUTCMonth(), now.getUTCDate() + days)).toISOString().slice(0, 10);
+  info = {
+    birthday: iso(-50, 1), place_of_birth: "Port <Talbot>", external_ids: { wikidata_id: "Q65932" },
+    movie_credits: { cast: [film(1, "1968-10-26"), film(2, "1991-02-14"), film(3, "1950-01-01", "Self"), film(4, "1951-01-01", "Hannibal (archive footage)"), film(5, iso(2, 0))] },
+    tv_credits: { cast: [show(6, "2016-10-02", "Ford"), show(7, "1960-01-01", "Himself - Guest")] },
+  };
+  // As on Wikidata: the 1992 win twice, once without its category. 60 other prizes need a second batch.
+  awards = [...Array.from({ length: 60 }, (_, i) => claim(`Q${100 + i}`)), claim("Q1"), claim("Q1"), claim("Q1", "deprecated"), claim("Q2"), claim("Q3"), claim("Q4")];
+
+  wikidataUp = false;
+  assert.deepEqual((await lines()).slice(1), ["yearsActive 1968–2016", "2 films · 1 show"], "no Oscars while Wikidata is down");
+  wikidataUp = true;
+  const [life, ...rest] = await lines();
+  assert.match(life, /^born .*\(49 yearsOld\), Port &lt;Talbot&gt;$/, "the birthday is tomorrow");
+  assert.deepEqual(rest, ["yearsActive 1968–2016", "2 films · 1 show · 2 oscars"], "the answer without Oscars was not cached");
+
+  info = { birthday: "1929-05-04", deathday: "1993-05-04", movie_credits: { cast: [film(1, "1953-08-27"), film(2, "2001-01-01")] } };
+  const [dead, ...career] = await lines("Anthony  Hopkins");
+  assert.match(dead, /^born [^(]* · died .*\(64 yearsOld\)$/, "the age at death, on the birthday itself");
+  assert.deepEqual(career, ["yearsActive 1953", "2 films"], "a film released after the death does not stretch the years");
 });
 
 test("a TMDB id cannot break out of the season link", async () => {

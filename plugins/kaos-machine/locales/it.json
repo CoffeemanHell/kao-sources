@@ -27,7 +27,7 @@
       },
       "personBio": {
         "label": "Mostra la biografia",
-        "description": "Foto, data e luogo di nascita e biografia sopra la filmografia di una persona."
+        "description": "Foto, data e luogo di nascita, carriera e biografia sopra la filmografia di una persona."
       },
       "exactTitle": {
         "label": "Corrispondenza esatta del titolo",
@@ -123,6 +123,14 @@
       "createdBy": "Ideata da",
       "born": "Nascita",
       "died": "Morte",
+      "yearsActive": "Attività",
+      "yearsOld": "anni",
+      "film": "film",
+      "films": "film",
+      "show": "serie TV",
+      "shows": "serie TV",
+      "oscar": "Oscar",
+      "oscars": "Oscar",
       "hoursShort": "h",
       "minutesShort": "min",
       "season": "stagione",
