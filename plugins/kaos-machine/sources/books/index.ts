@@ -24,16 +24,17 @@ type Extras = { work: Work; olDescription: string; editionCover: string };
 
 /**
  * Summary, Open Library text and edition cover, fetched together; a known work (qid) skips the title search. One that
- * takes more than half the time left to `until` is left out: the card and its facts still need the rest.
+ * takes more than half the time left to `until` is left out: the card and its facts still need the rest. A summary
+ * that must confirm the book (`confirms`) has all of it: without one there is no card.
  */
-async function extras(doc: Doc, ctx: Ctx, until: number, { isbn = null, typed = null, qid = null }: { isbn?: string | null; typed?: string | null; qid?: string | null }): Promise<Extras> {
+async function extras(doc: Doc, ctx: Ctx, until: number, { isbn = null, typed = null, qid = null, confirms = false }: { isbn?: string | null; typed?: string | null; qid?: string | null; confirms?: boolean }): Promise<Extras> {
   const lang = contentLanguage(ctx?.locale);
   // Inventaire first for an ISBN (edition cover), else only when Open Library has none.
   const coverIsbn = isbn ?? (doc.cover_i ? null : doc.isbn?.[0]);
   const summary = qid ? workSummary(qid, doc, lang, ctx?.fetch) : wikipediaSummary(doc, lang, ctx?.fetch, typed);
   const late = (Date.now() + until) / 2;
   const [work, description, cover] = await Promise.all([
-    optional(summary, late), optional(fetchDescription(doc.key, ctx?.fetch), late), optional(fetchInventaireCover(coverIsbn, ctx?.fetch), late),
+    optional(summary, confirms ? until : late), optional(fetchDescription(doc.key, ctx?.fetch), late), optional(fetchInventaireCover(coverIsbn, ctx?.fetch), late),
   ]);
   return { work: work ?? NO_WORK, olDescription: description ?? "", editionCover: cover ?? "" };
 }
@@ -55,8 +56,9 @@ async function lookup(query: string, ctx: Ctx, until: number, strict: boolean): 
     const docs = (await search(params, ctx?.fetch)).filter((d) => d?.key && d?.title);
     if (!docs.length) return null;
     const [first, ...rest] = docs;
-    const found = await extras(first, ctx, until, { isbn, typed: isbn ? null : query });
-    if (strict && !isbn && !confidentMatch(query, first, found.work)) return null;
+    const confirms = strict && !isbn && !confidentMatch(query, first, null);
+    const found = await extras(first, ctx, until, { isbn, typed: isbn ? null : query, confirms });
+    if (confirms && !confidentMatch(query, first, found.work)) return null;
     return { doc: first, html: await render(first, found, ctx, until, isbn, renderMore(rest)) };
   } catch (error) {
     debug(error);
@@ -88,6 +90,7 @@ export const books: Source = {
   fallback: true,
   wants: (q: Query) => q.isbn !== null || q.bookTitle !== null,
   async tabs(q: Query, ctx: Ctx, _t?: unknown, ms = BOOK_TIMEOUT_MS) {
+    // The search itself is not cut at `until`: there is no card without it, and a late one still makes a bare card.
     const until = Date.now() + ms;
     // "The Jungle Book" is a title, not "the jungle" + book: the whole query wins when a book has exactly that name.
     const typed = q.raw.trim().toLocaleLowerCase("tr");

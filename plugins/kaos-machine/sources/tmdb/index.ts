@@ -148,11 +148,43 @@ const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise
 const searchMulti = async (query: string, fetch?: Fetch) =>
   (await api<TmdbList>(`search/multi?query=${encodeURIComponent(query)}`, fetch))?.results || [];
 
-/** "cast away", "truman show": the film or show whose name is the whole text, helper word and all. */
-const wholeName = async (s: Search): Promise<Found | null> => {
-  const term = [s.term, `the ${s.term}`].find((name) => s.results.some((r) => hasTitle(r, name)));
-  const found = term ? await findTitles({ ...s, term }, true) : null;
-  return found?.items.length ? { tabs: found.tabs, complete: found.complete } : null;
+/** TMDB's results for each text, null for one that failed; `failure` is the first error. */
+const searchAll = async (texts: string[], fetch?: Fetch) => {
+  const failures: Error[] = [];
+  const lookUp = async (text: string) => {
+    const results = await searchMulti(text, fetch).catch((error: Error) => {
+      failures.push(error);
+      return null;
+    });
+    return [text, results] as const;
+  };
+  const found = new Map(await Promise.all([...new Set(texts)].map(lookUp)));
+  return { found, failure: failures.at(0) };
+};
+
+/** `s` for a film or show named by a whole text, helper word and all ("cast away", "truman show"); null without one. */
+const wholeName = (s: Search, text: string, results: TmdbItem[] | null | undefined): Search | null => {
+  if (text === s.term || !results) return null;
+  const term = [text, `the ${text}`].find((name) => results.some((r) => r.media_type !== "person" && hasTitle(r, name)));
+  return term ? { ...s, results, term } : null;
+};
+
+/** Null when only the search that failed could have answered. */
+const answer = async (s: Search, found: Map<string, TmdbItem[] | null>, whole: string, cast: string | null): Promise<Found | null> => {
+  const named = wholeName(s, whole, found.get(whole));
+  const titles = named && (await findTitles(named, true));
+  // Without the raw items: the answer goes to the cache.
+  if (titles?.items.length) return { tabs: titles.tabs, complete: titles.complete };
+  // "truman show cast": the title before "cast" can hold a helper word too.
+  const castOf = cast === null ? null : wholeName(s, cast, found.get(cast));
+  if (castOf) return castTabs(castOf);
+  if (!found.get(s.term)) return null;
+  if (cast !== null) return castTabs(s);
+
+  const { person, famous } = findPerson(s.results, s.term, s.exact);
+  if (person) return withPerson(s, person, famous);
+  const { tabs, complete } = await findTitles(s, false);
+  return { tabs, complete };
 };
 
 const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean): Promise<Found> => {
@@ -166,21 +198,12 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
     locale: localeInfo(language.browser ? ctx?.locale : undefined),
     dateLocale: parseLocale(ctx?.locale).toString(),
   };
-  // api() throws on a TMDB failure, so the empty answer is not cached.
-  const [results, wholeResults] = await Promise.all([
-    searchMulti(searchTerm, ctx?.fetch),
-    searchTerm === whole ? null : searchMulti(whole, ctx?.fetch),
-  ]);
-  const s: Search = { results, term: searchTerm, intent: hasMediaIntent(raw, patterns), exact, view, until, fetch: ctx?.fetch };
-  const named = wholeResults && (await wholeName({ ...s, results: wholeResults, term: whole }));
-  if (named) return named;
-  if (cast !== null) return castTabs(s);
-
-  const { person, famous } = findPerson(results, searchTerm, exact);
-  if (person) return withPerson(s, person, famous);
-  // Without the raw items: the answer goes to the cache.
-  const { tabs, complete } = await findTitles(s, false);
-  return { tabs, complete };
+  const { found, failure } = await searchAll([searchTerm, term, whole], ctx?.fetch);
+  const s: Search = { results: found.get(searchTerm) ?? [], term: searchTerm, intent: hasMediaIntent(raw, patterns), exact, view, until, fetch: ctx?.fetch };
+  const result = await answer(s, found, whole, cast);
+  // Thrown, so the empty answer is not cached; nor is one that a failed search could have changed.
+  if (!result) throw failure;
+  return { ...result, complete: result.complete && !failure };
 };
 
 export const tmdb: Source = {

@@ -367,6 +367,35 @@ test("a helper word that is part of the name stays in the search", async () => {
   assert.deepEqual(await labelsFor("dune movie", fetch), ["Dune (Movie)"], "an unknown film of the whole text does not hide the one asked for");
 });
 
+test("one of a search's two requests failing leaves the other's answer", async () => {
+  const film = (id, title, vote_count) => ({ id, media_type: "movie", title, popularity: 90, vote_count });
+  let failing = [];
+  const answers = bySearch({ "dune movie": [film(6, "Dune", 13000)], dune: [film(6, "Dune", 13000)], "cast away": [film(1, "Cast Away", 12000)], away: [film(2, "Away", 900)] });
+  const fetch = async (url) => (failing.includes(new URL(url).searchParams.get("query")) ? new Response("", { status: 503 }) : answers(url));
+  const labels = async (raw, ...down) => {
+    const entries = new Map();
+    tmdb.init({ useCache: () => ({ get: async (k) => entries.get(k) ?? null, set: async (k, v) => void entries.set(k, v) }) });
+    tmdb.configure({ apiKey: "k" });
+    failing = down;
+    return [await labelsFor(raw, fetch), entries.size ? "kept" : "asked again"];
+  };
+  assert.deepEqual(await labels("dune movie", "dune movie"), [["Dune (Movie)"], "asked again"]);
+  assert.deepEqual(await labels("cast away", "away"), [["Cast Away (Movie)"], "asked again"]);
+  assert.deepEqual(await labels("dune movie", "dune", "dune movie"), [[], "asked again"], "no answer is not \"no such film\"");
+  assert.deepEqual(await labels("dune movie"), [["Dune (Movie)"], "kept"]);
+});
+
+test("'X cast' finds a title that holds a helper word itself", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const fetch = bySearch({
+    "truman show": [{ id: 4, media_type: "movie", title: "The Truman Show", popularity: 40, vote_count: 19000 }],
+    truman: [{ id: 9, media_type: "movie", title: "Truman", popularity: 20, vote_count: 900 }],
+  });
+  assert.deepEqual(await labelsFor("truman show cast", fetch), ["The Truman Show"]);
+  assert.deepEqual(await labelsFor("truman cast", fetch), ["Truman"]);
+});
+
 test("'X cast' shows the cast of a film or show of that name only", async () => {
   tmdb.init(memory());
   tmdb.configure({ apiKey: "k" });

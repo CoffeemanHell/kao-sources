@@ -399,6 +399,14 @@ test("a request cut before the host had a fair time to answer is not the host's 
   const refused = async () => { throw new Error("refused"); };
   for (let i = 0; i < 3; i++) await assert.rejects(getJson("https://down.example/a", { fetcher: refused, timeoutMs: 1000 }));
   await assert.rejects(getJson("https://down.example/a", { fetcher: refused }), /skipped/);
+  // Even one that refuses in the last moment: its own error, not our timer.
+  const lastMoment = async () => {
+    const started = Date.now();
+    while (Date.now() - started < 25);
+    throw new Error("refused");
+  };
+  for (let i = 0; i < 3; i++) await assert.rejects(getJson("https://late.example/a", { fetcher: lastMoment, timeoutMs: 20 }), /refused/);
+  await assert.rejects(getJson("https://late.example/a", { fetcher: refused }), /skipped/);
 });
 
 test("a MusicBrainz request whose turn leaves the host no time is not sent", async () => {

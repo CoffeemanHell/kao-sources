@@ -342,14 +342,14 @@ const renderPcCard = async (game: PcGame, fetcher: Fetch | null, context: Ctx | 
 const pcTabs = async (games: PcGame[], fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: { key: string; platforms: Console[] }): Promise<GameTab[]> => {
   const panels = await Promise.all(
     games.map((game) =>
-      withTimeout(renderPcCard(game, fetcher, context, until, pcMatchKey(game.name) === alsoOn.key ? alsoOn.platforms : []), CARD_TIMEOUT_MS).catch((error) => {
+      withTimeout(renderPcCard(game, fetcher, context, until, pcMatchKey(game.matchedName) === alsoOn.key ? alsoOn.platforms : []), CARD_TIMEOUT_MS).catch((error) => {
         debug(`could not render PC game ${game.appid}:`, error);
         return "";
       }),
     ),
   );
   return games
-    .map((game, i) => ({ label: pcLabel(game.name, game.year), panel: panels[i], otherName: isSubtitleOf(alsoOn.key, game.name) }))
+    .map((game, i) => ({ label: pcLabel(game.name, game.year), panel: panels[i], otherName: isSubtitleOf(alsoOn.key, game.matchedName) }))
     .filter((tab) => tab.panel);
 };
 
@@ -524,7 +524,7 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
   // One game on several platforms is one card: the PC game of this very name, else the newest console.
   // The other platforms become a line on it; a hinted search ("persona ps3") keeps its card per game.
   const pcGames = await pcSearch;
-  const pcHasIt = Boolean(gog || itch) || pcGames.some((game) => pcMatchKey(game.name) === exact);
+  const pcHasIt = Boolean(gog || itch) || pcGames.some((game) => pcMatchKey(game.matchedName) === exact);
   const same = plain.hinted
     ? []
     : found.filter(({ rows, list }) => rows.length && !list).map(({ platform }) => platform).sort((a, b) => CONSOLE_ORDER.indexOf(a) - CONSOLE_ORDER.indexOf(b));

@@ -13,7 +13,7 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { isMusician, musicNamed, songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
+import { isMusician, musicNamed, NAME_MS, songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
 import { parseMusicQuery, type MusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
@@ -24,8 +24,6 @@ const MUSIC_BUDGET_MS = 7000;
 // What MusicBrainz's first searches leave of it: a busy one (three tries, each after a pause) must not eat the time
 // the fallbacks (Wikidata, the other search) and the card's details need. Half of a shorter budget.
 const FALLBACK_MS = 2500;
-// For "is the whole text a name?" before the search itself, which MusicBrainz's queue makes slow enough.
-const NAME_MS = 1500;
 const NO_ND: Awaited<ReturnType<typeof ndSearch>> = { artists: [], albums: [], songs: [] };
 // The original upload, the best Cover Art Archive has; degoog's image proxy takes up to 25 MB.
 const COVER_ART = (mbid: string) => `https://coverartarchive.org/release-group/${mbid}/front`;
@@ -246,8 +244,9 @@ const originalOf = async (title: string, singles: Recording[], known: WikiArtist
 };
 
 const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+  const searchBy = until - Math.min(FALLBACK_MS, (until - Date.now()) / 2);
   const [singles, nd, known] = await Promise.all([
-    optional(searchSingles(title, ctx?.fetch), until - FALLBACK_MS), optional(ndSearch(title, "track", ctx?.fetch), until - FALLBACK_MS).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
+    optional(searchSingles(title, ctx?.fetch), searchBy), optional(ndSearch(title, "track", ctx?.fetch), searchBy).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
   ]);
   const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => sameWords(r.title, title)), known, ctx, until) : [];
   // Neither names the original (an album track, only live, or a busy MusicBrainz): the most listened-to of
@@ -307,13 +306,15 @@ export const music: Source = {
     const parsed = parseMusicQuery(q.raw);
     if (!parsed) return [];
     const until = Date.now() + ms;
-    const find = ({ kind, title }: MusicQuery) => (kind === "plain" ? plainTabs(title, ctx, until - Date.now()) : trackTabs(title, ctx, until));
+    const find = ({ kind, title }: MusicQuery, by: number) => (kind === "plain" ? plainTabs(title, ctx, by - Date.now()) : trackTabs(title, ctx, by));
     try {
       // "roxy music", "the black album", "your song": the music word is part of the name.
       const whole = q.raw.trim().replaceAll(/\s+/g, " ");
       const named = parsed.title === whole ? null : await optional(musicNamed(whole, ctx?.fetch), Date.now() + Math.min(NAME_MS, ms / 2));
-      const tabs = named ? await find({ kind: named, title: whole }) : [];
-      return tabs.length ? tabs : await find(parsed);
+      // A name whose card does not come (too few listeners, a busy MusicBrainz) leaves the other search its time.
+      const wholeBy = until - Math.min(FALLBACK_MS, (until - Date.now()) / 2);
+      const tabs = named ? await find({ kind: named, title: whole }, wholeBy) : [];
+      return tabs.length ? tabs : await find(parsed, until);
     } catch (error) {
       debug("music:", error);
       return [];

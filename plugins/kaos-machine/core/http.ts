@@ -13,7 +13,7 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 export const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
+    timer = setTimeout(() => reject(Object.assign(new Error(`timed out after ${ms}ms`), { timedOut: true })), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
@@ -220,6 +220,7 @@ const sendRequest = async (url: string, options: HttpOptions) => {
   if (isMusicbrainz(url)) await musicbrainzTurn(waitMs);
   const release = isWikimedia(url) ? await wikimediaSlot(waitMs) : null;
   const left = Math.max(1, deadline - Date.now());
+  const signal = AbortSignal.timeout(left);
   try {
     return await withTimeout(
       (async () =>
@@ -228,7 +229,7 @@ const sendRequest = async (url: string, options: HttpOptions) => {
             method,
             headers: requestHeaders,
             ...(body === undefined ? {} : { body }),
-            signal: AbortSignal.timeout(left),
+            signal,
           }),
           maxBytes,
           method === "HEAD",
@@ -236,8 +237,9 @@ const sendRequest = async (url: string, options: HttpOptions) => {
       left,
     );
   } catch (error) {
-    // Timers can fire a moment early.
-    if (left < FAIR_MS && Date.now() >= deadline - 10) throw Object.assign(new Error(`timed out after ${left}ms`), { cut: true });
+    // Our own timer, whichever of the two fired first; the host's own late error stays its error.
+    const timedOut = signal.aborted || (error as { timedOut?: boolean } | null)?.timedOut;
+    if (left < FAIR_MS && timedOut) throw Object.assign(new Error(`timed out after ${left}ms`), { cut: true });
     throw error;
   } finally {
     release?.();

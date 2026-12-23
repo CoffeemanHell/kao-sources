@@ -584,6 +584,7 @@ test("searchPc strict keeps exact, popular matches", async () => {
   assert.deepEqual(games[0], {
     appid: 367520,
     name: "Hollow Knight",
+    matchedName: "Hollow Knight",
     year: "2017",
     tags: ["Metroidvania", "Platformer", "Souls-like"],
     platforms: { linux: true, mac: true, windows: true },
@@ -1710,6 +1711,8 @@ test("infobox names inside a template that only formats or links them are kept",
   );
   assert.deepEqual(credits("| director = {{Interlanguage link|lt=Shown|Hideo Baba|ja}}, {{nowrap|1=A = B}}\n| artist = {{nihongo|Kazuma Kaneko|金子一馬}}{{efn|{{nowrap|a note}}}}"),
     { director: ["Hideo Baba", "A = B"], artist: ["Kazuma Kaneko"] });
+  assert.deepEqual(credits("| director = {{nowrap|Ari Gibson<br>\nWilliam Pellen}}\n| producer = {{ill|2=ja|3=横尾太郎|1=Yoko Taro}}\n| artist = {{ill|2=ja}}"),
+    { director: ["Ari Gibson", "William Pellen"], producer: ["Yoko Taro"] }, "a line break inside a value parts no values, and only the value named 1 is the name");
 });
 
 const INFOBOXES = {
@@ -1897,6 +1900,9 @@ test("PS3 ids of every region and store are known", async () => {
     assert.equal(nameOf((await run(query)).html), "Flower Garden", query);
   }
   for (const query of ["NPUA8007", "BLOB12345", "NAPA12345"]) assert.equal((await run(query)).html, "", `${query} names nothing`);
+  // An id keeps every other source from answering, so a word with five digits must not pass for one.
+  for (const word of ["BLOB12345", "BLUE12345", "BLAH12345"]) assert.equal(_internals.identify(word), null, word);
+  for (const id of ["BLJS10001", "BCAS20001", "BLET70001", "NPUP00001", "NPHK00001", "XCES00001"]) assert.equal(_internals.identify(id)?.platform, "ps3", id);
 });
 
 test("words in another alphabet count, and so do names", async () => {
@@ -1908,6 +1914,24 @@ test("words in another alphabet count, and so do names", async () => {
   assert.equal(nameOf((await run("tale of immortal")).html), "鬼谷八荒 Tale of Immortal", "its Latin half names the game too");
   assert.equal(nameOf((await run("三国志")).html), "三国志");
   assert.deepEqual(_internals.nameWords("Kızıl Elma"), ["kizil", "elma"], "a dotless ı is an i, as in every other source");
+  const { normalizeName, nameWords } = _internals;
+  assert.notEqual(normalizeName("ゼルダ"), normalizeName("セルタ"), "a voiced kana is another letter");
+  assert.equal(normalizeName("ゼルダ"), normalizeName("ゼルダ".normalize("NFD")), "however it is encoded");
+  assert.deepEqual(nameWords("हिन्दी खेल"), ["हिन्दी", "खेल"], "a vowel sign does not end a word");
+  assert.deepEqual(nameWords("Pokémon Ёлка İzmir ❤️ 7"), ["pokemon", "елка", "izmir", "7"], "accents still go");
+});
+
+test("a Steam game under two names counts as the name searched for", async () => {
+  const steamApps = { 1: pcApp("鬼谷八荒: Tale of Immortal", 90000, 2021) };
+  const fetcher = await setupWithTmdb("Tale of Immortal", { steamApps });
+  const { html } = await slot.execute("tale of immortal", { ...context, fetch: fetcher });
+  assert.match(html, /themoviedb\.org\/movie\/7/);
+  assert.match(html, /store\.steampowered\.com\/app\/1\//, "not a mere subtitle: the film does not replace it");
+
+  await setup({ steamApps: { 2161700: { ...PERSONA_ON_STEAM[2161700], name: "女神異聞録 Persona 3" } }, settings: { showDescription: "false" } });
+  const persona = (await run("persona 3")).html;
+  assert.deepEqual(tabLabels(persona), [], "one game, one card");
+  assert.equal(alsoOn(persona), "PS2 · PS3");
 });
 
 test("a slow cover does not hold back the card's other lookups", async () => {

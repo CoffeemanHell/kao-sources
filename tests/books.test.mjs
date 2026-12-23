@@ -196,6 +196,25 @@ test("a book's cover or text service that hangs costs its part, not the card", a
   assert.ok(given > 5000 && given < 9000, `${given} ms`);
 });
 
+test("a title only Wikidata can confirm waits for Wikidata", async () => {
+  const json = (d) => new Response(JSON.stringify(d));
+  const fetch = async (url) => {
+    const { hostname, pathname, searchParams } = new URL(url);
+    if (pathname === "/search.json") return json({ docs: [{ key: "/works/OL9W", title: "Nineteen Eighty-Four", author_name: ["George Orwell"], cover_i: 5 }] });
+    if (hostname === "en.wikipedia.org") return json({ type: "standard", extract: "A novel by George Orwell." });
+    if (hostname !== "www.wikidata.org") return json({});
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    return json(searchParams.get("list") === "search"
+      ? { query: { search: [{ title: "Q208460" }] } }
+      : { entities: { Q208460: { sitelinks: { enwiki: { title: "Nineteen Eighty-Four" } } } } });
+  };
+  books.init({});
+  const started = Date.now();
+  const [tab] = await books.tabs({ raw: "1984 book", isbn: null, bookTitle: "1984" }, { fetch, locale: "en-US" }, undefined, 1200);
+  assert.equal(tab?.ref.id, "/works/OL9W", "the name alone does not say it is this book");
+  assert.ok(Date.now() - started < 1300, `${Date.now() - started} ms`);
+});
+
 test("a book beside its film does not wait for a hanging cover service", async () => {
   const json = (d) => new Response(JSON.stringify(d));
   const fetch = async (url) => {

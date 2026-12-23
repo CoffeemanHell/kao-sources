@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { findLyrics } from "../plugins/kaos-machine/sources/music/lyrics.ts";
 import { bare, music } from "../plugins/kaos-machine/sources/music/index.ts";
 import { renderAlbum, renderArtist } from "../plugins/kaos-machine/sources/music/render.ts";
-import { wikidataOf, wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
+import { musicNamed, wikidataOf, wikiSummary } from "../plugins/kaos-machine/sources/music/wiki.ts";
 
 test("music query: plain searches artists and albums, a music word asks for a song", () => {
   assert.deepEqual(parseMusicQuery("radiohead"), { kind: "plain", title: "radiohead" });
@@ -1009,6 +1009,47 @@ test("a music word that is part of the name stays in the search", async () => {
   wikiUp = false;
   await musicState.disk.clear();
   assert.deepEqual(await labels("creep song"), ["creep (song)"], "nor is a failed check in the way");
+});
+
+test("a whole name without a card leaves time for the search without its music word", async () => {
+  const wiki = wikidataStub({
+    labels: { "the black album": ["Q2"], "roxy music": ["Q2"] },
+    items: { Q2: { claims: { P436: [claim("9d3a4bb8-0000-4000-8000-000000000001")] }, sitelinks: sitelinks(9) } },
+  });
+  const owned = {
+    "the black": { album: [{ id: "al-7", name: "The Black", artist: "Someone", year: 2001 }] },
+    roxy: { song: [{ id: "so-7", title: "Roxy", artist: "Someone", album: "One", year: 2001, duration: 100 }] },
+  };
+  let asked = 0;
+  const fetch = async (url) => {
+    const { hostname, searchParams } = new URL(String(url));
+    if (isWikidata(String(url))) {
+      // Quick for the name (two requests), slow for all that follows.
+      if (++asked > 2) await sleep(900);
+      return wiki(url);
+    }
+    if (hostname !== "nd.example.test") return new Promise(() => {}); // MusicBrainz and the others never answer
+    await sleep(100);
+    return ndOk({ searchResult3: owned[searchParams.get("query")] ?? {} });
+  };
+  for (const [raw, label] of [["the black album", /^The Black \(/], ["roxy music", /^Roxy \(/]]) {
+    asked = 0;
+    freshMusic({ ...ND, showLyrics: "false" });
+    forgetHostFailures();
+    await musicState.disk.clear();
+    const started = Date.now();
+    const [tab] = await music.tabs(query(raw), { fetch, signProxyUrl: signed }, undefined, 1600);
+    assert.match(tab?.label ?? "", label, raw);
+    assert.ok(Date.now() - started < 1800, `${Date.now() - started} ms`);
+  }
+  forgetHostFailures();
+});
+
+test("the check for a whole name gives its Wikimedia slot back when the search stops waiting for it", async () => {
+  await musicState.disk.clear();
+  const started = Date.now();
+  assert.equal(await musicNamed("some song", () => new Promise(() => {})), null);
+  assert.ok(Date.now() - started < 1700, `${Date.now() - started} ms`);
 });
 
 test("plain search: a busy MusicBrainz artist search falls back on Wikidata; artist and album named together skip the threshold", async () => {

@@ -25,8 +25,9 @@ const identifyNintendo = (text: string): Target | null => {
 const ID_RULES: { platform: Console; prefixes?: Set<string>; pattern: RegExp; join(p: string, n: string): string }[] = [
   { platform: "ps2", prefixes: PS2_PREFIXES, pattern: /^([A-Z]{3,4})-?(\d{4,5})$/, join: (p: string, n: string) => `${p}-${n}` },
   { platform: "ps4", prefixes: PS4_PREFIXES, pattern: /^([A-Z]{4})-?(\d{5})$/, join: (p: string, n: string) => `${p}${n}` },
-  // Discs are BC.. and BL.. (XC.. some of Sony's own), downloads NP..: GameTDB lists some forty of them.
-  { platform: "ps3", pattern: /^((?:B[CL]|NP)[A-Z]{2}|XC[EU]S)-?(\d{5})$/, join: (p: string, n: string) => `${p}${n}` },
+  // Discs are BC.. and BL.. (XC.. some of Sony's own), downloads NP..: the third letter is the region, the fourth one
+  // of those GameTDB lists. "BLOB12345" is no id: an id keeps the other sources from answering.
+  { platform: "ps3", pattern: /^(B[CL][AEJKU][ABDMNSTX]|NP[AEHIJKMRU][A-Z]|XC[EU]S)-?(\d{5})$/, join: (p: string, n: string) => `${p}${n}` },
 ];
 
 const MAX_TARGETS = 4;
