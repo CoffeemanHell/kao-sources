@@ -13,7 +13,7 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
+import { isMusician, songArtist, wikiAlbum, wikiArtist, wikidataOf, wikiSummary, type WikiArtist } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
 import { parseMusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
@@ -86,11 +86,12 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
   const mbid = base?.mbid ?? nd?.mbid ?? "";
   const detailsTask = artistDetails(mbid, ctx?.fetch);
   detailsTask.catch(() => {});
-  const [popular, image, details, summary] = await Promise.all([
+  const [popular, image, details, summary, onWikidata] = await Promise.all([
     mbid ? optional(topRecordings(mbid, ctx?.fetch), until).then((top) => top ?? []) : [],
     nd?.coverArt ? optional(ndCover(nd.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
     optional(detailsTask, until),
     summaryOf("P434", mbid, detailsTask, ctx, until),
+    optional(isMusician(mbid, ctx?.fetch), until),
   ]);
   const view = {
     mbid, name: nd?.name ?? base!.name, genres: pick(nd?.genres, pick(details?.genres, base?.genres ?? [])), country: base?.country ?? "",
@@ -98,11 +99,13 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
     origin: [details?.beginArea, details?.area].filter((place, i, all) => place && all.indexOf(place) === i).join(", "),
     members: details?.members ?? [], links: details?.links ?? [], summary: summary ?? null,
   };
-  // Only a MusicBrainz answer says there is no genre: Wikidata's stand-in (`named`) or a busy MusicBrainz says nothing.
-  const known = details?.genres ?? (named ? null : base?.genres);
+  // Wikidata first: MusicBrainz is too often busy. Without either, nothing says this is no musician
+  // (Wikidata's stand-in, `named`, has no genres of its own).
+  const genres = details?.genres ?? (named ? null : base?.genres);
+  const musician = Boolean(details?.genres.length) || (onWikidata ?? genres?.length !== 0);
   return {
     label: artistLabel(view), html: renderArtist(view), score: similarity(title, view.name), ref: { type: "artist", id: mbid || `nd:${nd?.id}` },
-    noMusician: !nd && known?.length === 0,
+    noMusician: !nd && !musician,
   };
 };
 
