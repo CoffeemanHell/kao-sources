@@ -441,6 +441,15 @@ test("a Wikidata search that is busy for a moment is asked once more, when there
   assert.equal(asked, 2, "once more, no longer");
   await assert.rejects(searchItems("Hades", 1, { fetcher: busyFor(1), timeoutMs: 300 }), /too-busy/);
   assert.equal(asked, 1, "no time left for another try");
+  const answer = busyFor(1);
+  const stalling = () => {
+    setTimeout(() => {
+      for (const end = Date.now() + 400; Date.now() < end; );
+    }, 400);
+    return answer();
+  };
+  await assert.rejects(searchItems("Hades", 1, { fetcher: stalling, timeoutMs: 700 }), /too-busy/);
+  assert.equal(asked, 1, "a pause that a stall made too long leaves no time either");
 });
 
 test("a maintenance page answered with status 200 does not replace a good list", async () => {

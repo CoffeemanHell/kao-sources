@@ -1127,6 +1127,26 @@ test("a busy MusicBrainz: Wikidata names the album of that name too", async () =
   assert.deepEqual(await cards("abbey road", 10), [], "the threshold holds");
 });
 
+test("a late MusicBrainz still counts when the album Wikidata names has too few listeners", async () => {
+  const [OBSCURE, KNOWN] = ["9d3a4bb8-0000-4000-8000-000000000001", "9d3a4bb8-0000-4000-8000-000000000002"];
+  const wiki = wikidataStub({
+    labels: { "same title": ["Q1"] },
+    items: { Q1: { claims: { P436: [claim(OBSCURE)] }, labels: { en: { value: "Same Title" } }, sitelinks: sitelinks(2) } },
+  });
+  const fetch = async (url, init) => {
+    const u = String(url);
+    if (isWikidata(u)) return sleep(120).then(() => wiki(u));
+    if (u.includes("/ws/2/release-group?")) return sleep(500).then(() => new Response(JSON.stringify({ "release-groups": [{ id: KNOWN, title: "Same Title", "primary-type": "Album" }] })));
+    if (u.includes("/ws/2/artist?")) return new Response(JSON.stringify({ artists: [] }));
+    if (!u.endsWith("/popularity/release-group")) return new Response("", { status: 404 });
+    return new Response(JSON.stringify(JSON.parse(init.body).release_group_mbids.map((id) => ({ release_group_mbid: id, total_user_count: id === KNOWN ? 5000 : 10 }))));
+  };
+  freshMusic({ minListeners: "1000" });
+  await musicState.disk.clear();
+  const tabs = await music.tabs(query("same title"), { fetch, signProxyUrl: signed }, undefined, 1600);
+  assert.deepEqual(tabs.map((tab) => tab.ref.id), [KNOWN]);
+});
+
 test("an artist Wikidata names brings the occupation along, without a lookup of its own", async () => {
   const [STAR, ACTOR] = ["7", "8"].map((digit) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`);
   const person = (name, mbid, more = {}) => ({

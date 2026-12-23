@@ -168,10 +168,13 @@ const plainTabs = async (title: string, ctx: Ctx, ms: number): Promise<Tab[]> =>
   // A busy MusicBrainz (null, not "none"): Wikidata names the artist and the album with their MBIDs, in one lookup;
   // the details come later or from the cache. Asked before the searches are given up, and for half the fallback time
   // at most: the cards still need their own lookups. A name Wikidata does not know is MusicBrainz's again.
-  const find = async <T>(search: Promise<T[] | null>, known: () => Promise<T | null>, name: (hit: T) => string): Promise<T[]> => {
+  const find = async <T extends { mbid: string }>(search: Promise<T[] | null>, known: () => Promise<T | null>, name: (hit: T) => string): Promise<T[]> => {
     const early = await optional(search, searchBy - fallbackMs / 2);
     const standIn = early ? null : await optional(known(), until - fallbackMs / 2);
-    return standIn ? [standIn] : (early ?? (await optional(search, searchBy)) ?? []).filter((hit) => sameWords(name(hit), title));
+    // MusicBrainz's hits, when they came meanwhile, follow the stand-in: it can be a namesake with too few listeners.
+    const found = early ?? (await optional(search, standIn ? Date.now() : searchBy)) ?? [];
+    const hits = found.filter((hit) => sameWords(name(hit), title));
+    return standIn ? [standIn, ...hits.filter((hit) => hit.mbid !== standIn.mbid)] : hits;
   };
   const [artistHits, foundAlbums, nd] = await Promise.all([
     find<Artist>(searchArtists(title, ctx?.fetch), async () => {

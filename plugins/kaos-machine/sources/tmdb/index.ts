@@ -35,7 +35,9 @@ const castTabs = async ({ results, term, exact, fetch }: Search): Promise<Found>
   if (!item?.id) return NOTHING;
   const mediaType = item.media_type || "movie";
   const credits = await api<TmdbCredits>(`${mediaType}/${item.id}/${creditsKey(mediaType)}`, fetch);
-  return { tabs: [tab(item.title || item.name || "", castPanel(item, mediaType, credits?.cast || []))], complete: true };
+  // null (404): TMDB no longer has the title.
+  if (!credits) return NOTHING;
+  return { tabs: [tab(item.title || item.name || "", castPanel(item, mediaType, credits.cast || []))], complete: true };
 };
 
 type Found = { tabs: Tab[]; complete: boolean };
@@ -176,6 +178,7 @@ const answer = async (s: Search, found: Map<string, TmdbItem[] | null>, whole: s
   if (titles?.items.length) return { tabs: titles.tabs, complete: titles.complete };
   // "truman show cast": the title before "cast" can hold a helper word too.
   const castOf = cast === null ? null : wholeName(s, cast, found.get(cast));
+  // A failed request throws here: the cast of another title ("truman") would be a wrong answer, not a poorer one.
   const ofWhole = castOf && (await castTabs(castOf));
   if (ofWhole?.tabs.length) return ofWhole;
   if (cast !== null) return castTabs(s);

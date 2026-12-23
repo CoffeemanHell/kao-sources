@@ -371,7 +371,10 @@ test("one of a search's two requests failing leaves the other's answer", async (
   const film = (id, title, vote_count) => ({ id, media_type: "movie", title, popularity: 90, vote_count });
   let failing = [];
   const answers = bySearch({ "dune movie": [film(6, "Dune", 13000)], dune: [film(6, "Dune", 13000)], "cast away": [film(1, "Cast Away", 12000)], away: [film(2, "Away", 900)] });
-  const fetch = async (url) => (failing.includes(new URL(url).searchParams.get("query")) ? new Response("", { status: 503 }) : answers(url));
+  const fetch = async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    return failing.includes(searchParams.get("query") ?? pathname) ? new Response("", { status: 503 }) : answers(url);
+  };
   const labels = async (raw, ...down) => {
     const entries = new Map();
     tmdb.init({ useCache: () => ({ get: async (k) => entries.get(k) ?? null, set: async (k, v) => void entries.set(k, v) }) });
@@ -385,6 +388,8 @@ test("one of a search's two requests failing leaves the other's answer", async (
   assert.deepEqual(await labels("dune movie cast", "dune"), [["Dune"], "asked again"]);
   assert.deepEqual(await labels("dune movie", "dune", "dune movie"), [[], "asked again"], "no answer is not \"no such film\"");
   assert.deepEqual(await labels("dune movie"), [["Dune (Movie)"], "kept"]);
+  assert.deepEqual(await labels("cast away", "/3/movie/1"), [[], "asked again"], "the film asked for has no card for now: Away is another one");
+  assert.deepEqual(await labels("cast away cast", "/3/movie/1/credits"), [[], "asked again"], "nor is the cast of Away an answer");
 });
 
 test("'X cast' finds a title that holds a helper word itself", async () => {
@@ -399,6 +404,9 @@ test("'X cast' finds a title that holds a helper word itself", async () => {
   assert.deepEqual(await labelsFor("truman show cast", fetch), ["The Truman Show"]);
   assert.deepEqual(await labelsFor("truman cast", fetch), ["Truman"]);
   assert.deepEqual(await labelsFor("dune movie cast", fetch), ["Dune"], "an unknown film of the whole text does not hide the one asked for");
+  tmdb.init(memory());
+  const gone = async (url) => (url.includes("/movie/4/") ? new Response("", { status: 404 }) : fetch(url));
+  assert.deepEqual(await labelsFor("truman show cast", gone), ["Truman"], "a film TMDB no longer has gives no empty card");
 });
 
 test("'X cast' shows the cast of a film or show of that name only", async () => {

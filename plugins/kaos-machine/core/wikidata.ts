@@ -31,15 +31,14 @@ const SEARCH_BUSY_PAUSE_MS = 500;
  * no error. A busy search is asked once more when the timeout leaves time.
  */
 export const wikidata = async (params: Record<string, string>, options: HttpOptions = {}, again = true): Promise<any> => {
-  const started = Date.now();
+  const until = Date.now() + (options.timeoutMs ?? Infinity);
   const data = await getJson(`${WIKIDATA_API}?${new URLSearchParams({ ...params, format: "json" })}`, options);
   const code = data?.error?.code;
-  if (code === SEARCH_BUSY && again) {
-    const timeoutMs = options.timeoutMs && options.timeoutMs - (Date.now() - started) - SEARCH_BUSY_PAUSE_MS;
-    if (timeoutMs === undefined || timeoutMs > 0) {
-      await sleep(SEARCH_BUSY_PAUSE_MS);
-      return wikidata(params, { ...options, timeoutMs }, false);
-    }
+  if (code === SEARCH_BUSY && again && Date.now() + SEARCH_BUSY_PAUSE_MS < until) {
+    await sleep(SEARCH_BUSY_PAUSE_MS);
+    // Counted after the pause: a stall can make it longer.
+    const left = until - Date.now();
+    if (left > 0) return wikidata(params, { ...options, timeoutMs: left === Infinity ? undefined : left }, false);
   }
   if (data?.error && code !== "no-such-entity") throw new Error(`www.wikidata.org: ${code}`);
   return data;
