@@ -13,7 +13,7 @@ export const setBrowserLanguage = (value: unknown) => {
 /** The visitor's locale ("tr-TR", "zh_Hant_TW"), read the same way for every source; en-US when missing or malformed. */
 export const parseLocale = (locale: unknown): Intl.Locale => {
   try {
-    const parsed = new Intl.Locale(String(locale ?? "").trim().replaceAll("_", "-"));
+    const parsed = new Intl.Locale((typeof locale === "string" ? locale : "").trim().replaceAll("_", "-"));
     if (parsed.language.length <= 3) return parsed;
   } catch {
     // not a locale

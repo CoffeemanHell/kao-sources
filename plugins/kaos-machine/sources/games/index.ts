@@ -9,9 +9,9 @@ import { renderNameSearch, renderTargets, searchDeadline, type GameTab } from ".
 import { caches, getCache } from "./util/cache.ts";
 import { withTimeout } from "../../core/http.ts";
 import { toggle } from "../../core/settings.ts";
-import { CARD_TIMEOUT_MS, DEFAULT_SETTINGS, SETTINGS_SCHEMA, debug, safely, state, toSettings } from "./state.ts";
+import { CARD_TIMEOUT_MS, DEFAULT_SETTINGS, debug, safely, state, toSettings } from "./state.ts";
 
-export const GAME_SETTINGS = SETTINGS_SCHEMA;
+export { SETTINGS_SCHEMA as GAME_SETTINGS } from "./state.ts";
 
 const findTabs = async (query: string, context: Ctx): Promise<GameTab[]> => {
   const analysis = analyzeQuery(query);

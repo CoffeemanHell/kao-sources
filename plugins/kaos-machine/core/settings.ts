@@ -1,6 +1,7 @@
 /** A toggle's value: degoog sends "true"/"false"; anything else (missing, unreadable) is the default. */
 export const toggle = (value: unknown, fallback = true) => {
-  const text = String(value ?? "").trim().toLowerCase();
+  if (typeof value === "boolean") return value;
+  const text = typeof value === "string" ? value.trim().toLowerCase() : "";
   if (text === "true") return true;
   if (text === "false") return false;
   return fallback;

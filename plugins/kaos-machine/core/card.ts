@@ -23,9 +23,12 @@ export const signed = (url: string | null | undefined, ctx: Ctx | undefined) =>
  * A store or catalogue link in a card's bottom row: `icon` (an SVG path) in the text colour, or the name where there
  * is none. The name, `label` (HTML), stays as the tooltip and the accessible name.
  */
-export const iconLink = (url: string, kind: string, label: string, icon?: string) =>
-  `<a class="media-icon media-icon--${icon ? kind : "text"}" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${label}" aria-label="${label}">` +
-  `${icon ? `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="${icon}"/></svg>` : label}</a>`;
+export const iconLink = (url: string, kind: string, label: string, icon?: string) => {
+  const inner = icon
+    ? `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="${icon}"/></svg>`
+    : label;
+  return `<a class="media-icon media-icon--${icon ? kind : "text"}" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${label}" aria-label="${label}">${inner}</a>`;
+};
 
 /** The bottom row of a card, its links on the right. */
 export const linkRow = (html: string) => `<div class="media-links">${html}</div>`;
