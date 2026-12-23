@@ -38,6 +38,20 @@ export const wikiSummary = async (qid: string, language: string, fetcher?: Fetch
   }, TTL.wiki);
 };
 
+// Singer, singer-songwriter, songwriter, rapper. Not musician or composer: Wikidata calls Tom Hanks and Anthony Hopkins that.
+const MUSICIANS = new Set(["Q177220", "Q488205", "Q753110", "Q2252262"]);
+
+/** Whether Wikidata knows this artist as a musician, by occupation or record label; null when it does not say. */
+export const isMusician = async (mbid: string, fetcher?: Fetch): Promise<boolean | null> => {
+  const qid = await wikidataOf("P434", mbid, fetcher);
+  if (!qid) return null;
+  return cachedIn(state.disk, `wd:musician:${qid}`, async () => {
+    const claims = (await entities([qid], { props: "claims" }, { fetcher }))[qid]?.claims;
+    const jobs = claimIds(claims?.P106);
+    return jobs.length ? jobs.some((job) => MUSICIANS.has(job)) || claimIds(claims?.P264).length > 0 : null;
+  }, TTL.wiki);
+};
+
 /** A MusicBrainz artist named on Wikidata: what search and song lookups need when MusicBrainz is busy or unhelpful. */
 export type WikiArtist = { mbid: string; name: string };
 
