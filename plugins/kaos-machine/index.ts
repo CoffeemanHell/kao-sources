@@ -12,8 +12,8 @@ import { MUSIC_SETTINGS, music } from "./sources/music/index.ts";
 import { tmdb } from "./sources/tmdb/index.ts";
 import { DEFAULT_MIN_VOTES } from "./sources/tmdb/state.ts";
 
-// Order breaks score ties. Fallback sources run only when the others found nothing.
-const SOURCES: Source[] = [tmdb, games, music, authors, books];
+// Order breaks score ties, and an `extra` source joins the cards of those before it. Fallback sources run only when the others found nothing.
+const SOURCES: Source[] = [tmdb, games, authors, music, books];
 /** The setting that turns each source's cards on or off. */
 const SOURCE_TOGGLES: Readonly<Record<string, string>> = Object.freeze({ tmdb: "showMovies", authors: "showBooks", books: "showBooks", games: "showGames", music: "showMusic" });
 let active: Source[] = SOURCES;
@@ -22,7 +22,7 @@ const MAX_TABS = 6;
 const EXTEND_WAIT_MS = 3000;
 // The whole answer, slow sources (games: 8 s) plus extend, stays under that 10 s.
 const BUDGET_MS = 9000;
-// What a film, person or game card waits for the artist or album (a writer's card: the author) of that name, counted from the start of the search.
+// What a film, person, game or author card waits for the artist or album (a writer's card: the author) of that name, counted from the start of the search.
 const EXTRA_WAIT_MS = 3000;
 // What a source told to answer by the deadline keeps for putting its card together.
 const RENDER_MS = 500;
@@ -78,13 +78,12 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const extras = main.filter((s) => s.extra?.(q)).map((source) => ({
     source, brief: collect([source], q, ctx, t, deadline, EXTRA_WAIT_MS), full: collect([source], q, ctx, t, deadline),
   }));
-  const found = await collect(main.filter((s) => !s.extra?.(q)), q, ctx, t, deadline);
-  const joining = await Promise.all(extras.map(async ({ source, brief, full }) => {
-    if (!found.length) return full;
+  let tabs = await collect(main.filter((s) => !s.extra?.(q)), q, ctx, t, deadline);
+  for (const { source, brief, full } of extras) {
     // Slow other sources can leave the full one time to finish: then it counts.
-    return within(full, 0, source.beside?.(found) === false ? [] : await brief);
-  }));
-  let tabs = found.concat(joining.flat());
+    const joining = tabs.length ? within(full, 0, source.beside?.(tabs) === false ? [] : await brief) : full;
+    tabs = tabs.concat(await joining);
+  }
   if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline, deadline - Date.now() - RENDER_MS);
   // An actor or a writer with a few recordings needs no artist card beside theirs; a singer who acts keeps both.
   if (tabs.some((tab) => tab.ref?.type === "person" || tab.ref?.type === "author")) tabs = tabs.filter((tab) => !tab.noMusician);

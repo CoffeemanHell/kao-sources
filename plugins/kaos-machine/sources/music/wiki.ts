@@ -3,7 +3,7 @@ import { shorten } from "../../core/html.ts";
 import type { Fetch } from "../../core/types.ts";
 import { sameWords, words } from "../../core/match.ts";
 import {
-  articleSummary, claimIds, entities, fame, isQid, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Entity,
+  articleSummary, claimIds, entities, fame, isQid, musicianBy, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Entity,
 } from "../../core/wikidata.ts";
 import type { MusicQuery } from "./query.ts";
 import { state, TTL } from "./state.ts";
@@ -37,20 +37,6 @@ export const wikiSummary = async (qid: string, language: string, fetcher?: Fetch
     }
     return null;
   }, TTL.wiki);
-};
-
-// Singer, singer-songwriter, songwriter, rapper. Not musician or composer: Wikidata calls Tom Hanks and Anthony Hopkins that.
-const MUSICIANS = new Set(["Q177220", "Q488205", "Q753110", "Q2252262"]);
-
-/**
- * A record label (P264), or a singer with a genre (P136) or a discography (P358): "singer" alone is also said of
- * actors who sang in a film (Meryl Streep). null when the item names no occupation.
- */
-const musicianBy = (claims: Entity["claims"]): boolean | null => {
-  const has = (property: string) => claimIds(claims?.[property]).length > 0;
-  const jobs = claimIds(claims?.P106);
-  if (has("P264") || (jobs.some((job) => MUSICIANS.has(job)) && (has("P136") || has("P358")))) return true;
-  return jobs.length ? false : null;
 };
 
 /** Whether Wikidata knows this artist as a musician; null when it does not say. */

@@ -5,8 +5,9 @@ export type Ref = { type: string; id: string };
  * `otherName`: a game with only part of its name searched for ("Wargame: Red Dragon"), or named by only part of the
  * search ("Spy" for "spy game"); a film or show of the searched name (`namesake`) replaces it.
  * `writer`: the card of a person known for writing; an author card goes with it, and with no other person's.
+ * `musician`: the card of an author who makes music too; an artist card of that name is worth waiting for.
  */
-export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean; otherName?: boolean; namesake?: boolean; writer?: boolean };
+export type Tab = { label: string; html: string; score: number; ref?: Ref; noMusician?: boolean; otherName?: boolean; namesake?: boolean; writer?: boolean; musician?: boolean };
 
 export type Query = { raw: string; isbn: string | null; bookTitle: string | null };
 

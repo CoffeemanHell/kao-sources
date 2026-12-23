@@ -6,7 +6,7 @@ import { contentLanguage, parseLocale } from "../../core/locale.ts";
 import { isQuestion, sameWords, words } from "../../core/match.ts";
 import { DAY_MS } from "../../core/time.ts";
 import type { Ctx, Fetch, Query, Source, Tab } from "../../core/types.ts";
-import { articleSummary, entities, fame, label, pagesOf, pageUrl, searchItems, wikisFor, type Claim, type Entity, type WikiPage } from "../../core/wikidata.ts";
+import { articleSummary, entities, fame, label, musicianBy, pagesOf, pageUrl, searchItems, wikisFor, type Claim, type Entity, type WikiPage } from "../../core/wikidata.ts";
 import { env, setupEnv } from "./env.ts";
 import { API, COVER, searchDocs, type Doc } from "./openlibrary.ts";
 import { t } from "./render.ts";
@@ -36,7 +36,7 @@ const AUTHOR_MS = 7000;
 const NAME = /^\p{L}[\p{L}\p{M}\s.'’-]{2,59}$/u;
 const isName = (text: string) => NAME.test(text) && words(text).length <= 5 && !isQuestion(text);
 
-type Author = { qid: string; name: string; description: string; born: string; died: string; photo: string; olids: string[]; pages: WikiPage[] };
+type Author = { qid: string; name: string; description: string; born: string; died: string; photo: string; musician: boolean; olids: string[]; pages: WikiPage[] };
 type Book = { titles: string[]; year: string; keys: string[]; href: string };
 
 const text = (claim: Claim | undefined) => {
@@ -100,6 +100,7 @@ const findAuthor = (name: string, lang: string, fetcher?: Fetch): Promise<Author
       born: dateOf(item.claims?.P569),
       died: dateOf(item.claims?.P570),
       photo: text(item.claims?.P18?.[0]),
+      musician: musicianBy(item.claims) === true,
       olids: openLibraryIds(item, "A"),
       pages: pagesOf(item, wikisFor(lang)),
     };
@@ -196,6 +197,6 @@ export const authors: Source = {
       optional(summaryOf(author, lang, ctx?.fetch), until),
     ]);
     if (!books?.length) return [];
-    return [{ label: `${author.name} (Author)`, html: render(author, books, covers ?? [], summary ?? NO_LIFE, ctx), score: 0.95, ref: { type: "author", id: author.qid } }];
+    return [{ label: `${author.name} (Author)`, html: render(author, books, covers ?? [], summary ?? NO_LIFE, ctx), score: 0.95, ref: { type: "author", id: author.qid }, musician: author.musician }];
   },
 };
