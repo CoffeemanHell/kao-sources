@@ -381,6 +381,8 @@ test("one of a search's two requests failing leaves the other's answer", async (
   };
   assert.deepEqual(await labels("dune movie", "dune movie"), [["Dune (Movie)"], "asked again"]);
   assert.deepEqual(await labels("cast away", "away"), [["Cast Away (Movie)"], "asked again"]);
+  assert.deepEqual(await labels("dune movie", "dune"), [["Dune (Movie)"], "asked again"], "the whole text's answer has the film too");
+  assert.deepEqual(await labels("dune movie cast", "dune"), [["Dune"], "asked again"]);
   assert.deepEqual(await labels("dune movie", "dune", "dune movie"), [[], "asked again"], "no answer is not \"no such film\"");
   assert.deepEqual(await labels("dune movie"), [["Dune (Movie)"], "kept"]);
 });
@@ -391,9 +393,12 @@ test("'X cast' finds a title that holds a helper word itself", async () => {
   const fetch = bySearch({
     "truman show": [{ id: 4, media_type: "movie", title: "The Truman Show", popularity: 40, vote_count: 19000 }],
     truman: [{ id: 9, media_type: "movie", title: "Truman", popularity: 20, vote_count: 900 }],
+    "dune movie": [{ id: 5, media_type: "movie", title: "Dune Movie", popularity: 0.1, vote_count: 2 }],
+    dune: [{ id: 6, media_type: "movie", title: "Dune", popularity: 90, vote_count: 13000 }],
   });
   assert.deepEqual(await labelsFor("truman show cast", fetch), ["The Truman Show"]);
   assert.deepEqual(await labelsFor("truman cast", fetch), ["Truman"]);
+  assert.deepEqual(await labelsFor("dune movie cast", fetch), ["Dune"], "an unknown film of the whole text does not hide the one asked for");
 });
 
 test("'X cast' shows the cast of a film or show of that name only", async () => {

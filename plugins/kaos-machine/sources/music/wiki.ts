@@ -78,10 +78,13 @@ const nameOf = (item: Entity | undefined, fallback = "") => String(item?.labels?
 
 /** Items labelled exactly `text`, the most linked first: Lennon's "Imagine", not Ariana Grande's. */
 const labelled = async (text: string, fetcher?: Fetch, timeoutMs?: number): Promise<(Entity & { id: string })[]> => {
+  const started = Date.now();
   const hits: any[] = (await wikidata({ action: "wbsearchentities", search: text, language: "en", uselang: "en", type: "item", limit: SEARCH_LIMIT }, { fetcher, timeoutMs }))?.search ?? [];
   const ids = hits.filter((hit) => sameWords(String(hit?.match?.text ?? hit?.label ?? ""), text)).map((hit) => hit?.id).filter(isQid);
   if (!ids.length) return [];
-  const items = await entities(ids, { props: "claims|sitelinks|labels|descriptions", languages: LABEL_LANGUAGES }, { fetcher, timeoutMs });
+  // One timeout for both requests: the items get what the search left.
+  const left = timeoutMs && Math.max(1, timeoutMs - (Date.now() - started));
+  const items = await entities(ids, { props: "claims|sitelinks|labels|descriptions", languages: LABEL_LANGUAGES }, { fetcher, timeoutMs: left });
   return ids.flatMap((id) => (items[id] ? [{ ...items[id], id }] : [])).toSorted((a, b) => fame(b) - fame(a));
 };
 
@@ -105,6 +108,7 @@ type Named = { kind: MusicQuery["kind"]; artist: WikiArtist | null; album: WikiA
 /** Keeps an answer that came with another one. */
 const remember = <T>(key: string, value: T) => cachedIn(state.disk, key, () => Promise.resolve(value), TTL.wiki);
 
+// A failure is not kept: musicNamed's short timeout must not hide the name from the next search or the stand-ins below.
 const wikiNamed = (name: string, fetcher?: Fetch, timeoutMs?: number): Promise<Named | null> =>
   cachedIn(state.disk, `wd:named:${name.toLowerCase()}`, async () => {
     const items = await labelled(name, fetcher, timeoutMs);
@@ -125,14 +129,14 @@ const wikiNamed = (name: string, fetcher?: Fetch, timeoutMs?: number): Promise<N
       artist: artist ? { mbid: stringClaim(artist, "P434"), name: nameOf(artist, name) } : null,
       album: album ? { mbid: stringClaim(album, "P436"), title: nameOf(album), artist: artistIn(descriptionOf(album)), year: yearIn(album) } : null,
     };
-  }, TTL.wiki);
+  }, { ...TTL.wiki, error: 0 });
 
 /**
  * What the best-known music with exactly this name is: a song ("your song") or an artist or album ("roxy music", "the
  * black album"); null when Wikidata has none.
  */
-export const musicNamed = async (name: string, fetcher?: Fetch): Promise<MusicQuery["kind"] | null> =>
-  (await wikiNamed(name, fetcher, NAME_MS))?.kind ?? null;
+export const musicNamed = async (name: string, fetcher?: Fetch, timeoutMs = NAME_MS): Promise<MusicQuery["kind"] | null> =>
+  (await wikiNamed(name, fetcher, timeoutMs))?.kind ?? null;
 
 /** The best-known artist with this exact name and a MusicBrainz id; null when Wikidata has none. */
 export const wikiArtist = async (name: string, fetcher?: Fetch): Promise<WikiArtist | null> => (await wikiNamed(name, fetcher))?.artist ?? null;

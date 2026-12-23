@@ -169,16 +169,15 @@ const wholeName = (s: Search, text: string, results: TmdbItem[] | null | undefin
   return term ? { ...s, results, term } : null;
 };
 
-/** Null when only the search that failed could have answered. */
-const answer = async (s: Search, found: Map<string, TmdbItem[] | null>, whole: string, cast: string | null): Promise<Found | null> => {
+const answer = async (s: Search, found: Map<string, TmdbItem[] | null>, whole: string, cast: string | null): Promise<Found> => {
   const named = wholeName(s, whole, found.get(whole));
   const titles = named && (await findTitles(named, true));
   // Without the raw items: the answer goes to the cache.
   if (titles?.items.length) return { tabs: titles.tabs, complete: titles.complete };
   // "truman show cast": the title before "cast" can hold a helper word too.
   const castOf = cast === null ? null : wholeName(s, cast, found.get(cast));
-  if (castOf) return castTabs(castOf);
-  if (!found.get(s.term)) return null;
+  const ofWhole = castOf && (await castTabs(castOf));
+  if (ofWhole?.tabs.length) return ofWhole;
   if (cast !== null) return castTabs(s);
 
   const { person, famous } = findPerson(s.results, s.term, s.exact);
@@ -199,10 +198,12 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
     dateLocale: parseLocale(ctx?.locale).toString(),
   };
   const { found, failure } = await searchAll([searchTerm, term, whole], ctx?.fetch);
-  const s: Search = { results: found.get(searchTerm) ?? [], term: searchTerm, intent: hasMediaIntent(raw, patterns), exact, view, until, fetch: ctx?.fetch };
+  // When the term's own search failed, a longer text's results can hold its film too ("dune movie" also finds Dune).
+  const results = found.get(searchTerm) ?? found.get(term) ?? found.get(whole);
+  if (!results) throw failure;
+  const s: Search = { results, term: searchTerm, intent: hasMediaIntent(raw, patterns), exact, view, until, fetch: ctx?.fetch };
   const result = await answer(s, found, whole, cast);
-  // Thrown, so the empty answer is not cached; nor is one that a failed search could have changed.
-  if (!result) throw failure;
+  // An answer that a failed search could have changed is not cached.
   return { ...result, complete: result.complete && !failure };
 };
 

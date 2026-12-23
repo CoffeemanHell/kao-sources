@@ -315,7 +315,8 @@ export const music: Source = {
     try {
       // "roxy music", "the black album", "your song": the music word is part of the name.
       const whole = q.raw.trim().replaceAll(/\s+/g, " ");
-      const named = parsed.title === whole ? null : await optional(musicNamed(whole, ctx?.fetch), Date.now() + Math.min(NAME_MS, ms / 2));
+      const nameMs = Math.min(NAME_MS, ms / 2);
+      const named = parsed.title === whole ? null : await optional(musicNamed(whole, ctx?.fetch, nameMs), Date.now() + nameMs);
       // A name whose card does not come (too few listeners, a busy MusicBrainz) leaves the other search its time.
       const wholeBy = until - Math.min(FALLBACK_MS, (until - Date.now()) / 2);
       const tabs = named ? await find({ kind: named, title: whole }, wholeBy) : [];

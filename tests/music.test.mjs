@@ -1045,11 +1045,19 @@ test("a whole name without a card leaves time for the search without its music w
   forgetHostFailures();
 });
 
-test("the check for a whole name gives its Wikimedia slot back when the search stops waiting for it", async () => {
+test("the check for a whole name gives its Wikimedia slot back when the search stops waiting for it, and is asked again", async () => {
   await musicState.disk.clear();
+  const song = { claims: { P31: [claim({ id: "Q134556" })], P175: [claim({ id: "Q4" })] }, sitelinks: sitelinks(9) };
+  const wiki = wikidataStub({ labels: { "some song": ["Q1"], "other song": ["Q1"] }, items: { Q1: song } });
+  const slowThenSilent = async (url) => {
+    if (String(url).includes("wbgetentities")) return new Promise(() => {});
+    await sleep(900);
+    return wiki(url);
+  };
   const started = Date.now();
-  assert.equal(await musicNamed("some song", () => new Promise(() => {})), null);
-  assert.ok(Date.now() - started < 1700, `${Date.now() - started} ms`);
+  assert.deepEqual(await Promise.all([musicNamed("some song", () => new Promise(() => {})), musicNamed("other song", slowThenSilent)]), [null, null]);
+  assert.ok(Date.now() - started < 1700, `both requests share one timeout: ${Date.now() - started} ms`);
+  assert.equal(await musicNamed("some song", wiki), "track", "a check cut short is no answer to keep");
 });
 
 /** Searches while MusicBrainz answers 503 to everything; `asked` keeps the last search's requests. */
