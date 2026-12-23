@@ -206,9 +206,12 @@ const REGULAR_EPISODES = 10;
 const fame = (c: TmdbCredit) =>
   ((c.vote_count || 0) * Math.min(1, (c.episode_count ?? REGULAR_EPISODES) / REGULAR_EPISODES)) / (1 + (c.order ?? 0));
 
+/** The department TMDB knows a person for. */
+export const knownFor = (info: TmdbDetails | null, person: TmdbItem) => info?.known_for_department || person.known_for_department || "Acting";
+
 /** A person's credits in their department (cast for actors): all films, all shows, and the 30 best known of both. */
 export const filmography = (info: TmdbDetails | null, person: TmdbItem) => {
-  const dept = info?.known_for_department || person.known_for_department || "Acting";
+  const dept = knownFor(info, person);
   const inDept = (c: TmdbCredit) => c.department === dept;
   const useCrew = dept !== "Acting" && [info?.movie_credits, info?.tv_credits].some((l) => l?.crew?.some(inDept));
   const credits = (list?: TmdbCredits) => {

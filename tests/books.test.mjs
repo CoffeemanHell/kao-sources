@@ -391,18 +391,21 @@ test("an author's biography that breaks off after a comma gives way to the Engli
   assert.match(tab.html, /media-plot">Orhan Pamuk is a novelist\.</);
 });
 
-test("in the slot a writer's books come before their films; an actor's card stays alone", async () => {
+/** TMDB's answers with one person of this name and department, or nobody; null for another host. */
+const tmdbPerson = (url, name, department) => {
+  const { hostname, pathname } = new URL(url);
+  if (hostname !== "api.themoviedb.org") return null;
+  if (pathname.endsWith("/search/multi")) return new Response(JSON.stringify({ results: department ? [{ id: 7, media_type: "person", name, popularity: 20, known_for_department: department }] : [] }));
+  const credit = { id: 5, title: "Gizli Yüz", release_date: "1991-01-01", vote_count: 900, department, job: "Writer" };
+  return new Response(JSON.stringify({ known_for_department: department, movie_credits: { cast: [credit], crew: [credit] } }));
+};
+
+test("in the slot a writer's books come before their films; an actor's or a director's card stays alone", async () => {
   const labels = async (department, settings = {}) => {
     slot.init({ template: "{{content}}" });
     slot.configure({ apiKey: "k", showGames: "false", showMusic: "false", ...settings });
     const wikidata = authorFetch();
-    const fetch = async (url) => {
-      const { hostname, pathname } = new URL(url);
-      if (hostname !== "api.themoviedb.org") return wikidata(url);
-      if (pathname.endsWith("/search/multi")) return new Response(JSON.stringify({ results: department ? [{ id: 7, media_type: "person", name: "Orhan Pamuk", popularity: 20, known_for_department: department }] : [] }));
-      const credit = { id: 5, title: "Gizli Yüz", release_date: "1991-01-01", vote_count: 900, department, job: "Writer" };
-      return new Response(JSON.stringify({ known_for_department: department, movie_credits: { cast: [credit], crew: [credit] } }));
-    };
+    const fetch = async (url) => tmdbPerson(url, "Orhan Pamuk", department) ?? wikidata(url);
     const { html } = await slot.execute("orhan pamuk", { fetch, locale: "tr-TR" });
     const tabs = [...html.matchAll(/<label[^>]*>([^<]*)</g)].map((m) => m[1]);
     return tabs.length ? tabs : [/themoviedb\.org\/person/.test(html) ? "films" : /Benim Adım/.test(html) ? "books" : "none"];
@@ -410,6 +413,9 @@ test("in the slot a writer's books come before their films; an actor's card stay
   try {
     assert.deepEqual(await labels("Writing"), ["Orhan Pamuk (Author)", "Orhan Pamuk"]);
     assert.deepEqual(await labels("Acting"), ["films"]);
+    assert.deepEqual(await labels("Directing"), ["films"]);
+    // Zülfü Livaneli: TMDB knows the film composer ("Sound").
+    assert.deepEqual(await labels("Sound"), ["Orhan Pamuk", "Orhan Pamuk (Author)"]);
     assert.deepEqual(await labels(null), ["books"]);
     assert.deepEqual(await labels("Writing", { showBooks: "false" }), ["films"], "the book setting turns it off");
   } finally {
@@ -420,15 +426,15 @@ test("in the slot a writer's books come before their films; an actor's card stay
 test("a writer's card does not wait for a busy MusicBrainz, unless they make music too", async () => {
   resetMusicbrainzGate(0, 0);
   slot.init({ template: "{{content}}" });
-  slot.configure({ showMusic: "true", showGames: "false", showMovies: "false" });
+  slot.configure({ apiKey: "k", showMusic: "true", showGames: "false" });
   const mbid = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   // MusicBrainz takes 0.8 s to name an artist of that name.
-  const search = async (name, claims = {}) => {
+  const search = async (name, claims = {}, department = "") => {
     const wikidata = authorFetch({ author: { ...PAMUK, labels: { tr: { value: name } }, claims: { ...PAMUK.claims, ...claims } } });
     const fetch = async (url) => {
       const { hostname, pathname } = new URL(url);
       if (hostname === "api.listenbrainz.org") return new Response(JSON.stringify([{ artist_mbid: mbid, total_user_count: 2100 }]));
-      if (hostname !== "musicbrainz.org") return wikidata(url);
+      if (hostname !== "musicbrainz.org") return tmdbPerson(url, name, department) ?? wikidata(url);
       if (pathname === `/ws/2/artist/${mbid}`) return new Response(JSON.stringify({ id: mbid, genres: [{ name: "folk", count: 3 }] }));
       if (pathname === "/ws/2/artist") await new Promise((resolve) => setTimeout(resolve, 800));
       return new Response(JSON.stringify(pathname === "/ws/2/artist" ? { artists: [{ id: mbid, name }] } : {}));
@@ -444,6 +450,9 @@ test("a writer's card does not wait for a busy MusicBrainz, unless they make mus
     assert.ok(writer.ms < 500, `the card waited ${writer.ms} ms`);
     // Zülfü Livaneli, Leonard Cohen: the artist card belongs there.
     assert.deepEqual((await search("Singing Writer", { P264: id("Q1") })).cards, [true, true], "a record label");
+    // John Williams: the film composer's artist card is not given up for the novelist of that name.
+    assert.deepEqual((await search("Composing Namesake", {}, "Sound")).cards, [true, true], "a composer on TMDB");
+    assert.deepEqual((await search("Screen Writer", {}, "Writing")).cards, [true, false], "a writer on TMDB");
   } finally {
     slot.configure({});
     resetMusicbrainzGate();
