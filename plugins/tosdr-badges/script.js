@@ -140,8 +140,7 @@ const update = () => {
   }
 };
 
-// A browser without popovers (iOS 16) would show every card at once, so it gets no badges.
-if (list && "popover" in HTMLElement.prototype) {
+const start = () => {
   // Asked before the results are there, so they do not move once it is known.
   fetch(`${api}/view`)
     .then(async (res) => list.classList.toggle("tosdr-icons", res.ok && (await res.text()) === "icon"))
@@ -151,4 +150,7 @@ if (list && "popover" in HTMLElement.prototype) {
       new MutationObserver(update).observe(list, { childList: true });
       update();
     });
-}
+};
+
+// A browser without popovers (iOS 16) would show every card at once, so it gets no badges.
+if (list && "popover" in HTMLElement.prototype) start();

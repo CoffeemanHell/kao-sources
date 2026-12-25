@@ -66,7 +66,7 @@ export const interceptor = {
     void list.refreshIfStale();
   },
 
-  async intercept(query: string) {
+  intercept(query: string) {
     return { query };
   },
 };
@@ -75,7 +75,7 @@ export const routes = [
   {
     method: "get",
     path: "/view",
-    handler: async () => new Response(view, { headers: { "Cache-Control": "no-store" } }),
+    handler: () => new Response(view, { headers: { "Cache-Control": "no-store" } }),
   },
   {
     // Hosts as plain text, one a line: a web application firewall can take a long JSON list for an attack.
