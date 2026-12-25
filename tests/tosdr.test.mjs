@@ -175,6 +175,9 @@ test("the card escapes names and titles and warns only when not reviewed", () =>
   assert.match(html, /&lt;b&gt;raw/);
   assert.ok(html.includes(esc(TEXT.de.unreviewed)));
   assert.ok(html.includes('href="https://tosdr.org/en/service/194"'));
+  // degoog's own icon font, named for screen readers.
+  assert.ok(html.includes(`<li><i class="fa-solid fa-thumbs-down" role="img" aria-label="${TEXT.de.bad}"></i>`));
+  assert.doesNotMatch(html, /\p{Emoji_Presentation}/u);
   assert.ok(!renderCard({ ...site, reviewed: true }, details, "de").includes(esc(TEXT.de.unreviewed)));
 });
 

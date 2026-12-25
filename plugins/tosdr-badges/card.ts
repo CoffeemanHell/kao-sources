@@ -2,7 +2,8 @@ import { type Details, TONES, type Tone } from "./details.ts";
 import type { Rated } from "./list.ts";
 import { label, type Lang, TEXT } from "./text.ts";
 
-const ICONS: Readonly<Record<Tone, string>> = { blocker: "⛔", bad: "👎", good: "👍" };
+/** Of the icon font degoog loads on every page. */
+const ICONS: Readonly<Record<Tone, string>> = { blocker: "fa-ban", bad: "fa-thumbs-down", good: "fa-thumbs-up" };
 
 export const esc = (value: string): string =>
   value
@@ -12,7 +13,7 @@ export const esc = (value: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-const icon = (tone: Tone, lang: Lang) => `<span role="img" aria-label="${esc(TEXT[lang][tone])}">${ICONS[tone]}</span>`;
+const icon = (tone: Tone, lang: Lang) => `<i class="fa-solid ${ICONS[tone]}" role="img" aria-label="${esc(TEXT[lang][tone])}"></i>`;
 
 const serviceUrl = ({ id }: Rated) => `https://tosdr.org/en/service/${id}`;
 
