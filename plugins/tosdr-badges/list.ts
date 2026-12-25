@@ -5,6 +5,8 @@ import type { Get } from "./api.ts";
 export type Grade = "A" | "B" | "C" | "D" | "E";
 /** A service ToS;DR lists; `grade` is null while it has none. */
 export type Site = { id: number; name: string; grade: Grade | null; reviewed: boolean };
+/** A service that gets a badge. */
+export type Rated = Site & { grade: Grade };
 /** The fields of ToS;DR's service list this plugin keeps. */
 export type RawService = {
   id: number;
