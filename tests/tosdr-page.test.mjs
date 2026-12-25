@@ -66,9 +66,12 @@ const open = async (settings = {}) => {
 /** Runs statements in the page and gives what they return. */
 const run = (code) => view.evaluate(`(async () => { ${code} })()`);
 /** Waits until the page says so. */
-const until = (condition) => run(`
-  for (const end = Date.now() + 4000; Date.now() < end; await new Promise(requestAnimationFrame)) if (${condition}) return;
-  throw new Error(${JSON.stringify(`never came: ${condition}`)} + " in " + document.body.innerHTML.slice(0, 1500));`);
+const until = async (condition) => {
+  const page = await run(`
+    for (const end = Date.now() + 4000; Date.now() < end; await new Promise(requestAnimationFrame)) if (${condition}) return "";
+    return document.body.innerHTML.slice(0, 1500);`);
+  if (page) throw new Error(`never came: ${condition} in ${page}`);
+};
 /** What must not happen gets this long to happen. */
 const settle = () => run("await new Promise((resolve) => later(resolve, 60));");
 const badges = () => run('return [...list.children].map((item) => [...item.querySelectorAll("button")].map((b) => b.textContent).join())');
