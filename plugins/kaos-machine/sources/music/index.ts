@@ -13,7 +13,7 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { isMusician, musicNamed, NAME_MS, songArtist, wikiAlbum, wikiAlbumNamed, wikiArtist, wikidataOf, wikiSummary, type WikiAlbum, type WikiArtist } from "./wiki.ts";
+import { isMusician, musicNamed, NAME_MS, songArtist, wikiSong, wikiAlbum, wikiAlbumNamed, wikiArtist, wikidataOf, wikiSummary, type WikiAlbum, type WikiArtist } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
 import { parseMusicQuery, type MusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
@@ -261,18 +261,31 @@ const originalOf = async (title: string, singles: Recording[], known: WikiArtist
   return takes.toSorted((a, b) => byDate(a, b) || Number(b.onAlbum) - Number(a.onAlbum) || (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0));
 };
 
-const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+const trackTabs = async (asked: string, ctx: Ctx, until: number): Promise<Tab[]> => {
   const searchBy = until - Math.min(FALLBACK_MS, (until - Date.now()) / 2);
-  const [singles, nd, known] = await Promise.all([
-    optional(searchSingles(title, ctx?.fetch), searchBy), optional(ndSearch(title, "track", ctx?.fetch), searchBy).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
+  const [singles, nd, song] = await Promise.all([
+    optional(searchSingles(asked, ctx?.fetch), searchBy), optional(ndSearch(asked, "track", ctx?.fetch), searchBy).then((found) => found ?? NO_ND),
+    optional((async () => {
+      const artist = await songArtist(asked, ctx?.fetch);
+      if (artist) return { title: asked, artist };
+      return asked.includes(" ") ? wikiSong(asked, ctx?.fetch) : null;
+    })(), until),
   ]);
-  const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => sameWords(r.title, title)), known, ctx, until) : [];
+  const title = song?.title ?? asked;
+  const hits = (singles ?? []).filter((r) => sameWords(r.title, title));
+  // "creep radiohead": the artist and the song in one query, either way round.
+  const both = (s: { artist: string; title: string }) => sameWords(`${s.artist} ${s.title}`, asked) || sameWords(`${s.title} ${s.artist}`, asked);
+  // A cover named after the artist ("Creep (Radiohead)") has the words of the search, but is not the song it asks for.
+  const whole = (r: Recording) => sameWords(bare(r.title), title);
+  let original = song || hits.some(whole) ? await originalOf(title, hits, song?.artist ?? null, ctx, until) : [];
   // Neither names the original (an album track, only live, or a busy MusicBrainz): the most listened-to of
   // MusicBrainz's own hits, which is seldom a cover.
-  const exact = original.length
-    ? original
-    : ((await optional(searchRecordings(title, ctx?.fetch), until)) ?? []).filter((r) => sameWords(r.title, title));
-  const songs = nd.songs.filter((s) => sameWords(s.title, title));
+  const wide = original.length ? [] : (await optional(searchRecordings(asked, ctx?.fetch), until)) ?? [];
+  const named = wide.some(whole) ? [] : wide.filter(both);
+  if (!named.length && !original.length && hits.length) original = await originalOf(title, hits, null, ctx, until);
+  const found = named.length ? named : wide.filter((r) => sameWords(r.title, title));
+  const exact = original.length ? original : found;
+  const songs = nd.songs.filter((s) => sameWords(s.title, title) || both(s));
   // The owner's copy of one of these recordings first (or of another take by the original's artist: Navidrome's
   // tags win), else the original, else the owner's own. Another artist's cover never stands in for the original.
   let base: Recording | undefined;

@@ -384,7 +384,14 @@ test("lyrics come from Navidrome, then lrc.red by ISRC, then lrclib", async () =
   await findLyrics(track, lrc.fetcher);
   assert.equal(lrc.log.length, 1, "kept on disk");
 
+  // Since 2026 lrc.red times each word as well.
   freshMusic();
+  await musicState.disk.clear();
+  const words = musicStub({ lrc: "[00:19.76]<00:19.76>When <00:20.11>you <00:20.33>were <00:21.90>\n[00:24.59]<00:24.59>Couldn't <00:25.03>look <3 <00:26.90>" });
+  assert.equal((await findLyrics(track, words.fetcher)).text, "When you were\nCouldn't look <3", "no word times, and a \"<\" of the lyrics' own stays");
+
+  freshMusic();
+  await musicState.disk.clear();
   const lib = musicStub({ lrclib: "From lrclib" });
   assert.deepEqual(await findLyrics(track, lib.fetcher), { text: "From lrclib", source: "lrclib" });
   const asked = new URL(lib.log.find((u) => u.startsWith("https://lrclib.net/")));
@@ -1070,6 +1077,56 @@ test("song search: Wikidata's best-known song names the original artist, though 
     : make(false)(url, init));
   const [mine] = await music.tabs(query("music imagine"), { fetch: owner, signProxyUrl: signed });
   assert.equal(mine.ref.id, "nd-take", "the owner's own take of the original's artist: its MBID, not the original's");
+});
+
+test("song search: the artist typed with the song, either way round", async () => {
+  const rec = (id, title, artist, arid, date) => ({
+    id, title, "first-release-date": date, "artist-credit": [{ name: artist, artist: { id: arid } }],
+    releases: [{ title: "x", status: "Official", "release-group": { id: `rg-${id}`, "primary-type": "Album" } }],
+  });
+  const cover = rec("cover", "Creep (Radiohead)", "Brooklyn Duo", "duo-id", "2016");
+  const wiki = wikidataStub({ items: {
+    Q1: { claims: { P31: [claim({ id: "Q7366" })], P175: [claim({ id: "Q44190" })] }, labels: { en: { value: "Creep" } } },
+    Q44190: { claims: { P434: [claim(RADIOHEAD)] }, labels: { en: { value: "Radiohead" } } },
+  } });
+  const make = ({ known = [], own = [], singles = [], wide = [], busy = false, log = [] }) => async (url, init = {}) => {
+    const u = String(url);
+    if (isWikidata(u)) {
+      return new URL(u).searchParams.get("list") === "search" ? new Response(JSON.stringify({ query: { search: known.map((title) => ({ title })) } })) : wiki(u);
+    }
+    if (u.includes("/ws/2/recording?")) {
+      const q = new URL(u).searchParams.get("query");
+      log.push(q);
+      if (busy) return new Response("busy", { status: 503 });
+      return new Response(JSON.stringify({ recordings: q.includes("arid:") ? own : q.includes("primarytype:single") ? singles : wide }));
+    }
+    const pop = /popularity\/(artist|recording)$/.exec(u);
+    if (pop) return new Response(JSON.stringify(JSON.parse(init.body)[`${pop[1]}_mbids`].map((id) => ({ [`${pop[1]}_mbid`]: id, total_user_count: id === "cover" ? 9999 : 1 }))));
+    return new Response("", { status: 404 });
+  };
+  const song = async (text, options, settings = {}) => {
+    freshMusic({ showLyrics: "false", ...settings });
+    await musicState.disk.clear();
+    return (await music.tabs(query(text), { fetch: make(options), signProxyUrl: signed }))[0];
+  };
+  const radiohead = rec("radiohead92", "Creep", "Radiohead", RADIOHEAD, "1992-09-21");
+  for (const text of ["creep radiohead song", "radiohead creep song"]) {
+    assert.equal((await song(text, { known: ["Q1"], own: [radiohead], singles: [cover], wide: [cover] }))?.ref.id, "radiohead92", `${text}: Wikidata knows the song`);
+    assert.equal((await song(text, { singles: [cover], wide: [cover, radiohead] }))?.ref.id, "radiohead92", `${text}: MusicBrainz alone, before a cover named after the artist`);
+  }
+  const stub = await song("creep radiohead song", { known: ["Q1"], busy: true });
+  assert.match(stub.html, /Creep[\s\S]*Radiohead/, "a busy MusicBrainz still leaves Wikidata's song");
+  assert.equal(stub.label.includes("creep radiohead"), false, "the card has the song's name, not the search");
+
+  const log = [];
+  await song("creep radiohead song", { wide: [radiohead], log });
+  assert.equal(log.length, 2, "no MusicBrainz search more than before");
+  assert.match(log[1], /artist:"creep" AND recording:"radiohead"\) OR \(recording:"creep" AND artist:"radiohead"/);
+
+  const whole = rec("whole", "Hole Sun Black", "Someone", "s-id", "2001");
+  assert.equal((await song("hole sun black song", { wide: [rec("split", "Hole Sun", "Black", "b-id", "1990"), whole] }))?.ref.id, "whole", "a song of the whole name comes first");
+  assert.equal((await song("creep radiohead song", { singles: [cover], wide: [cover] }))?.ref.id, "cover", "nothing better: the cover, as before");
+  assert.equal(await song("creep nobody song", { known: ["Q1"], wide: [radiohead] }), undefined, "another artist's name is no match");
 });
 
 test("a music word that is part of the name stays in the search", async () => {
