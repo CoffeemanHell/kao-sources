@@ -75,6 +75,9 @@ const badges = () => run('return [...list.children].map((item) => [...item.query
 const cards = (state = "") => run(`return document.querySelectorAll(".tosdr-card${state}").length`);
 const asks = (route) => asked.filter((line) => line.startsWith(route));
 
+// On a fresh machine (CI) the first start can take longer than a test may.
+test("the browser starts", { skip, timeout: 60_000 }, () => view.navigate("about:blank"));
+
 test("each graded result gets one badge; a host is asked for once, however the rows come", { skip }, async () => {
   let answer;
   await open({ gate: new Promise((resolve) => (answer = resolve)) });
