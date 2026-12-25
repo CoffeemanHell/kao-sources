@@ -1,7 +1,7 @@
 // Run: bun run test
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApi } from "../plugins/tosdr-badges/api.ts";
@@ -180,4 +180,90 @@ test("Turkish titles come from the plugin; a card without details keeps grade an
   assert.ok(renderCard(site, details, "en").includes("English"));
   const bare = renderCard(site, null, "en");
   assert.ok(bare.includes(TEXT.en.unavailable) && bare.includes(TEXT.en.D) && bare.includes("/service/194"));
+});
+
+let loaded = 0;
+/** The plugin as degoog loads it, with its own state. */
+const fresh = () => import(`../plugins/tosdr-badges/index.ts?${++loaded}`);
+
+const SERVICES = [raw(194, "Reddit", "D", ["reddit.com"]), raw(495, "Google Fiber", "N/A", ["fiber.google.com"])];
+
+/** A started plugin: its list on disk unless `stored` is false, ToS;DR faked, every URL it asks for in `urls`. */
+const started = async ({ stored = true, detailStatus = 200, gate } = {}) => {
+  const root = tempDir();
+  const cacheDir = join(root, "cache", "tosdr-badges");
+  if (stored) {
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(join(cacheDir, "list.json"), JSON.stringify({ savedAt: Date.now(), services: SERVICES }));
+  }
+  const urls = [];
+  const fetch = async (url) => {
+    urls.push(url);
+    await gate;
+    if (url.includes("page=")) return json({ services: SERVICES, page: { end: 1 } });
+    return json({ points: [point(320, "good")] }, detailStatus);
+  };
+  const entries = new Map();
+  const useCache = () => ({ get: async (key) => entries.get(key) ?? null, set: async (key, value) => entries.set(key, value) });
+  const mod = await fresh();
+  await mod.interceptor.init({ dir: join(root, "plugins", "tosdr-badges"), fetch, useCache }, 0);
+  return { mod, urls };
+};
+
+const call = (mod, method, path, { body, lang } = {}) =>
+  mod.routes.find((route) => route.method === method && route.path === path.split("?")[0])
+    .handler(new Request(`http://localhost${path}`, { method, body, headers: lang ? { "accept-language": lang } : {} }), {});
+const grades = async (mod, body, lang) => (await call(mod, "post", "/grades", { body, lang })).json();
+
+test("not started: no grades, no card, no error, and the search is untouched", async () => {
+  const mod = await fresh();
+  assert.deepEqual(await grades(mod, "reddit.com"), {});
+  assert.equal((await call(mod, "get", "/card?id=194")).status, 404);
+  assert.deepEqual(await mod.interceptor.intercept("reddit"), { query: "reddit" });
+});
+
+test("a first start does not wait for the list; grades come once it is there", async () => {
+  let open;
+  const { mod } = await started({ stored: false, gate: new Promise((resolve) => (open = resolve)) });
+  assert.deepEqual(await grades(mod, "reddit.com"), {});
+  open();
+  let found = {};
+  for (let i = 0; i < 100 && !found["reddit.com"]; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    found = await grades(mod, "reddit.com");
+  }
+  assert.equal(found["reddit.com"].grade, "D");
+});
+
+test("grades answer only rated sites, in the visitor's language", async () => {
+  const { mod, urls } = await started();
+  assert.deepEqual(await grades(mod, "www.reddit.com\nunknown.example\nfiber.google.com\n__proto__\n", "tr"), {
+    "www.reddit.com": { id: 194, grade: "D", label: "Reddit: ToS;DR notu D" },
+  });
+  assert.deepEqual(await grades(mod, `${"a.example\n".repeat(200)}reddit.com`), {});
+  assert.deepEqual(urls, []);
+});
+
+test("a card asks ToS;DR once a day per language", async () => {
+  const { mod, urls } = await started();
+  for (const [lang, text] of [["tr", titles[320]], ["en", "case 320"], ["de", "case 320"], ["de", "case 320"]]) {
+    const res = await call(mod, "get", "/card?id=194", { lang });
+    assert.match(res.headers.get("content-type"), /text\/html/);
+    assert.ok((await res.text()).includes(text), lang);
+  }
+  assert.deepEqual(urls.map((url) => new URL(url).searchParams.get("lang")), ["en", "de"]);
+  for (const path of ["/card?id=1e9", "/card?id=495", "/card"]) assert.equal((await call(mod, "get", path)).status, 404, path);
+});
+
+test("ToS;DR down: the card still has grade and link, and the next click tries again", async () => {
+  const { mod, urls } = await started({ detailStatus: 500 });
+  const logged = await warnings(async () => {
+    for (let i = 0; i < 2; i++) {
+      const res = await call(mod, "get", "/card?id=194");
+      assert.equal(res.status, 200);
+      assert.match(await res.text(), /Details could not be loaded.*service\/194/s);
+    }
+  });
+  assert.equal(urls.length, 2);
+  assert.equal(logged.length, 2);
 });
