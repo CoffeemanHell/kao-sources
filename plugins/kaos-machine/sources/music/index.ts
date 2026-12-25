@@ -261,15 +261,19 @@ const originalOf = async (title: string, singles: Recording[], known: WikiArtist
   return takes.toSorted((a, b) => byDate(a, b) || Number(b.onAlbum) - Number(a.onAlbum) || (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0));
 };
 
-const trackTabs = async (asked: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+/** The song Wikidata names: the best known by exactly this name, else the one whose title and performer are the text. */
+const knownSong = async (asked: string, ctx: Ctx): Promise<{ title: string; artist: WikiArtist } | null> => {
+  const artist = await songArtist(asked, ctx?.fetch);
+  if (artist) return { title: asked, artist };
+  return asked.includes(" ") ? wikiSong(asked, ctx?.fetch) : null;
+};
+
+/** The recordings a search asks for (`original` when they are the original artist's) and the owner's copies of the song. */
+const findSong = async (asked: string, ctx: Ctx, until: number): Promise<{ original: Recording[]; exact: Recording[]; songs: NdSong[] }> => {
   const searchBy = until - Math.min(FALLBACK_MS, (until - Date.now()) / 2);
   const [singles, nd, song] = await Promise.all([
     optional(searchSingles(asked, ctx?.fetch), searchBy), optional(ndSearch(asked, "track", ctx?.fetch), searchBy).then((found) => found ?? NO_ND),
-    optional((async () => {
-      const artist = await songArtist(asked, ctx?.fetch);
-      if (artist) return { title: asked, artist };
-      return asked.includes(" ") ? wikiSong(asked, ctx?.fetch) : null;
-    })(), until),
+    optional(knownSong(asked, ctx), until),
   ]);
   const title = song?.title ?? asked;
   const hits = (singles ?? []).filter((r) => sameWords(r.title, title));
@@ -284,8 +288,11 @@ const trackTabs = async (asked: string, ctx: Ctx, until: number): Promise<Tab[]>
   const named = wide.some(whole) ? [] : wide.filter(both);
   if (!named.length && !original.length && hits.length) original = await originalOf(title, hits, null, ctx, until);
   const found = named.length ? named : wide.filter((r) => sameWords(r.title, title));
-  const exact = original.length ? original : found;
-  const songs = nd.songs.filter((s) => sameWords(s.title, title) || both(s));
+  return { original, exact: original.length ? original : found, songs: nd.songs.filter((s) => sameWords(s.title, title) || both(s)) };
+};
+
+const trackTabs = async (asked: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+  const { original, exact, songs } = await findSong(asked, ctx, until);
   // The owner's copy of one of these recordings first (or of another take by the original's artist: Navidrome's
   // tags win), else the original, else the owner's own. Another artist's cover never stands in for the original.
   let base: Recording | undefined;
