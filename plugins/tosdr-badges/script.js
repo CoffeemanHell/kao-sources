@@ -76,9 +76,9 @@ const openOnHover = (icon, card) => {
   }
 };
 
-const addBadge = (cite, site) => {
+const addBadge = (place, site) => {
   // A row without an icon has nothing to put the card behind.
-  if (behindIcons() && !cite.previousElementSibling) return;
+  if (behindIcons() && !place.querySelector(".result-favicon, .result-favicon-missing")) return;
   const badge = document.createElement("button");
   badge.type = "button";
   badge.lang = site.lang;
@@ -100,7 +100,7 @@ const addBadge = (cite, site) => {
   document.body.append(card);
   badge.popoverTargetElement = card;
   cards.set(badge, card);
-  cite.after(badge);
+  place.append(badge);
 };
 
 const update = () => {
@@ -113,9 +113,10 @@ const update = () => {
 
   const rows = [];
   for (const row of list.querySelectorAll(".result-item")) {
-    const cite = row.querySelector(".result-cite");
+    // Not beside the address itself: other plugins (Breadcrumbs) move that into a box of their own.
+    const place = row.querySelector(".result-url-row");
     const link = row.querySelector("a.result-title");
-    if (cite && link && /^https?:$/.test(link.protocol)) rows.push({ cite, host: link.hostname });
+    if (place && link && /^https?:$/.test(link.protocol)) rows.push({ place, host: link.hostname });
   }
 
   const unknown = [...new Set(rows.map(({ host }) => host))].filter((host) => !answers.has(host));
@@ -124,14 +125,14 @@ const update = () => {
     for (const host of unknown) answers.set(host, answer);
   }
 
-  for (const { cite, host } of rows) {
+  for (const { place, host } of rows) {
     answers.get(host).then((found) => {
       const site = found.get(host);
-      if (!site || !cite.isConnected || cite.nextElementSibling?.matches(".tosdr-badge, .tosdr-icon")) return;
+      if (!site || !place.isConnected || place.querySelector(".tosdr-badge, .tosdr-icon")) return;
       // The badge of a row drawn again while its card is open: the card stays with it.
       const kept = [...cards.keys()].find((badge) => !badge.isConnected && badge.ariaLabel === site.label);
-      if (kept) cite.after(kept);
-      else addBadge(cite, site);
+      if (kept) place.append(kept);
+      else addBadge(place, site);
     });
   }
 };
