@@ -25,11 +25,11 @@ const ask = async (hosts) => {
 
 /** Opens below its badge, or above it when only that side has room. In page coordinates, so it scrolls with the row. */
 const place = (card, badge) => {
-  const { left, top, bottom } = badge.getBoundingClientRect();
+  const { right, top, bottom } = badge.getBoundingClientRect();
   const height = document.documentElement.clientHeight;
   const above = height - bottom < CARD_PX && top > CARD_PX;
   card.classList.toggle("tosdr-card-above", above);
-  card.style.setProperty("--tosdr-x", `${left + scrollX}px`);
+  card.style.setProperty("--tosdr-x", `${right + scrollX}px`);
   card.style.setProperty("--tosdr-y", `${(above ? height - top - scrollY : bottom + scrollY) + GAP_PX}px`);
 };
 
@@ -79,8 +79,7 @@ const addBadge = (cite, site) => {
   document.body.append(card);
   badge.popoverTargetElement = card;
   cards.set(badge, card);
-  // Before the address: the one place in the row that is the same for every result.
-  cite.before(badge);
+  cite.after(badge);
 };
 
 const update = () => {
@@ -107,7 +106,7 @@ const update = () => {
   for (const { cite, host } of rows) {
     answers.get(host).then((found) => {
       const site = found.get(host);
-      if (site && cite.isConnected && !cite.previousElementSibling?.matches(".tosdr-badge")) addBadge(cite, site);
+      if (site && cite.isConnected && !cite.nextElementSibling?.matches(".tosdr-badge")) addBadge(cite, site);
     });
   }
 };
