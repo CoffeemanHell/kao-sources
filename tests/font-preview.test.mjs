@@ -90,7 +90,7 @@ test("a font without weight 400 or italics starts with what it has", async () =>
   const { card } = await started({ details: { weights: [700, 900], styles: ["normal"] } });
   const html = await card("inter font");
   assert.match(html, /<option value="700" selected>/);
-  assert.doesNotMatch(html, /type="checkbox"/);
+  assert.doesNotMatch(html, /name="i"/);
 });
 
 test("names are escaped", async () => {
@@ -145,9 +145,18 @@ test("the text to try is one the font has letters for", async () => {
   assert.match(await (await started({ details: { defSubset: "runic" } })).card("inter font"), /quick brown fox/);
 });
 
-test("one weight: nothing to choose", async () => {
-  const { card } = await started({ details: { weights: [400] } });
-  assert.doesNotMatch(await card("inter font"), /data-fp="weight"/);
+const controls = (html) => [...html.matchAll(/<(?:input|select)[^>]* name="([^"]+)"/g)].map((match) => match[1]);
+
+test("the card's controls: bold, italic, underline, weight, size and spacing", async () => {
+  const { card } = await started();
+  assert.deepEqual(controls(await card("inter font")), ["b", "i", "u", "--fp-weight", "--fp-size", "--fp-spacing", "--fp-line"]);
+});
+
+test("no control for what the font does not have", async () => {
+  const { card } = await started({ details: { weights: [400], styles: ["normal"] } });
+  assert.deepEqual(controls(await card("inter font")), ["u", "--fp-size", "--fp-spacing", "--fp-line"]);
+  const heavy = await started({ details: { weights: [200, 300], styles: ["normal"] } });
+  assert.ok(controls(await heavy.card("inter font")).includes("b"), "it starts with 200: 300 is bolder");
 });
 
 test("kinds are for !font alone: an ordinary search does not list them", async () => {
@@ -182,11 +191,11 @@ test("a font without Latin letters is not listed: its sample would show another 
 
 test("!font alone opens the filter, with a font's name its card, else it says there is none", async () => {
   const { bang, card } = await started();
-  assert.match(await bang(""), /<select data-fp="kind"/);
+  assert.match(await bang(""), /<select[^>]* name="kind"/);
   assert.match(await bang("Jetbrains-Mono"), /class="font-preview-name">JetBrains Mono/);
   const none = await bang("<i>nope");
   assert.match(none, /No font or kind is called “&lt;i&gt;nope”/);
-  assert.match(none, /<select data-fp="kind"/);
+  assert.match(none, /<select[^>]* name="kind"/);
   assert.match(await card("inter font"), /href="\?q=!font"/, "a font's own card leads there");
 });
 

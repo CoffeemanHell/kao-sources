@@ -5,7 +5,7 @@ through them by kind with `!font`.
 
 | Search | What it shows |
 | --- | --- |
-| `inter font`, `font jetbrains mono`, `inter yazı tipi` | A card with the font above the results: type your own text, change weight and size, italics where the font has them |
+| `inter font`, `font jetbrains mono`, `inter yazı tipi` | A card with the font above the results: type your own text, make it bold, italic or underlined, change its weight, size, letter spacing and line height |
 | `!font` | Fonts by kind, each in its own letters, with a box for your own text |
 | `!font pixel`, `!font western`, `!font el yazısı` | One kind |
 | `!font inter` | The font's card |
@@ -14,6 +14,7 @@ through them by kind with `!font`.
 - The 2,300 or so fonts are [Fontsource](https://fontsource.org)'s, most of them from Google Fonts. A font it lacks,
   such as Comic Sans, gets no card.
 - The 27 kinds come from Google Fonts' own tags. A font without a tag is found by its name only.
+- Bold and italic are there only where the font has them: the card does not thicken or slant the letters itself.
 - A letter the font does not have shows in another font.
 - Labels are in English, or in Turkish for a Turkish browser.
 - Without JavaScript: degoog's `/nojs` page (off by default in degoog) shows the kinds as links, and the card without
