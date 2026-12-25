@@ -56,7 +56,7 @@
     margin: 0.5rem 0 0.75rem;
 }
 
-/* The look of degoog's own fields under Filter, on the same page. */
+/* The look of degoog's own fields under Filter, on the same page; only those for text are filled. */
 .font-preview-field {
     display: inline-flex;
     align-items: center;
@@ -68,7 +68,7 @@
     padding: 0 0.75rem;
     border: 0;
     border-radius: 0.5rem;
-    background: var(--fp-field);
+    background: none;
     color: var(--text-secondary);
     cursor: pointer;
     font: inherit;
@@ -88,6 +88,7 @@
 
 button.font-preview-field,
 input.font-preview-field {
+    background: var(--fp-field);
     color: var(--text-primary);
 }
 
@@ -97,15 +98,28 @@ input.font-preview-field {
 }
 
 .font-preview-field select {
+    field-sizing: content;
     padding: 0 1.25rem 0 0;
     border: 0;
     outline: none;
     appearance: none;
-    background: var(--fp-field);
+    background: none;
     color: var(--text-primary);
     cursor: pointer;
     font: inherit;
     font-weight: 500;
+}
+
+/* Else the open list has the browser's own background, white in a dark theme. */
+.font-preview-field :is(option, optgroup) {
+    background: var(--bg-light);
+}
+
+/* On a touch screen degoog makes every select 1rem: the labels go with it. */
+@media (pointer: coarse) {
+    .font-preview-field {
+        font-size: 1rem;
+    }
 }
 
 /* degoog's arrow, laid over the end of the select. */
@@ -122,7 +136,7 @@ input.font-preview-field {
 .font-preview-slider {
     display: grid;
     flex: 1 1 16rem;
-    grid-template-columns: 6.5rem 1fr 5ch;
+    grid-template-columns: 8em 1fr 5ch;
 }
 
 /* The slider's number, without a script. */
@@ -166,7 +180,8 @@ input.font-preview-field {
 .font-preview-foot {
     margin: 0;
     color: var(--text-secondary);
-    font-size: 0.8125rem;
+    font-size: 0.75rem;
+    text-align: end;
 }
 
 .font-preview-row {
