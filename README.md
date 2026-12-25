@@ -1,6 +1,6 @@
 <h1><img src="kaosources.svg" alt="kao-sources" height="80"></h1>
 
-A [degoog](https://degoog-org.github.io/docs/index.html) Store repository.
+A [repository for the Degoog Community Extensions Store](https://degoog-org.github.io/community-extensions/#/?repos=github.com%2Fcoffeemanhell%2Fkao-sources).
 
 | **Extension** | **What it does** |
 | --- | --- |
