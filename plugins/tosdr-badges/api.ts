@@ -15,7 +15,7 @@ export const GAP_MS = 2100;
  */
 export const createApi = (fetcher: Fetch, gapMs = GAP_MS): Get => {
   /** When the last five were sent or will be, oldest first. */
-  let turns: number[] = Array(BURST).fill(0);
+  let turns = new Array<number>(BURST).fill(0);
   return async (path, maxWaitMs = Infinity) => {
     const now = Date.now();
     const turn = Math.max(now, turns[0] + BURST * gapMs, turns[BURST - 1] + (maxWaitMs === Infinity ? gapMs : 0));
