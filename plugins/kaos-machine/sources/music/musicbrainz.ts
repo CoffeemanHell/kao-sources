@@ -74,12 +74,14 @@ const lookup = <T>(key: string, path: string, read: (data: any) => T | null, pol
   }, policy);
 
 /** Artists by name or alias ("acdc"); null when MusicBrainz failed (busy), [] when it found none. */
-export const searchArtists = (name: string, fetcher?: Fetch): Promise<Artist[] | null> =>
-  lookup(`artist:${name.toLowerCase()}`, `artist?query=${encodeURIComponent(`${phrase("artist", name)} OR ${phrase("alias", name)}`)}&limit=5`, (data) =>
+export const searchArtists = (name: string, fetcher?: Fetch): Promise<Artist[] | null> => {
+  const query = `${phrase("artist", name)} OR ${phrase("alias", name)}`;
+  return lookup(`artist:${name.toLowerCase()}`, `artist?query=${encodeURIComponent(query)}&limit=5`, (data) =>
     (data.artists ?? []).map((a: any): Artist => ({
       mbid: str(a.id), name: str(a.name), country: str(a.country), type: str(a.type),
       begin: yearOf(a["life-span"]?.begin), end: yearOf(a["life-span"]?.end), genres: genresOf(a.tags),
     })), TTL.search, fetcher);
+};
 
 const toAlbum = (g: any): Album => ({
   mbid: str(g.id),
@@ -111,7 +113,8 @@ export const searchArtistAlbums = async (text: string, fetcher?: Fetch): Promise
     const [left, right] = [parts.slice(0, i + 1).join(" "), parts.slice(i + 1).join(" ")];
     return [`(${phrase("artist", left)} AND ${phrase("releasegroup", right)})`, `(${phrase("releasegroup", left)} AND ${phrase("artist", right)})`];
   });
-  return lookup(`artist-album:${text.toLowerCase()}`, `release-group?query=${encodeURIComponent(`(${splits.join(" OR ")})${NO_SINGLES}`)}&limit=10`, (data) =>
+  const query = `(${splits.join(" OR ")})${NO_SINGLES}`;
+  return lookup(`artist-album:${text.toLowerCase()}`, `release-group?query=${encodeURIComponent(query)}&limit=10`, (data) =>
     (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher);
 };
 
