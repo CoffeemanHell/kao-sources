@@ -111,7 +111,8 @@ const update = () => {
   }
 };
 
-if (list) {
+// A browser without popovers (iOS 16) would show every card at once, so it gets no badges.
+if (list && "popover" in HTMLElement.prototype) {
   // Only the rows themselves: watching inside them would see the badges too.
   new MutationObserver(update).observe(list, { childList: true });
   update();
