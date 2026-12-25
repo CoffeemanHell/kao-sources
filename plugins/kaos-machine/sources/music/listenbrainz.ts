@@ -46,11 +46,15 @@ export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): P
   return Object.fromEntries(ids.map((id, i) => [id, counts[i]]));
 };
 
+// It answers with every recording of the artist: 6.6 MB for The Beatles.
+// shortcut: above this (some 25,000 recordings) the card has no songs; read only the answer's start if that ever matters.
+const MAX_TOP_BYTES = 16 * 1024 * 1024;
+
 /** ListenBrainz wants a user token here; without one it answers only for the few artists its own cache holds. */
 export const topRecordings = async (artistMbid: string, fetcher?: Fetch): Promise<TopRecording[]> =>
   (await cachedIn(state.disk, `lb:top:${state.listenbrainzGeneration}:${artistMbid}`, async () => {
     const headers: Record<string, string> = state.listenbrainzToken ? { Authorization: `Token ${state.listenbrainzToken}` } : {};
-    const rows = await getJson(`${API}/top-recordings-for-artist/${encodeURIComponent(artistMbid)}`, { fetcher, headers });
+    const rows = await getJson(`${API}/top-recordings-for-artist/${encodeURIComponent(artistMbid)}`, { fetcher, headers, maxBytes: MAX_TOP_BYTES });
     return ((rows ?? []) as any[]).slice(0, TOP).map((row): TopRecording => ({
       mbid: String(row?.recording_mbid ?? ""), title: String(row?.recording_name ?? ""), listens: Number(row?.total_listen_count) || 0,
     }));

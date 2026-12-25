@@ -585,6 +585,14 @@ test("a new ListenBrainz token is used at once, not after the refusal's ten minu
   configureMusic({});
 });
 
+test("the most played songs of an artist with thousands of recordings", async () => {
+  freshMusic();
+  // As ListenBrainz answers for The Beatles: 10,268 rows, 6.6 MB.
+  const rows = Array.from({ length: 10_268 }, (_, i) => ({ recording_mbid: `r${i}`, recording_name: `Song ${i}`, total_listen_count: 20_000 - i, release_name: "x".repeat(550) }));
+  const top = await topRecordings(RADIOHEAD, async () => new Response(JSON.stringify(rows)));
+  assert.deepEqual(top.map(({ title }) => title), ["Song 0", "Song 1", "Song 2", "Song 3", "Song 4"]);
+});
+
 test("review fixes: a listener count that vanished between check and load is asked for, not guessed", async () => {
   freshMusic();
   const id = RADIOHEAD;
