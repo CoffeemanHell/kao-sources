@@ -101,19 +101,25 @@ export const searchAlbums = (title: string, fetcher?: Fetch): Promise<Album[] | 
 /** Most words a query is split at: past it "artist album" queries are not tried. */
 const MAX_SPLIT_WORDS = 12;
 
+/** Every split of a text into an artist and a title, either way round, for one query; "" when there is none to make. */
+const splitsOf = (text: string, field: "releasegroup" | "recording") => {
+  const parts = text.trim().split(/\s+/);
+  if (parts.length < 2 || parts.length > MAX_SPLIT_WORDS) return "";
+  return parts.slice(1).flatMap((_, i) => {
+    const [left, right] = [parts.slice(0, i + 1).join(" "), parts.slice(i + 1).join(" ")];
+    return [`(${phrase("artist", left)} AND ${phrase(field, right)})`, `(${phrase(field, left)} AND ${phrase("artist", right)})`];
+  }).join(" OR ");
+};
+
 /**
  * "king crimson red": every split into artist and album ("king" + "crimson red", "king crimson" + "red"), and the
  * same with the album first ("red king crimson"), in one request, so MusicBrainz is asked once whatever the split.
  * null when MusicBrainz failed (busy).
  */
 export const searchArtistAlbums = async (text: string, fetcher?: Fetch): Promise<Album[] | null> => {
-  const parts = text.trim().split(/\s+/);
-  if (parts.length < 2 || parts.length > MAX_SPLIT_WORDS) return [];
-  const splits = parts.slice(1).flatMap((_, i) => {
-    const [left, right] = [parts.slice(0, i + 1).join(" "), parts.slice(i + 1).join(" ")];
-    return [`(${phrase("artist", left)} AND ${phrase("releasegroup", right)})`, `(${phrase("releasegroup", left)} AND ${phrase("artist", right)})`];
-  });
-  const query = `(${splits.join(" OR ")})${NO_SINGLES}`;
+  const splits = splitsOf(text, "releasegroup");
+  if (!splits) return [];
+  const query = `(${splits})${NO_SINGLES}`;
   return lookup(`artist-album:${text.toLowerCase()}`, `release-group?query=${encodeURIComponent(query)}&limit=10`, (data) =>
     (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher);
 };
@@ -143,9 +149,15 @@ const recordings = async (key: string, query: string, limit: number, fetcher?: F
 
 const STUDIO = " AND status:official AND NOT secondarytype:live AND NOT video:true";
 
-/** Recordings with this title, as MusicBrainz ranks them (by text match, not by fame). */
-export const searchRecordings = (title: string, fetcher?: Fetch): Promise<Recording[]> =>
-  recordings(`recording:${title.toLowerCase()}`, phrase("recording", title), 10, fetcher);
+/**
+ * Recordings with this title, as MusicBrainz ranks them (by text match, not by fame), and in the same request the
+ * studio ones whose artist and title together are the text ("creep radiohead").
+ */
+export const searchRecordings = (title: string, fetcher?: Fetch): Promise<Recording[]> => {
+  const splits = splitsOf(title, "recording");
+  const query = phrase("recording", title);
+  return recordings(`recording:${title.toLowerCase()}`, splits ? `${query} OR ((${splits})${STUDIO})` : query, splits ? 100 : 10, fetcher);
+};
 
 /** Studio recordings with this title released as singles (a known song nearly always was); null when MusicBrainz failed. */
 export const searchSingles = (title: string, fetcher?: Fetch): Promise<Recording[] | null> =>

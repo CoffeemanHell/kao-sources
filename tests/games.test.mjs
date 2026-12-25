@@ -1093,6 +1093,19 @@ test("searches that are clearly not about a game never reach Steam", async () =>
   assert.equal(fetcher.to("store.steampowered.com"), 0);
 });
 
+test("a company's name is not the start of its game's name", async () => {
+  const by = (name, developer, publisher) => ({ ...app(name, 5000), developers: [developer], publishers: [publisher] });
+  const steamApps = { 30: by("Google Earth VR", "Google", "Google"), 31: by("Microsoft Flight Simulator X", "Microsoft Game Studios", "Xbox Game Studios"), 34: by("Microsoft Flight Simulator 2024", "Asobo Studio", "Xbox Game Studios"), 32: by("Rust", "Rust", "Rust"), 33: by("Hollow Knight", "Team Cherry", "Team Cherry") };
+  await setup({ settings: { showDescription: "false" }, steamApps });
+  assert.deepEqual(await plainNames("google"), []);
+  assert.deepEqual(await plainNames("microsoft"), []);
+  assert.deepEqual(await plainNames("google earth vr"), ["Google Earth VR"]);
+  assert.deepEqual(await plainNames("google earth"), ["Google Earth VR"], "more than the company's name");
+  assert.deepEqual(await plainNames("google game"), ["Google Earth VR"], "a game word asks for its games");
+  assert.deepEqual(await plainNames("rust"), ["Rust"], "a game named like its maker");
+  assert.deepEqual(await plainNames("hollow"), ["Hollow Knight"]);
+});
+
 test("pcMinReviews is a number field", () => {
   const field = slot.settingsSchema.find((item) => item.key === "pcMinReviews");
   assert.equal(field.type, "number");

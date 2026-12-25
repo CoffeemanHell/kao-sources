@@ -172,12 +172,13 @@ const names = (list: { name?: string }[] | undefined) =>
 
 const pcWords = (name: string) => nameWords(stripEdition(String(name ?? "").replace(/[™®©]/g, "")));
 
+const startsWith = (words: string[], prefix: string[]) => prefix.every((word, i) => words[i] === word);
+
 const pcSimilarity = (query: string, name: string) => {
   if (pcMatchKey(query) && pcMatchKey(query) === pcMatchKey(name)) return 1;
   const [q, t] = [pcWords(query), pcWords(name)];
   if (!q.length || !t.length) return 0;
-  const _startsWith = (words: string[], prefix: string[]) => prefix.every((word, i) => words[i] === word);
-  if (_startsWith(t, q) || _startsWith(q, t)) return PC_PREFIX_SIMILARITY;
+  if (startsWith(t, q) || startsWith(q, t)) return PC_PREFIX_SIMILARITY;
   const overlap = q.filter((word) => t.includes(word)).length / Math.max(q.length, t.length);
   // "skyrim special edition" → "The Elder Scrolls V: Skyrim Special Edition". Counts as a loose match
   // (needs PC_OVERLAP_REVIEW_FACTOR × reviews), and only for several words: a lone "origins" is too vague.
@@ -194,6 +195,12 @@ const bestMatch = (title: string, name: string) => {
   const latin = latinPart(name);
   const [whole, half] = [pcSimilarity(title, name), pcSimilarity(title, latin)];
   return half > whole ? { similarity: half, matchedName: latin } : { similarity: whole, matchedName: name };
+};
+
+/** "google" is who makes Google Earth VR, not the start of its name; "Microsoft Game Studios" is "microsoft" too. */
+const isMaker = (query: string, games: PcGame[]) => {
+  const words = pcWords(query);
+  return words.length > 0 && games.some((game) => [...game.developers, ...game.publishers].some((maker) => startsWith(pcWords(maker), words)));
 };
 
 const isConfidentPcMatch = (similarity: number, reviews: number, { minReviews, intent }: Plain) =>
@@ -220,10 +227,11 @@ export const searchPc = async (
   if (!ranked.length) return [];
   const items = await steamItems(ranked.map((app) => app.appid), fetcher, language);
   const byId = new Map(items.map((game) => [game.appid, game]));
+  const exactOnly = !plain.intent && isMaker(title, items);
   return ranked
     .filter((app) => byId.has(app.appid))
     .map((app) => ({ game: { ...byId.get(app.appid)!, name: app.name, matchedName: app.matchedName }, similarity: app.similarity }))
-    .filter(({ game, similarity }) => isConfidentPcMatch(similarity, game.reviews, plain))
+    .filter(({ game, similarity }) => (similarity >= 1 || !exactOnly) && isConfidentPcMatch(similarity, game.reviews, plain))
     .sort((a, b) => b.similarity - a.similarity || b.game.reviews - a.game.reviews)
     .map(({ game }) => game);
 };
