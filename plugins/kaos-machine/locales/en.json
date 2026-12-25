@@ -159,9 +159,7 @@
       "author": "Author",
       "pages": "Pages",
       "editions": "Editions",
-      "isbn": "ISBN",
-      "genres": "Genre",
-      "subjects": "Subjects"
+      "isbn": "ISBN"
     },
     "books": "Books",
     "more": "More results",
@@ -184,7 +182,6 @@
         "compatibilityRpcs3": "RPCS3 compatibility",
         "compatibilityPcsx2": "PCSX2 compatibility",
         "compatibilityShadps4": "ShadPS4 compatibility",
-        "genre": "Genre",
         "platforms": "Platforms",
         "steamDeck": "Steam Deck",
         "engine": "Engine",

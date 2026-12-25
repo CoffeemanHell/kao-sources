@@ -121,6 +121,15 @@ test("books.tabs returns a book tab with ref", async () => {
   assert.deepEqual(await books.tabs({ raw: "x", isbn: null, bookTitle: "zzz" }, { fetch: async () => json({ docs: [] }) }), []);
 });
 
+test("a page count from Open Library is escaped like its texts", async () => {
+  const docs = [{ key: "/works/OL1W", title: "Nineteen Eighty-Four", author_name: ["George Orwell"], number_of_pages_median: "<img src=x>" }];
+  const fetch = async (url) => new Response(JSON.stringify(new URL(url).pathname === "/search.json" ? { docs } : {}));
+  books.init({});
+  const [tab] = await books.tabs({ raw: "9780451524935", isbn: "9780451524935", bookTitle: null }, { fetch });
+  assert.match(tab.html, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(tab.html, /<img src=x>/);
+});
+
 test("a title ending in 'book' is looked up whole first", async () => {
   const json = (d) => new Response(JSON.stringify(d));
   const doc = (key, title) => ({ key, title, author_name: ["A"], first_publish_year: 1900 });

@@ -8,7 +8,8 @@ import { inspect } from "node:util";
 import { entities, searchItems } from "../plugins/kaos-machine/core/wikidata.ts";
 import { esc, fill } from "../plugins/kaos-machine/core/html.ts";
 import { renderTabs } from "../plugins/kaos-machine/core/tabs.ts";
-import { similarity } from "../plugins/kaos-machine/core/match.ts";
+import { sameWords, similarity } from "../plugins/kaos-machine/core/match.ts";
+import { slot } from "../plugins/kaos-machine/index.ts";
 import { createCache } from "../plugins/kaos-machine/core/cache.ts";
 import { forgetHostFailures, getJson, MUSICBRAINZ_GAP_MS, resetMusicbrainzGate, USER_AGENT } from "../plugins/kaos-machine/core/http.ts";
 
@@ -38,6 +39,26 @@ test("similarity folds case and accents, weights are per caller", () => {
   assert.equal(similarity("", "x"), 0);
   assert.equal(similarity("a b", "a b c d", { exact: 1, prefix: 0.5, partialMax: 1 }), 0.5);
   assert.equal(similarity("a b c d e", "a b c d x", { exact: 1, prefix: 0.9, partialMax: 0.7 }), 0.7);
+});
+
+test("a name typed without its marks is the same name", () => {
+  for (const [typed, name] of [
+    ["oceans eleven", "Ocean's Eleven"], ["destinys child", "Destiny’s Child"], ["acdc", "AC/DC"], ["spiderman", "Spider-Man"],
+    ["deadpool and wolverine", "Deadpool & Wolverine"], ["deadpool wolverine", "Deadpool & Wolverine"],
+    ["guns n roses", "Guns N’ Roses"], ["guns and roses", "Guns N' Roses"],
+  ]) {
+    assert.ok(sameWords(typed, name), `${typed} is ${name}`);
+    assert.equal(similarity(typed, name), 1, typed);
+  }
+  for (const [a, b] of [["", ""], ["'", "'"], ["&", "&"], ["and", "&"], ["war", "war and peace"]]) assert.ok(!sameWords(a, b), `${a} / ${b}`);
+});
+
+test("a very long search is refused before any pattern reads it", () => {
+  slot.configure({});
+  assert.ok(slot.trigger("elden ring"));
+  const start = performance.now();
+  assert.equal(slot.trigger(`a${" ".repeat(100_000)}b`), false);
+  assert.ok(performance.now() - start < 100);
 });
 
 const store = () => {
@@ -93,7 +114,8 @@ test("getJson: 404 is nothing found, other bad statuses and oversized bodies rej
 test("books weights split on apostrophes like the old book matcher", async () => {
   const { BOOK_WEIGHTS } = await import("../plugins/kaos-machine/sources/books/openlibrary.ts");
   assert.equal(similarity("alice s adventures in wonderland", "Alice's Adventures in Wonderland", BOOK_WEIGHTS), 1);
-  assert.ok(similarity("alice s adventures in wonderland", "Alice's Adventures in Wonderland") < 1, "TMDB-style default keeps apostrophes");
+  assert.equal(similarity("alice adventures", "Alice's Adventures in Wonderland", BOOK_WEIGHTS), 0.4, "Alice and s are two words");
+  assert.equal(similarity("alice adventures", "Alice's Adventures in Wonderland"), 0.25, "TMDB-style default keeps apostrophes");
 });
 
 test("one browser-language setting drives every source's language and labels", async () => {

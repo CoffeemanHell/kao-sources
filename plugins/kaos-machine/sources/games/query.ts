@@ -118,9 +118,13 @@ const uniqueTargets = (targets: Target[]) =>
 export const analyzeQuery = (query: unknown): Analysis | null => {
   if (typeof query !== "string") return null;
   const text = query.trim();
+  const targets = text.length >= 6 && text.length <= 100 ? idTargets(splitQuery(text).words) : null;
+  return targets ? { kind: "ids", targets } : analyzeName(text);
+};
+
+/** The names a search asks for, whatever it looks like: "doom64" and "road96" have the form of a Nintendo disc ID. */
+export const analyzeName = (text: string): Exclude<Analysis, { kind: "ids" }> | null => {
   const { hint, words } = splitQuery(text);
-  const targets = text.length >= 6 && text.length <= 100 ? idTargets(words) : null;
-  if (targets) return { kind: "ids", targets };
   if (!state.settings.pcPlainSearch || text.length > PC_QUERY_MAX_LENGTH || isQuestion(text)) return null;
   if (hint) {
     // "god of war ps2": the platform says it is a game search.

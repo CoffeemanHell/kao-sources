@@ -13,7 +13,7 @@ export type NdAlbum = {
 export type NdSong = {
   id: string; title: string; artist: string; album: string; mbid: string; year: string; durationS: number; genres: string[]; coverArt: string;
 };
-export type NdFound = { artists: NdArtist[]; albums: NdAlbum[]; songs: NdSong[] };
+type NdFound = { artists: NdArtist[]; albums: NdAlbum[]; songs: NdSong[] };
 
 const NOTHING: NdFound = Object.freeze({ artists: [], albums: [], songs: [] }) as NdFound;
 const SEARCH_COUNT = "5";

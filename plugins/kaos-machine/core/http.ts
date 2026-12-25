@@ -22,7 +22,7 @@ export const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => {
 export const optional = <T>(task: Promise<T> | T, until: number): Promise<T | null> =>
   withTimeout(Promise.resolve(task), Math.max(0, until - Date.now())).catch(() => null);
 
-export type HttpResponse = { status: number; ok: boolean; text: string };
+type HttpResponse = { status: number; ok: boolean; text: string };
 
 export type HttpOptions = {
   fetcher?: Fetch | null;
@@ -100,7 +100,7 @@ const isWikimedia = (url: string) => WIKIMEDIA_HOST.test(URL.parse(url)?.hostnam
  * stops all requests for MUSICBRAINZ_PAUSE_MS.
  */
 export const MUSICBRAINZ_GAP_MS = 1100;
-export const MUSICBRAINZ_PAUSE_MS = MUSICBRAINZ_GAP_MS;
+const MUSICBRAINZ_PAUSE_MS = MUSICBRAINZ_GAP_MS;
 const MUSICBRAINZ_HOST = /(?:^|\.)musicbrainz\.org$/;
 let musicbrainzNext = 0;
 let musicbrainzLastSent = 0;

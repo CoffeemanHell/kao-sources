@@ -1,7 +1,7 @@
 import { cached } from "./util/cache.ts";
 import { CONSOLES } from "./platforms.ts";
 import { getJson, httpGet } from "../../core/http.ts";
-import { articleSummary, entities as wikidataEntities, pagesOf, pageUrl, searchItems, siteFilter, wikisFor, type WikiPage } from "../../core/wikidata.ts";
+import { answered, articleSummary, entities as wikidataEntities, pagesOf, pageUrl, searchItems, siteFilter, wikisFor, type WikiPage } from "../../core/wikidata.ts";
 import { TTL, debug } from "./state.ts";
 import type { Console, Fetch, Wiki } from "./types.ts";
 import { wikiCode } from "../../core/locale.ts";
@@ -11,7 +11,8 @@ const EMULATOR_WIKIS: Readonly<Partial<Record<Console, (title: string) => string
   ps4: (title: string) => `https://wiki.shadps4.net/index.php?title=${wikiSlug(title)}`,
 });
 
-const WIKI_URL = "https://en.wikipedia.org";
+const askWikipedia = async (query: URLSearchParams, fetcher: Fetch | null) =>
+  answered(await getJson(`https://en.wikipedia.org/w/api.php?${query}`, { fetcher }), "en.wikipedia.org");
 
 export const wikiSlug = (title: string) => encodeURIComponent(title).replaceAll("%20", "_");
 
@@ -33,29 +34,24 @@ const searchWikipediaTitles = async (title: string, hint: string, fetcher: Fetch
     srlimit: "5",
     format: "json",
   });
-  try {
-    const data = await getJson(`${WIKI_URL}/w/api.php?${query}`, { fetcher });
-    // "List of roguelikes" mentions video games too, but it is never the game.
-    const titles: string[] = ((data?.query?.search ?? []) as { title?: string }[])
-      .flatMap((item) => item.title ?? [])
-      .filter((candidate) => !/^lists? of /i.test(candidate));
-    const needle = title.toLowerCase();
-    const exact = titles.filter(
-      (candidate) => candidate.toLowerCase() === needle || withoutQualifier(candidate.toLowerCase()) === needle,
-    );
-    if (exact.length || onlyExact) return exact;
-    // No exact title: only a page whose name holds the game's, or the other way round ("2024 in video games" never).
-    const key = matchKey(title);
-    return titles
-      .filter((candidate) => {
-        const name = matchKey(withoutQualifier(candidate));
-        return !!name && !!key && (name.includes(key) || key.includes(name));
-      })
-      .slice(0, 3);
-  } catch (error) {
-    debug("wikipedia search failed:", error);
-    return [title];
-  }
+  const data = await askWikipedia(query, fetcher);
+  // "List of roguelikes" mentions video games too, but it is never the game.
+  const titles: string[] = ((data?.query?.search ?? []) as { title?: string }[])
+    .flatMap((item) => item.title ?? [])
+    .filter((candidate) => !/^lists? of /i.test(candidate));
+  const needle = title.toLowerCase();
+  const exact = titles.filter(
+    (candidate) => candidate.toLowerCase() === needle || withoutQualifier(candidate.toLowerCase()) === needle,
+  );
+  if (exact.length || onlyExact) return exact;
+  // No exact title: only a page whose name holds the game's, or the other way round ("2024 in video games" never).
+  const key = matchKey(title);
+  return titles
+    .filter((candidate) => {
+      const name = matchKey(withoutQualifier(candidate));
+      return !!name && !!key && (name.includes(key) || key.includes(name));
+    })
+    .slice(0, 3);
 };
 
 export { wikiLanguage } from "../../core/locale.ts";
@@ -80,7 +76,7 @@ const wikiTranslationTitle = async (title: string, language: string, fetcher: Fe
     redirects: "1",
     format: "json",
   });
-  const data = await getJson(`${WIKI_URL}/w/api.php?${query}`, { fetcher });
+  const data = await askWikipedia(query, fetcher);
   const page = Object.values(data?.query?.pages ?? {})[0] as { langlinks?: Record<string, string>[] } | undefined;
   const translated = page?.langlinks?.[0]?.["*"];
   return translated ? String(translated) : null;
@@ -102,30 +98,31 @@ const wikidataGameSummary = async (title: string, hint: string, fetcher: Fetch |
   const platform = WIKIDATA_PLATFORMS[hint];
   if (!platform) return null;
   const platformStatement = platform.split("|").map((item) => "P400=" + item).join("|");
-  try {
-    const ids = await searchItems(`haswbstatement:P31=Q7889 haswbstatement:${platformStatement} ${title}`, 3, { fetcher });
-    if (!ids.length) return null;
-    const wikis = wikisFor(language);
-    const entities = await wikidataEntities(ids, { props: "sitelinks", sitefilter: siteFilter(wikis) }, { fetcher });
-    // The best-ranked game that has a page in some wanted language decides; no mixing of games.
-    const named = ({ page }: WikiPage) => !onlyExact || [page.toLowerCase(), withoutQualifier(page.toLowerCase())].includes(title.toLowerCase());
-    const pages = ids.map((qid) => pagesOf(entities[qid], wikis)).find((found) => found.some(named)) ?? [];
-    for (const { wiki, page } of pages) {
-      const summary = await getWikipediaSummary(page, fetcher, wiki);
-      if (summary) return summary;
-    }
-    return null;
-  } catch (error) {
-    debug(`wikidata lookup failed for "${title}":`, error);
-    return null;
+  const ids = await searchItems(`haswbstatement:P31=Q7889 haswbstatement:${platformStatement} ${title}`, 3, { fetcher });
+  if (!ids.length) return null;
+  const wikis = wikisFor(language);
+  const entities = await wikidataEntities(ids, { props: "sitelinks", sitefilter: siteFilter(wikis) }, { fetcher });
+  // The best-ranked game that has a page in some wanted language decides; no mixing of games.
+  const named = ({ page }: WikiPage) => !onlyExact || [page.toLowerCase(), withoutQualifier(page.toLowerCase())].includes(title.toLowerCase());
+  const pages = ids.map((qid) => pagesOf(entities[qid], wikis)).find((found) => found.some(named)) ?? [];
+  for (const { wiki, page } of pages) {
+    const summary = await getWikipediaSummary(page, fetcher, wiki);
+    if (summary) return summary;
   }
+  return null;
 };
 
 const loadWikipediaSummary = async (title: string, hint: string, fetcher: Fetch | null, language = "en", onlyExact = false): Promise<Wiki | null> => {
-  const viaWikidata = await wikidataGameSummary(title, hint, fetcher, language, onlyExact);
+  const failures: unknown[] = [];
+  const failed = <T>(what: string, instead: T) => (error: unknown) => {
+    debug(`${what} failed for "${title}":`, error);
+    failures.push(error);
+    return instead;
+  };
+  const viaWikidata = await wikidataGameSummary(title, hint, fetcher, language, onlyExact).catch(failed("wikidata lookup", null));
   if (viaWikidata) return viaWikidata;
   let found: { candidate: string; summary: Wiki } | null = null;
-  for (const candidate of await searchWikipediaTitles(title, hint, fetcher, onlyExact)) {
+  for (const candidate of await searchWikipediaTitles(title, hint, fetcher, onlyExact).catch(failed("wikipedia search", [title]))) {
     const summary = await getWikipediaSummary(candidate, fetcher);
     if (!summary) continue;
     // Only a game article: the first hit for an odd title can be e.g. "List of Nintendo DS games".
@@ -133,6 +130,8 @@ const loadWikipediaSummary = async (title: string, hint: string, fetcher: Fetch 
     found = { candidate, summary };
     break;
   }
+  // Nothing found while one of them failed says nothing about the game.
+  if (!found && failures.length) throw failures[0];
   if (!found || language === "en") return found?.summary ?? null;
   try {
     const translated = await wikiTranslationTitle(found.candidate, language, fetcher);
@@ -140,7 +139,7 @@ const loadWikipediaSummary = async (title: string, hint: string, fetcher: Fetch 
     return local ?? found.summary;
   } catch (error) {
     debug(`no ${language} Wikipedia summary for "${found.candidate}":`, error);
-    return found.summary;
+    return { ...found.summary, untranslated: true };
   }
 };
 
@@ -152,6 +151,7 @@ export const fetchWikiSummary = (title: unknown, fetcher: Fetch | null, hint = "
     JSON.stringify([language, hint, onlyExact, name.toLowerCase()]),
     () => loadWikipediaSummary(name, hint, fetcher, wikiCode(language), onlyExact),
     TTL.wiki,
+    (wiki) => !wiki.untranslated,
   );
 };
 

@@ -40,7 +40,7 @@ const parseShadDb = (text: string): ShadDb => {
   return data;
 };
 
-export const shadDb = createRemoteDb({
+const shadDb = createRemoteDb({
   name: "shadps4",
   urls: SHAD_DB_URLS,
   parse: parseShadDb,

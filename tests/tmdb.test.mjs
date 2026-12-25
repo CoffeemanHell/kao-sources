@@ -341,6 +341,22 @@ test("a TMDB id cannot break out of the season link", async () => {
   assert.doesNotMatch(tab.html, /" onmouseover="/);
 });
 
+test("numbers from TMDB are escaped like its texts", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const bad = "<img src=x>";
+  const cardOf = async (media_type, details) => {
+    const item = { id: 1, media_type, title: "Dark", name: "Dark", popularity: 90, vote_count: 9000 };
+    const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [item] }) : json({ ...item, ...details, credits: { cast: [] } }));
+    tmdb.init(memory());
+    return (await tmdb.tabs({ raw: "dark", isbn: null, bookTitle: null }, { fetch }))[0].html;
+  };
+  const show = await cardOf("tv", { number_of_seasons: bad, number_of_episodes: bad });
+  assert.ok(show.includes("&lt;img src=x&gt;"), "the counts are shown");
+  assert.ok(!show.includes(bad));
+  assert.ok(!(await cardOf("movie", { runtime: bad })).includes(bad));
+});
+
 /** TMDB answers by search text; every details request gives a cast list. */
 const bySearch = (answers, asked = []) => async (url) => {
   const u = new URL(url);
@@ -365,6 +381,20 @@ test("a helper word that is part of the name stays in the search", async () => {
   assert.deepEqual(await labelsFor("trailer park boys", fetch), ["Trailer Park Boys (TV)"]);
   assert.deepEqual(await labelsFor("truman show", fetch), ["The Truman Show (Movie)"], "typed without its article");
   assert.deepEqual(await labelsFor("dune movie", fetch), ["Dune (Movie)"], "an unknown film of the whole text does not hide the one asked for");
+});
+
+test("a season or episode number goes with its word, not with the title", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const show = (id, name) => ({ id, media_type: "tv", name, popularity: 90, vote_count: 9000 });
+  const fetch = bySearch({ "stranger things": [show(1, "Stranger Things")], 24: [show(2, "24")], "movie 43": [{ id: 3, media_type: "movie", title: "Movie 43", popularity: 20, vote_count: 3000 }] });
+  const t = { translations: { tr: { "kaos-machine-slot": { keywords: "sezon, bölüm" } } } };
+  const labels = async (raw) => (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch }, t)).map((tab) => tab.label);
+  for (const raw of ["stranger things season 5", "stranger things season 5 episode 3", "stranger things 5. sezon 3. bölüm", "stranger things 5 sezon"]) {
+    assert.deepEqual(await labels(raw), ["Stranger Things (TV)"], raw);
+  }
+  assert.deepEqual(await labels("24 season 3"), ["24 (TV)"]);
+  assert.deepEqual(await labels("movie 43"), ["Movie 43 (Movie)"]);
 });
 
 test("one of a search's two requests failing leaves the other's answer", async () => {

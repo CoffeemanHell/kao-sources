@@ -55,7 +55,7 @@ export const parseGameIndex = (text: unknown) => {
   return db;
 };
 
-export const ps2Db = createRemoteDb({
+const ps2Db = createRemoteDb({
   name: "pcsx2",
   urls: [PCSX2_INDEX_URL],
   parse: parseGameIndex,

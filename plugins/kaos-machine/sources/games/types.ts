@@ -15,7 +15,8 @@ export type Row = { id: string; platform: Console; name: string; region: Region 
 
 export type Compat = { labelKey: string; tone: string; url: string };
 
-export type Wiki = { extract: string; url: string; title?: string; qid?: string };
+/** `untranslated`: in English only because the translation could not be looked up. */
+export type Wiki = { extract: string; url: string; qid?: string; untranslated?: boolean };
 
 /** What a console resolver knows about one title ID, before rendering. */
 export type ConsoleCard = {

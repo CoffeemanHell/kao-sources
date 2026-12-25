@@ -43,11 +43,12 @@ const PLATFORM_ITEMS: readonly (readonly [string, string])[] = [
 const PLATFORM_NAMES = new Map(PLATFORM_ITEMS);
 
 /**
- * The game's other platforms: consoles found in the lists, and what Wikidata lists, less the card's own.
+ * The game's other platforms, less the card's own: what Wikidata lists, else the consoles whose lists have the name
+ * (that can be another game: a remake often keeps its name).
  * shortcut: a platform missing from PLATFORM_ITEMS is not named; add its item when one shows up.
  */
 const otherPlatforms = (found: Console[], facts: GameFacts | null, own = "") => {
-  const names = new Set([...found.map((platform) => CONSOLES[platform].name), ...(facts?.platforms ?? []).flatMap((id) => PLATFORM_NAMES.get(id) ?? [])]);
+  const names = new Set(facts?.platforms.length ? facts.platforms.flatMap((id) => PLATFORM_NAMES.get(id) ?? []) : found.map((platform) => CONSOLES[platform].name));
   names.delete(own);
   return PLATFORM_ITEMS.map(([, name]) => name).filter((name) => names.has(name));
 };

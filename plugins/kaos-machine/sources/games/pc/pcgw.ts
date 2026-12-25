@@ -21,7 +21,7 @@ const enginesIn = (html: string): Engine[] =>
  * The names in the infobox's "Engines" rows, up to the next infobox header. Rows the page marks
  * "Former" (an engine the game moved off) are left out, unless every row is one.
  */
-export const parseEngines = (html: string): Engine[] => {
+const parseEngines = (html: string): Engine[] => {
   const start = html.indexOf(">Engines</th>");
   if (start < 0) return [];
   const end = html.indexOf("template-infobox-header", start);

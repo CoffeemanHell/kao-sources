@@ -4,7 +4,7 @@ import { apiOrNull } from "./api.ts";
 import { state } from "./state.ts";
 import type { TmdbDetails, TmdbItem, TmdbTranslations } from "./types.ts";
 
-export const TMDB_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 0.9 };
+const TMDB_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 0.9 };
 const MAX_TABS = 5;
 const MAX_TITLE_LOOKUPS = 3;
 // TMDB's popularity is current interest: Red Dragon (2002) is under 5 with 5000 votes. This many make a film well known.
@@ -49,8 +49,17 @@ export const keywordPatterns = (t: unknown): RegExp[] => {
 
 export const hasMediaIntent = (query: string, patterns: RegExp[]) => patterns.some((p) => p.test(query)) || castTerm(query) !== null;
 
+const SEASON = "(?:season|episode|sezon|bölüm|stagione|episodio|puntata)";
+/** A season or episode with its number: "5. sezon", then "season 5", then "5 sezon" after a title ("24 season" is the show 24). */
+const NUMBERED = [
+  new RegExp(String.raw`(?<!\d)\d{1,3}\.\s?${SEASON}(?!\p{L})`, "giu"),
+  new RegExp(String.raw`(?<!\p{L})${SEASON}\s\d{1,3}(?!\d)`, "giu"),
+  new RegExp(String.raw`(?<=\S\s)\d{1,3}\s${SEASON}(?!\p{L})`, "giu"),
+];
+
 export const stripKeywords = (query: string, patterns: RegExp[]) =>
-  patterns.reduce((q, p) => q.replace(new RegExp(p.source, `${p.flags}g`), ""), query).replace(/\s{2,}/g, " ").trim();
+  [...NUMBERED, ...patterns.map((p) => new RegExp(p.source, `${p.flags}g`))]
+    .reduce((q, p) => q.replace(p, ""), query.replace(/\s+/g, " ")).replace(/\s{2,}/g, " ").trim();
 
 const titlesOf = (r: TmdbItem): string[] => [r.title || r.name, r.original_title || r.original_name].filter((t): t is string => Boolean(t));
 
@@ -59,7 +68,7 @@ export const popularity = (r: TmdbItem) => r.popularity || 0;
 /** Whether a film or show has exactly this title, in English or its own language. */
 export const hasTitle = (r: TmdbItem, term: string) => titlesOf(r).some((title) => similarity(term, title, TMDB_WEIGHTS) >= 1);
 
-export const confident = (query: string, result: TmdbItem | undefined, mediaIntent: boolean, exact = false) => {
+const confident = (query: string, result: TmdbItem | undefined, mediaIntent: boolean, exact = false) => {
   if (!result) return false;
   const loose = !state.opts.exactTitle && !exact;
   const sim = similarity(query, result.title || result.name || "", TMDB_WEIGHTS);

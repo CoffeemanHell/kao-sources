@@ -17,9 +17,9 @@ export const getCache = (name: string): Store => {
   return cache;
 };
 
-/** Games keep empty strings and lists as answers: only null is "nothing found". */
-export const cached = <T>(name: string, key: string, load: () => Promise<T | null | undefined>, policy: Policy): Promise<T | null> =>
-  cachedIn(getCache(name), key, load, policy, () => "hit");
+/** Games keep empty strings and lists as answers: only null is "nothing found". An answer that is not whole is kept as briefly as an error. */
+export const cached = <T>(name: string, key: string, load: () => Promise<T | null | undefined>, policy: Policy, isWhole = (_: T) => true): Promise<T | null> =>
+  cachedIn(getCache(name), key, load, policy, (value) => (isWhole(value) ? "hit" : "error"));
 
 export async function clearStores() {
   await Promise.all(

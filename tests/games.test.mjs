@@ -169,7 +169,8 @@ function pcResponse(url, apps) {
     // Like Steam's own search: a spaced dash in the term finds nothing.
     if (/\s[–—-]\s/.test(term)) return json({ total: 0, items: [] });
     const items = Object.entries(apps)
-      .filter(([, app]) => app.name.toLowerCase().includes(term))
+      // Steam's own search finds "DOOM 64" for "doom64" too.
+      .filter(([, app]) => app.name.toLowerCase().replaceAll(" ", "").includes(term.replaceAll(" ", "")))
       .map(([id, app]) => ({ type: "app", id: Number(id), name: app.name }));
     return json({ total: items.length, items });
   }
@@ -545,6 +546,23 @@ test("pcMatchKey strips marks and edition suffixes", () => {
   assert.equal(pcMatchKey("Disco Elysium - The Final Cut"), "discoelysium");
   assert.equal(pcMatchKey("Slay the Princess — The Pristine Cut"), "slaytheprincess", "an em dash separates too");
   assert.equal(pcMatchKey("Final Cut"), "finalcut", "a name is not a suffix");
+});
+
+test("a game's name with \"and\" or a digit is the one with \"&\" or a Roman numeral", () => {
+  const { pcMatchKey, nameWords } = _internals;
+  for (const [typed, name] of [
+    ["dark souls 3", "DARK SOULS™ III"], ["final fantasy 7", "FINAL FANTASY VII"], ["final fantasy 15", "Final Fantasy XV"], ["ratchet and clank", "Ratchet & Clank"], ["ratchet clank", "Ratchet & Clank"],
+  ]) assert.equal(pcMatchKey(typed), pcMatchKey(name), typed);
+  assert.notEqual(pcMatchKey("Mega Man X"), pcMatchKey("Mega Man 10"), "a lone X is a name too");
+  assert.deepEqual(nameWords("V Rising"), ["v", "rising"], "a first word is no number");
+  assert.deepEqual(nameWords("And"), ["and"]);
+});
+
+test("a name that only looks like a Nintendo disc ID is still searched as a name", async () => {
+  await setup({ settings: { showDescription: "false" }, steamApps: { 1148590: pcApp("DOOM 64", 20000, 2020), 1466640: pcApp("Road 96", 10000, 2021) } });
+  assert.equal(nameOf((await run("doom64")).html), "DOOM 64");
+  assert.equal(nameOf((await run("road96")).html), "Road 96");
+  assert.match((await run("RMCE01")).html, /Mario Kart Wii/, "a real one keeps its card");
 });
 
 test("pcMatchKey matches a film's name to its licensed game", () => {
@@ -1851,6 +1869,59 @@ test("the other platforms also come from Wikidata (P400), PC systems and the car
   const facts = { ...GAME_FACTS, Q20: { ...GAME_FACTS.Q20, claims: { ...GAME_FACTS.Q20.claims, P400: platforms } } };
   await seriesSetup({}, { wikidataFacts: facts });
   assert.equal(alsoOn((await run("hollow knight")).html), "PS4 · Xbox One · PS5", "oldest first; Windows, Linux and an unknown item are not named");
+});
+
+test("the other platforms are Wikidata's when it has any: a list's game of that name can be another one", async () => {
+  const on = (...ids) => ({ Q20: { claims: { P400: ids.map((id) => claim(id)) } } });
+  const options = { steamApps: PERSONA_ON_STEAM, steamQids: { 2161700: "Q20" } };
+  await seriesSetup({}, { ...options, wikidataFacts: on("Q1406", "Q63184502") });
+  assert.equal(alsoOn((await run("persona 3")).html), "PS5");
+  await seriesSetup({}, { ...options, wikidataFacts: on("Q1406") });
+  assert.equal(alsoOn((await run("persona 3")).html), null, "only on PC");
+  await seriesSetup({}, { ...options, wikidataFacts: on() });
+  assert.equal(alsoOn((await run("persona 3")).html), "PS2 · PS3", "Wikidata names none: the lists do");
+});
+
+test("a passing Wikipedia or Wikidata error is asked again soon, not kept as \"nothing found\"", async () => {
+  const realNow = Date.now;
+  // The first round of requests fails, ten minutes later everything answers.
+  const later = async (options, break_, look) => {
+    const working = await seriesSetup({}, options);
+    let broken = true;
+    const fetcher = async (url, init) => (broken && break_(new URL(url))) || working(url, init);
+    const before = await look(fetcher);
+    broken = false;
+    Date.now = () => realNow() + 10 * 60_000;
+    try {
+      return [before, await look(fetcher)];
+    } finally {
+      Date.now = realNow;
+    }
+  };
+  const limited = () => json({ error: { code: "ratelimited" } });
+  const failing = (test_) => (url) => (test_(url) ? limited() : null);
+  const isWikidata = (url) => url.hostname === "www.wikidata.org";
+  const isAction = (action) => (url) => url.hostname === "en.wikipedia.org" && url.searchParams.get("action") === action;
+
+  assert.deepEqual(
+    (await later({ infoboxes: INFOBOXES }, failing(isAction("parse")), (f) => _internals.infoboxCredits("Hollow Knight", f))).map((credits) => credits.artist),
+    [undefined, ["Ari Gibson"]], "infobox");
+
+  const wiki = (language, name = "Skate 3") => (f) => _internals.fetchWikiSummary(name, f, "PS3", language);
+  const text = (list) => list.map((found) => found?.extract ?? null);
+  const english = "Skate 3 is a skateboarding video game.";
+  const turkish = "Skate 3, bir kaykay video oyunudur.";
+  const down = (url) => (isWikidata(url) || url.hostname === "en.wikipedia.org" ? limited() : null);
+  assert.deepEqual(text(await later({}, down, wiki("en"))), [null, english], "nothing found while both were busy");
+  assert.deepEqual(text(await later({}, failing((url) => url.searchParams.get("prop") === "langlinks"), wiki("tr"))), [english, turkish], "English only until the translation can be looked up");
+});
+
+test("a film's card does not wait for a stalled Steam", { timeout: 15000 }, async () => {
+  const base = await setupWithTmdb("Inception", { stalled: ["store.steampowered.com"] });
+  const start = Date.now();
+  const { html } = await slot.execute("inception", { ...context, fetch: base });
+  assert.match(html, /Inception/);
+  assert.ok(Date.now() - start < 4000, `${Date.now() - start} ms`);
 });
 
 test("a Steam app's Wikidata item is the game, not an edition of it", async () => {

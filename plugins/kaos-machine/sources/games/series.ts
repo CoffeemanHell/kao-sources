@@ -1,6 +1,6 @@
 import { cached } from "./util/cache.ts";
 import {
-  claimIds, claimItem, entities, isQid, label, pagesOf, pageUrl, searchItems, siteFilter, wikisFor, type Claim, type Entity,
+  answered, claimIds, claimItem, entities, isQid, label, pagesOf, pageUrl, searchItems, siteFilter, wikisFor, type Claim, type Entity,
 } from "../../core/wikidata.ts";
 import { TTL } from "./state.ts";
 import { MAX_CREDIT_NAMES, type Credits, type Role } from "./credits.ts";
@@ -77,7 +77,7 @@ const SECTION_SLACK_MS = 250;
 /** Anchor of the first section that lists the series' games ("Releases", "Games"…), else "". */
 const loadGamesSection = async (wiki: string, page: string, fetcher: Fetch | null): Promise<string> => {
   const query = new URLSearchParams({ action: "parse", page, prop: "sections", redirects: "1", format: "json" });
-  const data = await getJson(`https://${wiki}.wikipedia.org/w/api.php?${query}`, { fetcher });
+  const data = answered(await getJson(`https://${wiki}.wikipedia.org/w/api.php?${query}`, { fetcher }), `${wiki}.wikipedia.org`);
   const sections = (data?.parse?.sections ?? []) as { anchor?: string }[];
   // The anchor is the heading as plain text ("Main_series"), with no markup to strip.
   const found = sections.find((section) => GAMES_HEADINGS.has(String(section.anchor ?? "").replaceAll("_", " ").toLowerCase()));

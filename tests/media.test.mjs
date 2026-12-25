@@ -329,6 +329,11 @@ test("a slow source and a slow extend stay inside the slot budget together", asy
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(result, "answered within 9.5 s");
   assert.match(result.html, /The Silence of the Lambs/);
+  // The requests still open time out on this clock, else they keep their Wikimedia slots from the next tests.
+  for (let ms = 0; ms < 10_000; ms += 100) {
+    t.mock.timers.tick(100);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 });
 
 test("a slow TMDB chain is cut at the slot budget, not at degoog's timeout", async (t) => {
@@ -472,6 +477,32 @@ test("settings come in groups: general, movies and TV, books, games, music", () 
   for (const key of ["showMovies", "showBooks", "showGames", "showMusic"]) {
     assert.equal(slot.settingsSchema.find((field) => field.key === key)?.default, "true", key);
   }
+});
+
+test("degoog's page without JavaScript gets the cards with their style sheet, and waits three seconds at most", async (t) => {
+  assert.equal(slot.supportsNojs, true, "without it degoog skips the slot there");
+  slot.init({ template: "{{content}}", useCache: memoryCache });
+  slot.configure({ apiKey: "test-key", showGames: "false", showBooks: "false" });
+  const { fetch } = fakeFetch();
+  const sheet = /^<link rel="stylesheet" href="\/api\/plugins\/styles\.css">/;
+  const { html } = await slot.execute("dune", { fetch, nojs: true });
+  assert.match(html, sheet);
+  assert.match(html, /themoviedb\.org\/movie\/1/);
+  assert.doesNotMatch((await slot.execute("dune", { fetch })).html, /<link/, "elsewhere degoog loads it");
+
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const wait = async (ctx) => {
+    let result = null;
+    slot.execute("stalled film", { fetch: () => new Promise(() => {}), ...ctx }).then((r) => (result = r));
+    let ms = 0;
+    for (; ms < 9500 && !result; ms += 100) {
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(100);
+    }
+    assert.equal(result?.html, "", "no card, no style sheet");
+    return ms;
+  };
+  assert.ok((await wait({ nojs: true })) <= 3200);
 });
 
 test("a film's meta line uses its Wikidata description in the page's language", async () => {
