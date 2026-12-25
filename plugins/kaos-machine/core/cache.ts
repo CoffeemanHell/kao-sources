@@ -99,7 +99,7 @@ export const cachedIn = async <T>(
     const freshUntil = Math.min(now + ms, staleUntil ?? Infinity);
     const keep = staleUntil === undefined ? ms : staleUntil - now;
     const current = (generations.get(store) ?? 0) === generation;
-    if (current && ms > 0 && keep > 0) await store.set(key, { value, freshUntil, staleUntil }, keep).catch(() => {});
+    if (current && ms > 0 && keep > 0) await store.set(key, { value, freshUntil, staleUntil }, keep).catch(() => { });
     return value;
   })().finally(() => running.delete(key));
   running.set(key, task);

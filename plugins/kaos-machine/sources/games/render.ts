@@ -66,12 +66,12 @@ const wantsSeries = () => state.settings.showDetails && state.settings.showSerie
 const seriesLine = (series: Series | null | undefined) =>
   series && wantsSeries()
     ? [
-        line(
-          "series",
-          `<a class="media-game-series" href="${esc(series.url)}" target="_blank" rel="noopener noreferrer">` +
-            esc(series.name) + (series.ordinal ? " · #" + esc(series.ordinal) : "") + "</a>",
-        ),
-      ]
+      line(
+        "series",
+        `<a class="media-game-series" href="${esc(series.url)}" target="_blank" rel="noopener noreferrer">` +
+        esc(series.name) + (series.ordinal ? " · #" + esc(series.ordinal) : "") + "</a>",
+      ),
+    ]
     : [];
 
 /** The game's Wikidata facts feed the detail rows: the description in the meta line and the series line. */
@@ -83,9 +83,9 @@ const wantsCredits = () => state.settings.showDetails && state.settings.showCred
 const creditLines = (credits: Credits) =>
   wantsCredits()
     ? CREDIT_ROLES.flatMap((role) => {
-        const names = credits[role] ?? [];
-        return names.length ? [line(role, esc(names.slice(0, MAX_CREDIT_NAMES).join(", ")))] : [];
-      })
+      const names = credits[role] ?? [];
+      return names.length ? [line(role, esc(names.slice(0, MAX_CREDIT_NAMES).join(", ")))] : [];
+    })
     : [];
 
 /**
@@ -269,7 +269,7 @@ const renderOsList = ({ appid, platforms }: PcGame, proton: string | null) => {
   const linux =
     !platforms.linux && proton
       ? `<a class="media-game-os" href="https://www.protondb.com/app/${appid}" target="_blank" rel="noopener noreferrer">` +
-        `Linux (Proton ${esc(proton[0].toUpperCase() + proton.slice(1))})</a>`
+      `Linux (Proton ${esc(proton[0].toUpperCase() + proton.slice(1))})</a>`
       : os("Linux", platforms.linux);
   return `${linux} ${os("macOS", platforms.mac)} ${os("Windows", platforms.windows)}`;
 };
@@ -278,11 +278,11 @@ const renderOsList = ({ appid, platforms }: PcGame, proton: string | null) => {
 const engineLine = (engines: Engine[] | null) =>
   engines?.length
     ? [
-        line(
-          "engine",
-          engines.map(({ name, url }) => `<a class="media-game-engine" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", "),
-        ),
-      ]
+      line(
+        "engine",
+        engines.map(({ name, url }) => `<a class="media-game-engine" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", "),
+      ),
+    ]
     : [];
 
 type PcCard = {
@@ -489,9 +489,9 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
   };
   const pcSearch = platforms.includes("pc")
     ? searchPc(title, fetcher, {
-        plain,
-        language: language.browser ? steamLanguage(context?.locale) : "english",
-      }).catch(failed("pc"))
+      plain,
+      language: language.browser ? steamLanguage(context?.locale) : "english",
+    }).catch(failed("pc"))
     : Promise.resolve<PcGame[]>([]);
   // Console lists load alongside Steam; a list still downloading is waited for only briefly (longer for a hinted search).
   const exact = pcMatchKey(title);

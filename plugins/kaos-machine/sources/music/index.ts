@@ -96,7 +96,7 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
   if (!base && !nd) return null;
   const mbid = base?.mbid ?? nd?.mbid ?? "";
   const detailsTask = artistDetails(mbid, ctx?.fetch);
-  detailsTask.catch(() => {});
+  detailsTask.catch(() => { });
   const [popular, image, details, summary, onWikidata] = await Promise.all([
     mbid ? optional(topRecordings(mbid, ctx?.fetch), until).then((top) => top ?? []) : [],
     nd?.coverArt ? optional(ndCover(nd.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
@@ -134,11 +134,11 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
   // MusicBrainz search failed. An id equal to the group's is the group itself.
   const ownRelease = nd?.mbid && nd.mbid !== base?.mbid ? nd.mbid : "";
   const releaseTask = albumRelease(ownRelease || base?.releaseMbid || "", ctx?.fetch);
-  releaseTask.catch(() => {});
+  releaseTask.catch(() => { });
   const groupTask = base
     ? groupDetails(base.mbid, ctx?.fetch)
     : releaseTask.catch(() => null).then((release) => groupDetails(release?.groupMbid || nd?.mbid || "", ctx?.fetch));
-  groupTask.catch(() => {});
+  groupTask.catch(() => { });
   const [ndTracks, ndArt, release, group, summary] = await Promise.all([
     // A slow Navidrome costs its tracks and cover, never the whole source (degoog drops it past 9 s).
     nd ? optional(ndAlbumTracks(nd.id, ctx?.fetch), until).then((tracks) => tracks ?? []) : [],
@@ -282,7 +282,7 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   };
   // Credits, genres and the ISRC lyrics need come in one lookup, inside the deadline.
   const detailsTask = recordingDetails(mbid, ctx?.fetch);
-  detailsTask.catch(() => {});
+  detailsTask.catch(() => { });
   const [cover, lyrics, details, group] = await Promise.all([
     owned?.coverArt ? optional(ndCover(owned.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
     state.showLyrics

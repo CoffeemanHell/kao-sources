@@ -145,7 +145,7 @@ if (list && "popover" in HTMLElement.prototype) {
   // Asked before the results are there, so they do not move once it is known.
   fetch(`${api}/view`)
     .then(async (res) => list.classList.toggle("tosdr-icons", res.ok && (await res.text()) === "icon"))
-    .catch(() => {})
+    .catch(() => { })
     .finally(() => {
       // Only the rows themselves: watching inside them would see the badges too.
       new MutationObserver(update).observe(list, { childList: true });

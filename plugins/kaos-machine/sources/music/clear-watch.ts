@@ -17,7 +17,7 @@ export const watchClears = (marker: Store, key: string, empty: () => Promise<unk
 
   const mark = async () => {
     seen = true;
-    await marker.set(key, 1, MARKER_TTL_MS).catch(() => {});
+    await marker.set(key, 1, MARKER_TTL_MS).catch(() => { });
   };
 
   /** true when this call found and handled a clear. */

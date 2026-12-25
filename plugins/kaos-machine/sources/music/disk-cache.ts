@@ -41,7 +41,7 @@ export const createDiskStore = (
     const stamp = `${name}-version`;
     if ((await readStored(stamp))?.text !== version) {
       await removeStored(name).catch((error) => debug(`music cache: could not remove ${name}:`, error));
-      await writeStored(stamp, version).catch(() => {});
+      await writeStored(stamp, version).catch(() => { });
       return;
     }
     const stored = await readStored(name);
