@@ -1,9 +1,7 @@
 import { type Details, TONES, type Tone } from "./details.ts";
 import type { Rated } from "./list.ts";
 import { type Lang, TEXT } from "./text.ts";
-import turkish from "./titles-tr.json" with { type: "json" };
 
-const TITLES: Readonly<Record<string, string>> = turkish;
 const ICONS: Readonly<Record<Tone, string>> = { blocker: "⛔", bad: "👎", good: "👍" };
 
 export const esc = (value: string): string =>
@@ -17,8 +15,7 @@ export const esc = (value: string): string =>
 const icon = (tone: Tone, lang: Lang) => `<span role="img" aria-label="${esc(TEXT[lang][tone])}">${ICONS[tone]}</span>`;
 
 const renderPoints = ({ points, counts }: Details, lang: Lang) => {
-  const items = points.map(({ caseId, title, tone }) =>
-    `<li>${icon(tone, lang)}<span>${esc((lang === "tr" && TITLES[caseId]) || title)}</span></li>`);
+  const items = points.map(({ title, tone }) => `<li>${icon(tone, lang)}<span>${esc(title)}</span></li>`);
   const totals = TONES.map((tone) => `<span>${icon(tone, lang)} ${counts[tone]}</span>`);
   return { list: `<ul class="tosdr-card-points">${items.join("")}</ul>`, totals: totals.join("") };
 };

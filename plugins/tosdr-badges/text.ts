@@ -1,10 +1,10 @@
 import type { Tone } from "./details.ts";
 import type { Grade, Rated } from "./list.ts";
 
-export type Lang = "en" | "de" | "fr" | "es" | "nl" | "tr";
+export type Lang = "en" | "de" | "fr" | "es" | "nl";
 type Text = Record<"label" | Grade | "unreviewed" | "unavailable" | Tone | "more", string>;
 
-/** The card's own words. ToS;DR has its points in all of these but Turkish (titles-tr.json). */
+/** The card's own words, in the languages ToS;DR has its points in. */
 export const TEXT: Record<Lang, Text> = {
   en: {
     label: "{name}: ToS;DR grade {grade}",
@@ -75,20 +75,6 @@ export const TEXT: Record<Lang, Text> = {
     bad: "Slecht",
     good: "Goed",
     more: "Meer op ToS;DR",
-  },
-  tr: {
-    label: "{name}: ToS;DR notu {grade}",
-    A: "Koşulları adil, haklarına saygılı",
-    B: "Koşulları adil, eksikleri var",
-    C: "Koşulları idare eder, dikkat isteyen noktalar var",
-    D: "Koşulları dengesiz, önemli sorunlar var",
-    E: "Koşulları ciddi kaygı veriyor",
-    unreviewed: "Henüz tam incelenmedi, not değişebilir.",
-    unavailable: "Ayrıntılar alınamadı.",
-    blocker: "Çok kötü",
-    bad: "Kötü",
-    good: "İyi",
-    more: "ToS;DR'de oku",
   },
 };
 

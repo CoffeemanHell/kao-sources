@@ -1,7 +1,7 @@
 /** What a point means for the user, worst first; ToS;DR's neutral points are not shown. */
 export const TONES = ["blocker", "bad", "good"] as const;
 export type Tone = (typeof TONES)[number];
-export type Point = { caseId: number; title: string; tone: Tone };
+export type Point = { title: string; tone: Tone };
 export type Details = { points: Point[]; counts: Record<Tone, number> };
 
 const MAX_POINTS = 5;
@@ -16,7 +16,7 @@ export const toDetails = (service: any): Details => {
     counts[tone] = cases.length;
     for (const { id, title, localized_title } of cases.toSorted((a, b) => b.weight - a.weight)) {
       // Curators keep retired wordings ("[DEPRECATED] very broad") that say nothing on their own.
-      if (!points.has(id) && !title.startsWith("[DEPRECATED]")) points.set(id, { caseId: id, title: localized_title || title, tone });
+      if (!points.has(id) && !title.startsWith("[DEPRECATED]")) points.set(id, { title: localized_title || title, tone });
     }
   }
   return { points: [...points.values()].slice(0, MAX_POINTS), counts };

@@ -20,13 +20,12 @@ const isRated = (site: Site | null | undefined): site is Rated => site?.grade !=
 /** What ToS;DR says about a service, asked once a day per language; null when it does not answer. */
 const detailsOf = async (id: number, lang: Lang): Promise<Details | null> => {
   const { get, cache } = plugin!;
-  const apiLang = lang === "tr" ? "en" : lang;
-  const key = `${apiLang}:${id}`;
+  const key = `${lang}:${id}`;
   try {
     const known = await cache.get(key);
     // degoog's cache answers null for what it does not have.
     if (known != null) return known as Details;
-    const details = toDetails(await get(`/service/v3?id=${id}&lang=${apiLang}`, MAX_WAIT_MS));
+    const details = toDetails(await get(`/service/v3?id=${id}&lang=${lang}`, MAX_WAIT_MS));
     await cache.set(key, details);
     return details;
   } catch (error) {

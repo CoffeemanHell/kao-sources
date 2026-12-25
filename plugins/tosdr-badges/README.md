@@ -5,8 +5,8 @@ Click the badge and it grows into a card with the most important points of the s
 
 - A site ToS;DR has not graded gets no badge. A subdomain without an entry of its own has its parent's grade.
 - The card says when ToS;DR has not fully reviewed the site: that grade may still change.
-- Languages: English, German, French, Spanish and Dutch from ToS;DR, Turkish from this plugin. The first of these in
-  the browser's language list is used, else English.
+- Languages: the ones ToS;DR has, English, German, French, Spanish and Dutch. The first of these in the browser's
+  language list is used, else English.
 - No settings. Turn it off under Settings, Plugins.
 
 ## What leaves your server
@@ -20,6 +20,6 @@ The list is kept in `data/cache/tosdr-badges/`.
 ## Credits
 
 Grades and points come from [ToS;DR](https://tosdr.org/en). Its [older project page](https://tosdr.github.io/tosdr.org/topics.html)
-puts the data under CC BY-SA 3.0; `titles-tr.json`, a translation of its titles, is shared under the same terms.
+puts the data under CC BY-SA 3.0.
 Host matching, the order of the points and the colours follow ToS;DR's own
 [browser extension](https://github.com/tosdr/browser-extensions) (AGPL-3.0).

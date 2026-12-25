@@ -9,7 +9,6 @@ import { esc, renderCard } from "../plugins/tosdr-badges/card.ts";
 import { toDetails } from "../plugins/tosdr-badges/details.ts";
 import { createList, findSite, toIndex } from "../plugins/tosdr-badges/list.ts";
 import { pickLanguage, TEXT } from "../plugins/tosdr-badges/text.ts";
-import titles from "../plugins/tosdr-badges/titles-tr.json" with { type: "json" };
 
 const raw = (id, name, rating, urls, extra = {}) =>
   ({ id, name, rating, urls, is_comprehensively_reviewed: true, updated_at: "2026-01-01T00:00:00", ...extra });
@@ -137,16 +136,15 @@ test("points: approved only, worst first, one per case, five at most", () => {
     point(7, "good", { case: { localized_title: "Gut" } }), point(8, "good"), { title: "x", status: "approved", case: null },
     point(9, "bad", { case: { title: "[DEPRECATED] very broad", weight: 99 } }),
   ] });
-  assert.deepEqual(details.points.map((p) => p.caseId), [4, 6, 3, 1, 7]);
-  assert.equal(details.points[4].title, "Gut");
+  assert.deepEqual(details.points.map((p) => p.title), ["case 4", "case 6", "case 3", "case 1", "Gut"]);
   assert.deepEqual(details.counts, { blocker: 2, bad: 3, good: 3 });
   assert.deepEqual(toDetails({}).points, []);
 });
 
 test("the first supported browser language wins, else English", () => {
   const cases = {
-    "tr-TR,tr;q=0.9,en;q=0.8": "tr", "pt-BR,de;q=0.7": "de", "en;q=0.5, fr;q=0.9": "fr", "de;q=0,es;q=0.1": "es",
-    it: "en", "*": "en", "": "en",
+    "de-AT,de;q=0.9,en;q=0.8": "de", "tr-TR,tr;q=0.9,nl;q=0.7": "nl", "en;q=0.5, fr;q=0.9": "fr", "de;q=0,es;q=0.1": "es",
+    tr: "en", "*": "en", "": "en",
   };
   for (const [header, lang] of Object.entries(cases)) assert.equal(pickLanguage(header), lang, header);
   assert.equal(pickLanguage(null), "en");
@@ -157,28 +155,21 @@ test("every language has every text", () => {
     assert.deepEqual(Object.keys(text).sort(), Object.keys(TEXT.en).sort(), lang);
     assert.ok(Object.values(text).every((value) => value.trim()), lang);
   }
-  assert.ok(Object.keys(titles).length >= 171);
-  assert.ok(Object.entries(titles).every(([id, title]) => /^\d+$/.test(id) && title.trim()));
 });
 
 test("the card escapes names and titles and warns only when not reviewed", () => {
   const site = { id: 194, name: "<img src=x onerror=alert(1)>", grade: "D", reviewed: false };
-  const details = { points: [{ caseId: 999999, title: "<b>raw</b>", tone: "bad" }], counts: { blocker: 0, bad: 1, good: 0 } };
-  const html = renderCard(site, details, "tr");
+  const details = { points: [{ title: "<b>raw</b>", tone: "bad" }], counts: { blocker: 0, bad: 1, good: 0 } };
+  const html = renderCard(site, details, "de");
   assert.doesNotMatch(html, /<img|<b>/);
   assert.match(html, /&lt;b&gt;raw/);
-  assert.ok(html.includes(TEXT.tr.unreviewed));
+  assert.ok(html.includes(esc(TEXT.de.unreviewed)));
   assert.ok(html.includes('href="https://tosdr.org/en/service/194"'));
-  assert.ok(!renderCard({ ...site, reviewed: true }, details, "tr").includes(TEXT.tr.unreviewed));
+  assert.ok(!renderCard({ ...site, reviewed: true }, details, "de").includes(esc(TEXT.de.unreviewed)));
 });
 
-test("Turkish titles come from the plugin; a card without details keeps grade and link", () => {
-  const site = { id: 194, name: "Reddit", grade: "D", reviewed: true };
-  const [id, title] = Object.entries(titles)[0];
-  const details = { points: [{ caseId: Number(id), title: "English", tone: "bad" }], counts: { blocker: 0, bad: 1, good: 0 } };
-  assert.ok(renderCard(site, details, "tr").includes(esc(title)));
-  assert.ok(renderCard(site, details, "en").includes("English"));
-  const bare = renderCard(site, null, "en");
+test("a card without details keeps grade and link", () => {
+  const bare = renderCard({ id: 194, name: "Reddit", grade: "D", reviewed: true }, null, "en");
   assert.ok(bare.includes(TEXT.en.unavailable) && bare.includes(TEXT.en.D) && bare.includes("/service/194"));
 });
 
@@ -237,8 +228,8 @@ test("a first start does not wait for the list; grades come once it is there", a
 
 test("grades answer only rated sites, in the visitor's language", async () => {
   const { mod, urls } = await started();
-  assert.deepEqual(await grades(mod, "www.reddit.com\nunknown.example\nfiber.google.com\n__proto__\n", "tr"), {
-    "www.reddit.com": { id: 194, grade: "D", label: "Reddit: ToS;DR notu D" },
+  assert.deepEqual(await grades(mod, "www.reddit.com\nunknown.example\nfiber.google.com\n__proto__\n", "de"), {
+    "www.reddit.com": { id: 194, grade: "D", label: "Reddit: ToS;DR-Note D" },
   });
   assert.deepEqual(await grades(mod, `${"a.example\n".repeat(200)}reddit.com`), {});
   assert.deepEqual(urls, []);
@@ -246,7 +237,7 @@ test("grades answer only rated sites, in the visitor's language", async () => {
 
 test("a card asks ToS;DR once a day per language", async () => {
   const { mod, urls } = await started();
-  for (const [lang, text] of [["tr", titles[320]], ["en", "case 320"], ["de", "case 320"], ["de", "case 320"]]) {
+  for (const [lang, text] of [["tr", "case 320"], ["en", "case 320"], ["de", "case 320"], ["de", "case 320"]]) {
     const res = await call(mod, "get", "/card?id=194", { lang });
     assert.match(res.headers.get("content-type"), /text\/html/);
     assert.ok((await res.text()).includes(text), lang);
