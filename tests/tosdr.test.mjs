@@ -102,7 +102,8 @@ const twoPages = () => ({ 1: [raw(1, "One", "A", ["one.example"])], 2: [raw(2, "
 const DAY = 24 * 60 * 60 * 1000;
 
 test("the list is downloaded once a day and survives a restart", async () => {
-  const file = join(tempDir(), "cache", "list.json");
+  // Neither folder is there on a new degoog.
+  const file = join(tempDir(), "cache", "tosdr-badges", "list.json");
   let time = 1_000_000;
   const calls = [];
   const list = createList({ get: listGet(twoPages(), calls), file, now: () => time });
@@ -236,6 +237,12 @@ const call = (mod, method, path, { body, lang } = {}) =>
   mod.routes.find((route) => route.method === method && route.path === path.split("?")[0])
     .handler(new Request(`http://localhost${path}`, { method, body, headers: lang ? { "accept-language": lang } : {} }), {});
 const grades = async (mod, body, lang) => (await call(mod, "post", "/grades", { body, lang })).json();
+
+test("degoog runs the slot on every search, also without JavaScript, and limits the cards", async () => {
+  const { slot, routes } = await fresh();
+  assert.deepEqual([slot.trigger(), slot.supportsNojs, slot.waitForResults, slot.isClientExposed], [true, true, true, false]);
+  assert.equal(routes.find(({ path }) => path === "/card").rateLimit, true, "each new card is a request to ToS;DR");
+});
 
 test("not started: the page is told to ask again, no card, no error", async () => {
   const mod = await fresh();

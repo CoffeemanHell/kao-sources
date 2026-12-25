@@ -78,11 +78,11 @@ NOTANID = ignored
 `;
 const tdb = (type, rows) => `TITLES = https://www.gametdb.com (type: ${type} language: EN version: 1)\n${rows}`;
 const TDB_FILES = {
-  "/wiitdb.txt": tdb("Wii", "RMCE96 = Mario Kart 6\nRMCP01 = Mario Kart Wii\nRMCE01 = Mario Kart Wii\nRSPE01 = Wii Sports\nGALE01 = Super Smash Bros. Melee\nGLZE69 = 007: From Russia with Love\nGNAE4Q = The Chronicles of Narnia: The Lion, the Witch and the Wardrobe\n"),
+  "/wiitdb.txt": tdb("Wii", "RMCE96 = Mario Kart 6\nRMCP01 = Mario Kart Wii\nRMCE01 = Mario Kart Wii\nRSPE01 = Wii Sports\nRZQP01 = Zipper Adventure\nRZQE01 = Zipper Quest\nGALE01 = Super Smash Bros. Melee\nGLZE69 = 007: From Russia with Love\nGNAE4Q = The Chronicles of Narnia: The Lion, the Witch and the Wardrobe\n"),
   "/wiiutdb.txt": tdb("WiiU", "ALZE01 = The Legend of Zelda: Breath of the Wild\n"),
   "/dstdb.txt": tdb("DS", "A2DJ = New Super Mario Bros.\nA2DE = New Super Mario Bros.\nA2DP = New Super Mario Bros.\n"),
-  "/3dstdb.txt": tdb("3DS", "AMKJ = Mario Kart 7\nAMKE = Mario Kart 7\n"),
-  "/switchtdb.txt": tdb("Switch", "AAAAA = The Legend of Zelda: Breath of the Wild\nBAANC = Mario + Rabbids Kingdom Battle Gold Edition\nBAANA = Mario + Rabbids: Kingdom Battle\nAC2GA = Mario + Rabbids: Kingdom Battle\nADKMA = Mario + Rabbids Sparks of Hope\nALZAA = Pokémon Sword\n"),
+  "/3dstdb.txt": tdb("3DS", "AMKJ = Mario Kart 7\nAMKE = Mario Kart 7\nAZQP = Zipper Adventure\nAZQE = Zipper Quest\n"),
+  "/switchtdb.txt": tdb("Switch", "AAAAA = The Legend of Zelda: Breath of the Wild\nAZQ2A = Zipper Quest\nAZQ2C = Zipper Zone\nBAANC = Mario + Rabbids Kingdom Battle Gold Edition\nBAANA = Mario + Rabbids: Kingdom Battle\nAC2GA = Mario + Rabbids: Kingdom Battle\nADKMA = Mario + Rabbids Sparks of Hope\nALZAA = Pokémon Sword\n"),
 };
 const AZAHAR_LIST = [
   { compatibility: 0, directory: "mario-kart-7", releases: [{ id: "0004000000030800" }], title: "Mario Kart 7" },
@@ -482,6 +482,13 @@ test("escapes upstream data", async () => {
   const { html } = await run("BLUS30464");
   assert.ok(!html.includes("<img src=x"), "markup from an API is escaped");
   assert.ok(!html.includes("{{ t:evil"), "an API cannot inject a translation tag");
+});
+
+test("a PS3 card without a Wikipedia page links to RPCS3's page, if RPCS3 knows the game", async () => {
+  await setup({ noWikipedia: true });
+  assert.match((await run("BLUS30464")).html, /class="media-game-more" href="https:\/\/rpcs3\.net\/compatibility\?g=BLUS30464"/);
+  await setup({ settings: { showCompatibility: "false" }, noWikipedia: true });
+  assert.doesNotMatch((await run("BLUS30464")).html, /media-game-more/);
 });
 
 test("a PS3 ID with RPCS3 off renders from the GameTDB list", async () => {
@@ -1237,6 +1244,15 @@ test("mario kart wii opens a Wii card without compatibility", async () => {
   assert.match(html, /wiki\.dolphin-emu\.org\/index\.php\?title=RMCE01/);
   assert.deepEqual(compatLines(html), []);
   assertTranslatable(html);
+});
+
+test("a game with another name in each region is one card, by its product code", async () => {
+  await setup();
+  for (const [console, id] of [["wii", "RZQE01"], ["3ds", "AZQE"], ["nintendo switch", "AZQ2A"]]) {
+    const { html } = await run(`zipper ${console}`);
+    assert.deepEqual([...html.matchAll(/class="media-title">([^<]*)</g)].map((m) => m[1]), ["Zipper Quest"], console);
+    assert.ok(html.includes(`<span class="media-game-id">${id}</span>`), console);
+  }
 });
 
 test("GALE01 opens a GameCube card and TMDB is still asked", async () => {

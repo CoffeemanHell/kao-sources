@@ -46,9 +46,11 @@ export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): P
   return Object.fromEntries(ids.map((id, i) => [id, counts[i]]));
 };
 
+/** ListenBrainz wants a user token here; without one it answers only for the few artists its own cache holds. */
 export const topRecordings = async (artistMbid: string, fetcher?: Fetch): Promise<TopRecording[]> =>
-  (await cachedIn(state.disk, `lb:top:${artistMbid}`, async () => {
-    const rows = await getJson(`${API}/top-recordings-for-artist/${encodeURIComponent(artistMbid)}`, { fetcher });
+  (await cachedIn(state.disk, `lb:top:${state.listenbrainzGeneration}:${artistMbid}`, async () => {
+    const headers: Record<string, string> = state.listenbrainzToken ? { Authorization: `Token ${state.listenbrainzToken}` } : {};
+    const rows = await getJson(`${API}/top-recordings-for-artist/${encodeURIComponent(artistMbid)}`, { fetcher, headers });
     return ((rows ?? []) as any[]).slice(0, TOP).map((row): TopRecording => ({
       mbid: String(row?.recording_mbid ?? ""), title: String(row?.recording_name ?? ""), listens: Number(row?.total_listen_count) || 0,
     }));

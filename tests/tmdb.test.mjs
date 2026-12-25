@@ -350,6 +350,36 @@ test("a show's status is English on every page", async () => {
   assert.match(tab.html, /<span lang="en">Returning Series<\/span> · Dram</);
 });
 
+test("a card names the original title once, a season's year, and only the page's language or English", async () => {
+  tmdb.configure({ apiKey: "k" });
+  const cardIn = async (locale, extra) => {
+    tmdb.init(memory());
+    const show = { id: 1, media_type: "tv", name: "Dark", popularity: 90, vote_count: 9000 };
+    const details = {
+      ...show, overview: "English text.", credits: { cast: [] }, ...extra,
+      seasons: [{ season_number: 1, name: "Season 1", episode_count: 1, air_date: "2017-12-01" }],
+      translations: { translations: [
+        { iso_639_1: "fr", iso_3166_1: "FR", data: { overview: "Texte français." } },
+        { iso_639_1: "tr", iso_3166_1: "TR", data: { overview: "" } },
+        { iso_639_1: "pt", iso_3166_1: "BR", data: { overview: "" } },
+        { iso_639_1: "pt", iso_3166_1: "PT", data: { overview: "Texto português." } },
+        { iso_639_1: "de", iso_3166_1: "AT", data: { overview: "Aus Österreich." } },
+        { iso_639_1: "de", iso_3166_1: "DE", data: { overview: "Aus Deutschland." } },
+      ] },
+    };
+    const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [{ ...show, ...extra }] }) : json(details));
+    return (await tmdb.tabs({ raw: "dark", isbn: null, bookTitle: null }, { fetch, locale }))[0].html;
+  };
+  assert.match(await cardIn("en", {}), />2017 · 1 episode</);
+  assert.match(await cardIn("en", { original_name: "Dunkel" }), /media-sub">Dunkel</);
+  assert.doesNotMatch(await cardIn("en", { original_name: "Dark" }), /media-sub/);
+  assert.doesNotMatch(await cardIn("en", {}), /media-sub/, "no original title, no line");
+  assert.match(await cardIn("de-DE", {}), /Aus Deutschland\./, "the visitor's country first");
+  assert.match(await cardIn("de-CH", {}), /Aus Österreich\./, "else the first of that language");
+  assert.match(await cardIn("tr-TR", {}), /English text\./, "an empty translation is none");
+  assert.match(await cardIn("pt-BR", {}), /Texto português\./, "nor is an empty one of the visitor's country");
+});
+
 test("numbers from TMDB are escaped like its texts", async () => {
   tmdb.init(memory());
   tmdb.configure({ apiKey: "k" });

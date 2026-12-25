@@ -19,8 +19,11 @@ In degoog open Settings, then Store, then Add, and paste this repository's clone
 
 ```bash
 bun run test         # all plugins, fake fetch, no network
-bun run test:live    # games and books, calls the real APIs
+bun run test:live    # calls the real APIs
 ```
+
+The live tests skip what needs a key, unless `TMDB_API_KEY` and `LISTENBRAINZ_TOKEN` are set.
+The tests of the ToS;DR badges' page script need Chrome or Chromium and are skipped without one.
 
 No dependencies.
 

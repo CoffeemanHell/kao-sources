@@ -32,6 +32,8 @@ const libraryStore = (limit?: number) => createStore(null, "ext:kaos-machine:nav
 export const state: {
   minListeners: number;
   showLyrics: boolean;
+  listenbrainzToken: string;
+  listenbrainzGeneration: number;
   navidrome: Navidrome | null;
   navidromeGeneration: number;
   disk: Store;
@@ -40,6 +42,8 @@ export const state: {
 } = {
   minListeners: DEFAULT_MIN_LISTENERS,
   showLyrics: true,
+  listenbrainzToken: "",
+  listenbrainzGeneration: 0,
   navidrome: null,
   navidromeGeneration: 0,
   disk: createStore(null, "ext:kaos-machine:music-disk", TTL.entity.hit),
@@ -80,6 +84,11 @@ const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 export const configureMusic = (settings: Settings) => {
   state.minListeners = minimum(settings?.minListeners, DEFAULT_MIN_LISTENERS);
   state.showLyrics = toggle(settings?.showLyrics);
+  // One a header cannot carry makes fetch throw, which counts as ListenBrainz being down: no listener counts either.
+  const token = /^[!-~]+$/.exec(text(settings?.listenbrainzToken))?.[0] ?? "";
+  // What ListenBrainz refused with the old token is asked again.
+  if (token !== state.listenbrainzToken) state.listenbrainzGeneration++;
+  state.listenbrainzToken = token;
   let url = text(settings?.navidromeUrl);
   while (url.endsWith("/")) url = url.slice(0, -1);
   const user = text(settings?.navidromeUser);

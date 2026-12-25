@@ -230,6 +230,7 @@ test("a book beside its film does not wait for a hanging cover service", async (
   const fetch = async (url) => {
     const { hostname, pathname, searchParams } = new URL(url);
     if (hostname === "inventaire.io") return new Promise(() => {});
+    if (pathname === "/works/OL8W.json") return Bun.sleep(100).then(() => json({ description: "A cannibal helps the FBI." }));
     if (hostname === "openlibrary.org" && pathname === "/search.json") return json({ docs: [{ key: "/works/OL8W", title: "The Silence of the Lambs", author_name: ["Thomas Harris"], isbn: ["9780312924584"] }] });
     if (searchParams.get("srsearch") === "haswbstatement:P4947=274") return json({ query: { search: [{ title: "Q133654" }] } });
     if (searchParams.get("action") === "wbgetclaims") return json({ claims: { P144: [{ mainsnak: { datavalue: { value: { id: "Q897685" } } } }] } });
@@ -241,6 +242,7 @@ test("a book beside its film does not wait for a hanging cover service", async (
   const tab = await books.extend({ label: "", html: "", score: 1, ref: { type: "movie", id: "274" } }, { fetch });
   assert.equal(tab?.ref.id, "/works/OL8W");
   assert.ok(Date.now() - started < 3000, "the slot waits three seconds for it");
+  assert.match(tab.html, /A cannibal helps the FBI\./, "but its text has its time");
 });
 
 test("a book's meta line uses its Wikidata description in the page's language", async () => {
@@ -405,7 +407,7 @@ test("an author's dates: the preferred one, only as exact as Wikidata knows it",
 
 test("an author's covers come from every Open Library id Wikidata still holds valid", async () => {
   const seen = [];
-  const ids = [{ ...text("OL1A"), rank: "deprecated" }, { ...text("OL2A"), rank: "normal" }, { ...text("OL3A"), rank: "normal" }];
+  const ids = [{ ...text("OL1A"), rank: "deprecated" }, { ...text("OL2A"), rank: "normal" }, { ...text("OL3A"), rank: "normal" }, text("OL4W"), text("x) OR OL5A")];
   const works = { ...PAMUK_BOOKS, Q3: novel("Beyaz Kale", null, 4), Q4: novel("Beyaz kale", 1985, 0) };
   const [tab] = await authorTabs("orhan pamuk", authorFetch({ seen, works, author: { ...PAMUK, claims: { ...PAMUK.claims, P648: ids } } }));
   assert.equal(seen.find((u) => u.hostname === "openlibrary.org").searchParams.get("q"), "author_key:(OL2A OR OL3A)");

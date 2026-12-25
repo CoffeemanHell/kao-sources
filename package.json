@@ -8,7 +8,7 @@
   "type": "module",
   "scripts": {
     "test": "bun test tests/",
-    "test:live": "bun tests/games.selftest.mjs && bun tests/books.selftest.mjs",
+    "test:live": "bun tests/games.selftest.mjs && bun tests/books.selftest.mjs && bun tests/music.selftest.mjs && bun tests/tmdb.selftest.mjs && bun tests/tosdr.selftest.mjs",
     "typecheck": "tsc --noEmit"
   },
   "plugins": [
@@ -16,7 +16,7 @@
       "path": "plugins/kaos-machine",
       "name": "kaos-Machine",
       "description": "Movie, TV, book, game and music cards in one slot. TMDB (API key needed) with the source novel as a tab; books for an ISBN or \"1984 book\", and a writer's life and books; PC games from Steam, GOG or itch.io and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known; artists and albums from MusicBrainz, songs with lyrics for \"music X\", optionally enriched from your Navidrome.",
-      "version": "1.18.1",
+      "version": "1.19.0",
       "minDegoogVersion": "1.3.0",
       "type": "slot"
     },

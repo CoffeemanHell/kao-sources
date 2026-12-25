@@ -479,6 +479,13 @@ test("settings come in groups: general, movies and TV, books, games, music", () 
   }
 });
 
+test("every key, token and password is a secret setting, so degoog never sends it to a page", () => {
+  const isSecret = (field) => /(?:Key|Token|Password)$/.test(field.key) || field.type === "password";
+  const fields = slot.settingsSchema.filter(isSecret);
+  assert.deepEqual(fields.map((field) => field.key), ["apiKey", "steamGridDbApiKey", "listenbrainzToken", "navidromePassword"]);
+  for (const field of fields) assert.deepEqual([field.type, field.secret], ["password", true], field.key);
+});
+
 test("degoog's page without JavaScript gets the cards with their style sheet, and waits three seconds at most", async (t) => {
   assert.equal(slot.supportsNojs, true, "without it degoog skips the slot there");
   slot.init({ template: "{{content}}", useCache: memoryCache });
