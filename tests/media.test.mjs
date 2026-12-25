@@ -329,6 +329,11 @@ test("a slow source and a slow extend stay inside the slot budget together", asy
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(result, "answered within 9.5 s");
   assert.match(result.html, /The Silence of the Lambs/);
+  // The requests still open time out on this clock, else they keep their Wikimedia slots from the next tests.
+  for (let ms = 0; ms < 10_000; ms += 100) {
+    t.mock.timers.tick(100);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 });
 
 test("a slow TMDB chain is cut at the slot budget, not at degoog's timeout", async (t) => {

@@ -18,11 +18,14 @@ const SOURCES: Source[] = [tmdb, games, authors, music, books];
 const SOURCE_TOGGLES: Readonly<Record<string, string>> = Object.freeze({ tmdb: "showMovies", authors: "showBooks", books: "showBooks", games: "showGames", music: "showMusic" });
 let active: Source[] = SOURCES;
 const MAX_TABS = 6;
+// Every source has a lower limit of its own; some of their patterns would freeze the server on a very long text.
+const MAX_QUERY_LENGTH = 200;
 // A slow extend (Wikidata) keeps going in the background and fills its cache; degoog's slot timeout is 10 s.
 const EXTEND_WAIT_MS = 3000;
 // The whole answer, slow sources (games: 8 s) plus extend, stays under that 10 s.
 const BUDGET_MS = 9000;
-// What a film, person, game or author card waits for the artist or album (a person's card: the author) of that name, counted from the start of the search.
+// What a film, person, game or author card waits for the artist or album (a person's card: the author) of that name, and
+// a film or person card for the game, counted from the start of the search.
 const EXTRA_WAIT_MS = 3000;
 // What a source told to answer by the deadline keeps for putting its card together.
 const RENDER_MS = 500;
@@ -67,7 +70,8 @@ const besidePerson = (tabs: Tab[]): Tab[] => {
 
 /** Sorted tabs from every source that wants the query; fallback sources run only when the others found nothing. */
 const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
-  const deadline = Date.now() + BUDGET_MS;
+  const start = Date.now();
+  const deadline = start + BUDGET_MS;
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<null>((resolve) => (budgetTimer = setTimeout(resolve, BUDGET_MS, null)));
   const wanted = active.filter((s) => s.wants(q));
@@ -79,7 +83,11 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const extras = main.filter((s) => s.extra?.(q)).map((source) => ({
     source, brief: collect([source], q, ctx, t, deadline, EXTRA_WAIT_MS), full: collect([source], q, ctx, t, deadline),
   }));
-  let tabs = await collect(main.filter((s) => !s.extra?.(q)), q, ctx, t, deadline);
+  const asked = main.filter((s) => !s.extra?.(q)).map((source) => ({ source, found: collect([source], q, ctx, t, deadline) }));
+  // A film or person card that is ready does not wait long for a slow Steam; the game is in the cache for the next search.
+  const films = await asked.find(({ source }) => source === tmdb)?.found;
+  const enough = films?.length ? Math.max(0, start + EXTRA_WAIT_MS - Date.now()) : BUDGET_MS;
+  let tabs = (await Promise.all(asked.map(({ source, found }) => (source === games ? within(found, enough, []) : found)))).flat();
   for (const { source, brief, full } of extras) {
     if (!tabs.length) {
       tabs = await full;
@@ -205,6 +213,7 @@ export const slot = {
   },
 
   trigger(query: string) {
+    if (query.length > MAX_QUERY_LENGTH) return false;
     const q = toQuery(query.trim());
     return active.some((s) => s.wants(q));
   },

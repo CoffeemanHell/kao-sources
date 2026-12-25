@@ -41,6 +41,15 @@ export const musicianBy = (claims: Entity["claims"]): boolean | null => {
 const SEARCH_BUSY = "cirrussearch-too-busy-error";
 const SEARCH_BUSY_PAUSE_MS = 500;
 
+const MISSING = new Set(["no-such-entity", "missingtitle"]);
+
+/** A MediaWiki API's answer; rejects on the errors it reports with status 200. A page or item it does not have is no error. */
+export const answered = (data: any, host: string) => {
+  const code = data?.error?.code;
+  if (data?.error && !MISSING.has(code)) throw new Error(`${host}: ${code}`);
+  return data;
+};
+
 /**
  * Rejects on the errors Wikidata reports with status 200 (its rate limit, a busy server); an item it does not have is
  * no error. A busy search is asked once more when the timeout leaves time.
@@ -55,8 +64,7 @@ export const wikidata = async (params: Record<string, string>, options: HttpOpti
     const left = until - Date.now();
     if (left > 0) return wikidata(params, { ...options, timeoutMs: left === Infinity ? undefined : left }, false);
   }
-  if (data?.error && code !== "no-such-entity") throw new Error(`www.wikidata.org: ${code}`);
-  return data;
+  return answered(data, "www.wikidata.org");
 };
 
 /** Items found by a search ("haswbstatement:P1733=292030 …"), best first, or the most linked first. */

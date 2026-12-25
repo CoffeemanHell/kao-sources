@@ -367,6 +367,20 @@ test("a helper word that is part of the name stays in the search", async () => {
   assert.deepEqual(await labelsFor("dune movie", fetch), ["Dune (Movie)"], "an unknown film of the whole text does not hide the one asked for");
 });
 
+test("a season or episode number goes with its word, not with the title", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const show = (id, name) => ({ id, media_type: "tv", name, popularity: 90, vote_count: 9000 });
+  const fetch = bySearch({ "stranger things": [show(1, "Stranger Things")], 24: [show(2, "24")], "movie 43": [{ id: 3, media_type: "movie", title: "Movie 43", popularity: 20, vote_count: 3000 }] });
+  const t = { translations: { tr: { "kaos-machine-slot": { keywords: "sezon, bölüm" } } } };
+  const labels = async (raw) => (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch }, t)).map((tab) => tab.label);
+  for (const raw of ["stranger things season 5", "stranger things season 5 episode 3", "stranger things 5. sezon 3. bölüm", "stranger things 5 sezon"]) {
+    assert.deepEqual(await labels(raw), ["Stranger Things (TV)"], raw);
+  }
+  assert.deepEqual(await labels("24 season 3"), ["24 (TV)"]);
+  assert.deepEqual(await labels("movie 43"), ["Movie 43 (Movie)"]);
+});
+
 test("one of a search's two requests failing leaves the other's answer", async () => {
   const film = (id, title, vote_count) => ({ id, media_type: "movie", title, popularity: 90, vote_count });
   let failing = [];

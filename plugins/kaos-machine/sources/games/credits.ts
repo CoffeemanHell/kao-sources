@@ -1,6 +1,7 @@
 import { cached } from "./util/cache.ts";
 import { decode } from "../../core/html.ts";
 import { getJson } from "../../core/http.ts";
+import { answered } from "../../core/wikidata.ts";
 import { TTL } from "./state.ts";
 import type { Fetch } from "./types.ts";
 
@@ -202,7 +203,7 @@ export const infoboxCredits = async (title: string, fetcher: Fetch | null): Prom
     title,
     async () => {
       const query = new URLSearchParams({ action: "parse", page: title, prop: "wikitext", section: "0", redirects: "1", format: "json", formatversion: "2" });
-      const data = await getJson(`https://en.wikipedia.org/w/api.php?${query}`, { fetcher });
+      const data = answered(await getJson(`https://en.wikipedia.org/w/api.php?${query}`, { fetcher }), "en.wikipedia.org");
       return parseInfoboxCredits(String(data?.parse?.wikitext ?? ""));
     },
     TTL.wiki,

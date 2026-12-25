@@ -313,6 +313,26 @@ test("music cards: artist and album for plain queries, songs only with a music w
   assert.match(song.html, /3:59/);
 });
 
+test("music cards: an artist typed without the article or the marks, and never a single as an album", async () => {
+  const stub = musicStub({ users: { beatles: 900000, acdc: 800000, single: 700000 } });
+  const answer = (body) => new Response(JSON.stringify(body));
+  const fetch = async (url, init) => {
+    const asked = new URL(url).searchParams.get("query") ?? "";
+    // MusicBrainz knows "acdc" only as an alias of AC/DC.
+    if (url.includes("/ws/2/artist?")) return answer({ artists: [["beatles", "The Beatles"], ["acdc", "AC/DC"]].filter(([id]) => asked.includes(id === "acdc" ? `alias:"${id}"` : id)).map(([id, name]) => ({ id, name })) });
+    if (url.includes("/ws/2/release-group?")) return answer({ "release-groups": asked.includes("NOT primarytype:single") ? [] : [{ id: "single", title: "Creep", "primary-type": "Single" }] });
+    return stub.fetcher(url, init);
+  };
+  const labels = async (raw) => {
+    freshMusic();
+    return (await music.tabs(query(raw), { fetch, signProxyUrl: signed })).map((tab) => `${tab.label} ${tab.score}`);
+  };
+  assert.deepEqual(await labels("beatles"), ["The Beatles (Artist) 1"]);
+  assert.deepEqual(await labels("acdc"), ["AC/DC (Artist) 1"]);
+  assert.deepEqual(await labels("creep"), []);
+  assert.deepEqual(await labels("radiohead creep"), []);
+});
+
 test("music cards: the listener threshold, and Navidrome wins every field without a trace", async () => {
   freshMusic({ minListeners: "1000" });
   const quiet = musicStub({ users: { [RADIOHEAD]: 10, [OK_COMPUTER]: 10 } });
@@ -762,7 +782,7 @@ test("artist and album in one query: every split in one MusicBrainz request, onl
   await musicState.disk.clear();
   const named = musicStub();
   await music.tabs(query("ok computer"), { fetch: named.fetcher, signProxyUrl: signed });
-  assert.ok(!named.log.some((u) => decodeURIComponent(u).includes(" OR ")), "an album found by name asks nothing more");
+  assert.ok(!named.log.some((u) => u.includes("/ws/2/release-group?") && decodeURIComponent(u).includes(" OR ")), "an album found by name asks nothing more");
 
   freshMusic({ minListeners: "0" });
   await musicState.disk.clear();

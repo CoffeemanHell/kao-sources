@@ -31,13 +31,15 @@ type ListOptions<T> = {
   parse(text: string): T;
   /** Kept in degoog's cache too, which several instances can share. */
   shared?: boolean;
+  /** How long after a failed download it is tried again. */
+  retryMs?: number;
 };
 
 /**
  * A list read once a day and kept in memory and on disk. A day-old list still answers while the new one is
  * downloaded in the background.
  */
-export const createList = <T>({ name, download, parse, shared = false }: ListOptions<T>) => {
+export const createList = <T>({ name, download, parse, shared = false, retryMs = ERROR_TTL_MS }: ListOptions<T>) => {
   let data: T | null = null;
   let loadedAt = 0;
   let retryAt = 0;
@@ -76,7 +78,7 @@ export const createList = <T>({ name, download, parse, shared = false }: ListOpt
     });
     if (epoch !== started) return;
     if (!fetched) {
-      retryAt = Date.now() + ERROR_TTL_MS;
+      retryAt = Date.now() + retryMs;
       return;
     }
     keep(fetched.value, Date.now());
