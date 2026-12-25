@@ -73,6 +73,24 @@ test("requests are spaced and one that would wait too long is refused unsent", a
   await assert.rejects(createApi(async () => json({}, 429), 0)("/x"), /429/);
 });
 
+test("five clicks go at once, the sixth when the first is five gaps old", async () => {
+  const sent = [];
+  const get = createApi(async () => (sent.push(Date.now()), json({})), 50);
+  const clicks = Array.from({ length: 6 }, () => get("/card", 1000));
+  await Promise.all([...clicks, assert.rejects(get("/card", 200), /busy/)]);
+  assert.equal(sent.length, 6);
+  assert.ok(sent[4] - sent[0] < 45, `the fifth waited ${sent[4] - sent[0]} ms`);
+  assert.ok(sent[5] - sent[0] >= 245, `the sixth waited ${sent[5] - sent[0]} ms`);
+});
+
+test("the list's pages keep their distance, so a click among them waits one gap", async () => {
+  const get = createApi(async () => json({}), 50);
+  for (let page = 1; page <= 6; page++) await get("/page");
+  const clicked = Date.now();
+  await get("/card", 1000);
+  assert.ok(Date.now() - clicked < 90, `the click waited ${Date.now() - clicked} ms`);
+});
+
 // pages: { 1: services, 2: services }; a missing page fails
 const listGet = (pages, calls = []) => async (path) => {
   const n = Number(new URLSearchParams(path.split("?")[1]).get("page"));

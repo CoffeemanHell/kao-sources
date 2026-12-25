@@ -6,15 +6,22 @@ const HOST = "api.tosdr.org";
 const USER_AGENT = "tosdr-badges (+https://github.com/CoffeemanHell/kao-sources/issues)";
 const TIMEOUT_MS = 8000;
 // ToS;DR answers five requests in ten seconds, then 429.
+const BURST = 5;
 export const GAP_MS = 2100;
 
-/** JSON from ToS;DR, one request every `gapMs`; one that would wait longer than `maxWaitMs` is refused and takes no turn. */
+/**
+ * JSON from ToS;DR, at most five requests in five gaps. One that would wait longer than `maxWaitMs` is refused and takes
+ * no turn; one without a limit (a page of the list) also keeps a gap to the last, so a click among them finds a turn soon.
+ */
 export const createApi = (fetcher: Fetch, gapMs = GAP_MS): Get => {
-  let next = 0;
+  /** When the last five were sent or will be, oldest first. */
+  let turns = new Array<number>(BURST).fill(0);
   return async (path, maxWaitMs = Infinity) => {
-    const wait = Math.max(0, next - Date.now());
+    const now = Date.now();
+    const turn = Math.max(now, turns[0] + BURST * gapMs, turns[BURST - 1] + (maxWaitMs === Infinity ? gapMs : 0));
+    const wait = turn - now;
     if (wait > maxWaitMs) throw new Error(`${HOST} busy`);
-    next = Date.now() + wait + gapMs;
+    turns = [...turns.slice(1), turn];
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     const response = await fetcher(`https://${HOST}${path}`, {
       headers: { Accept: "application/json", "User-Agent": USER_AGENT },
