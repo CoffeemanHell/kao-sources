@@ -3,7 +3,7 @@ import { COMPAT_TONES } from "./consoles/common.ts";
 import { PLATFORMS, searchTitles } from "./consoles/index.ts";
 import { CONSOLES } from "./platforms.ts";
 import { card, iconLink, labelled, linkRow, signed } from "../../core/card.ts";
-import { esc } from "../../core/html.ts";
+import { esc, inEnglish, termList } from "../../core/html.ts";
 import { contentLanguage, language, translator } from "../../core/locale.ts";
 import { nameWords, normalizeName } from "./util/url.ts";
 import { optional, withTimeout } from "../../core/http.ts";
@@ -294,12 +294,12 @@ type PcCard = {
   wiki?: Wiki | null;
 };
 
-/** A PC game's card, whichever store it comes from. */
+/** A PC game's card, whichever store it comes from; the stores' genres are in English. */
 const pcCard = ({ title, cover, year, genres, url, text, lines = [], links, facts, credits, alsoOn, context, wiki = null }: PcCard) => {
   const details = state.settings.showDetails;
   return card({
     poster: state.settings.showCover ? signed(cover, context) : "",
-    meta: [t("platform.pc"), ...describedMeta(facts, esc(year), details ? esc(genres.join(", ")) : "")],
+    meta: [t("platform.pc"), ...describedMeta(facts, esc(year), details ? inEnglish(esc(genres.join(", "))) : "")],
     title,
     href: wiki?.url || facts?.wikiUrl || url,
     lines: details ? [...lines, ...creditLines(credits), ...seriesLine(facts?.series)] : [],
@@ -400,7 +400,7 @@ const renderCard = (game: ConsoleCard, { wiki, facts, credits, emuWiki, coverUrl
 
   return card({
     poster: coverUrl,
-    meta: [t(`platform.${game.platform}`), ...describedMeta(facts, "", state.settings.showDetails ? esc((facts?.genres ?? []).join(", ")) : ""), region ? renderRegion(game.region) : "", `<span class="media-game-id">${esc(game.id)}</span>`],
+    meta: [inEnglish(t(`platform.${game.platform}`)), ...describedMeta(facts, "", state.settings.showDetails ? termList(facts?.genres ?? []) : ""), region ? renderRegion(game.region) : "", `<span class="media-game-id">${esc(game.id)}</span>`],
     title: game.name,
     href: links.page,
     // An unknown rating is no data: no line, same as a console with no emulator list.

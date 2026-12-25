@@ -341,6 +341,15 @@ test("a TMDB id cannot break out of the season link", async () => {
   assert.doesNotMatch(tab.html, /" onmouseover="/);
 });
 
+test("a show's status is English on every page", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const show = { id: 1, media_type: "tv", name: "Dark", popularity: 90, vote_count: 9000, status: "Returning Series", genres: [{ name: "Dram" }] };
+  const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [show] }) : json({ ...show, credits: { cast: [] } }));
+  const [tab] = await tmdb.tabs({ raw: "dark", isbn: null, bookTitle: null }, { fetch, locale: "tr-TR" });
+  assert.match(tab.html, /<span lang="en">Returning Series<\/span> · Dram</);
+});
+
 test("numbers from TMDB are escaped like its texts", async () => {
   tmdb.init(memory());
   tmdb.configure({ apiKey: "k" });
