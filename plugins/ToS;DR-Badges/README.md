@@ -4,6 +4,8 @@ Shows a site's [ToS;DR](https://tosdr.org/en) grade (A to E) next to its address
 Click the badge to open a card with the most important points of the site's terms, worst first.
 Or keep the results as they are and open the card from the site's icon: point at it, or tap it on a phone.
 
+![Grades at the right edge of the results, and the open card for Google](tosdr-badges/screenshots/1.webp)
+
 - A site ToS;DR has not graded gets no badge. A subdomain without an entry of its own has its parent's grade,
   except where every name is somebody else's site (`gov.uk`, `github.io` and the like).
 - A ring instead of a dot: ToS;DR has not fully reviewed the site, so that grade may still change. The card says so too.
