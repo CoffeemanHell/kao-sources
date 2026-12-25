@@ -3,6 +3,8 @@ const api = `${window.__DEGOOG_BASE_URL__ ?? ""}/api/plugin/${__PLUGIN_ID__}`;
 const list = document.getElementById("results-list");
 const RETRY_MS = 60_000;
 const GAP_PX = 6;
+// Ignores a mouse that only passes over an icon, and gives one time to cross the gap to the card.
+const HOVER_MS = 200;
 // About as tall as a card gets.
 const CARD_PX = 400;
 
@@ -23,13 +25,16 @@ const ask = async (hosts) => {
   return new Map();
 };
 
+/** Whether the cards are behind the sites' icons, instead of behind badges. */
+const behindIcons = () => list.classList.contains("tosdr-icons");
+
 /** Opens below its badge, or above it when only that side has room. In page coordinates, so it scrolls with the row. */
 const place = (card, badge) => {
-  const { right, top, bottom } = badge.getBoundingClientRect();
+  const { left, right, top, bottom } = badge.getBoundingClientRect();
   const height = document.documentElement.clientHeight;
   const above = height - bottom < CARD_PX && top > CARD_PX;
   card.classList.toggle("tosdr-card-above", above);
-  card.style.setProperty("--tosdr-x", `${right + scrollX}px`);
+  card.style.setProperty("--tosdr-x", `${(behindIcons() ? left : right) + scrollX}px`);
   card.style.setProperty("--tosdr-y", `${(above ? height - top - scrollY : bottom + scrollY) + GAP_PX}px`);
 };
 
@@ -67,15 +72,39 @@ const createCard = (badge, { id, label }) => {
   return card;
 };
 
+/** Keeps the card open while the mouse is on the icon or on the card. A tap or a key clicks the icon instead. */
+const openOnHover = (icon, card) => {
+  let timer;
+  const later = (open) => (event) => {
+    if (event.pointerType !== "mouse") return;
+    clearTimeout(timer);
+    timer = setTimeout(() => card.isConnected && card.togglePopover(open), HOVER_MS);
+  };
+  for (const element of [icon, card]) {
+    element.addEventListener("pointerenter", later(true));
+    element.addEventListener("pointerleave", later(false));
+  }
+};
+
 const addBadge = (cite, site) => {
+  // A row without an icon has nothing to put the card behind.
+  if (behindIcons() && !cite.previousElementSibling) return;
   const badge = document.createElement("button");
   badge.type = "button";
-  badge.className = "tosdr-grade tosdr-badge";
-  badge.dataset.grade = site.grade;
-  badge.textContent = site.grade;
-  badge.title = site.label;
   badge.setAttribute("aria-label", site.label);
   const card = createCard(badge, site);
+  if (behindIcons()) {
+    badge.className = "tosdr-icon";
+    card.classList.add("tosdr-card-icon");
+    // The mouse has opened it by the time it clicks.
+    badge.popoverTargetAction = "show";
+    openOnHover(badge, card);
+  } else {
+    badge.className = "tosdr-grade tosdr-badge";
+    badge.dataset.grade = site.grade;
+    badge.textContent = site.grade;
+    badge.title = site.label;
+  }
   document.body.append(card);
   badge.popoverTargetElement = card;
   cards.set(badge, card);
@@ -106,14 +135,20 @@ const update = () => {
   for (const { cite, host } of rows) {
     answers.get(host).then((found) => {
       const site = found.get(host);
-      if (site && cite.isConnected && !cite.nextElementSibling?.matches(".tosdr-badge")) addBadge(cite, site);
+      if (site && cite.isConnected && !cite.nextElementSibling?.matches(".tosdr-badge, .tosdr-icon")) addBadge(cite, site);
     });
   }
 };
 
 // A browser without popovers (iOS 16) would show every card at once, so it gets no badges.
 if (list && "popover" in HTMLElement.prototype) {
-  // Only the rows themselves: watching inside them would see the badges too.
-  new MutationObserver(update).observe(list, { childList: true });
-  update();
+  // Asked before the results are there, so they do not move once it is known.
+  fetch(`${api}/view`)
+    .then(async (res) => list.classList.toggle("tosdr-icons", res.ok && (await res.text()) === "icon"))
+    .catch(() => {})
+    .finally(() => {
+      // Only the rows themselves: watching inside them would see the badges too.
+      new MutationObserver(update).observe(list, { childList: true });
+      update();
+    });
 }

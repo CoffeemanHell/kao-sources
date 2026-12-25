@@ -31,8 +31,8 @@
 }
 
 /* The badges have the right edge of the results to themselves, so a thumbnail there cannot push one out of line. */
-#results-list .result-thumbnail-wrap,
-#results-list .result-body:first-child .result-url-row {
+#results-list:not(.tosdr-icons) .result-thumbnail-wrap,
+#results-list:not(.tosdr-icons) .result-body:first-child .result-url-row {
   margin-right: 2rem;
 }
 
@@ -66,12 +66,26 @@
   color: var(--text-primary);
 }
 
-.tosdr-badge:focus-visible {
+/* Lies unseen over the site's icon, the first thing in its row. */
+.tosdr-icon {
+  position: absolute;
+  width: 1.625rem;
+  height: 1.625rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.tosdr-badge:focus-visible,
+.tosdr-icon:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-/* script.js sets --tosdr-x and --tosdr-y to the badge's place on the page; both end at the same right edge. */
+/* script.js sets --tosdr-x and --tosdr-y to the badge's place on the page; both end at the same right edge,
+   or start at the same left edge when the badge is the site's icon. */
 .tosdr-card {
   --tosdr-width: min(22rem, 100vw - 2rem);
   --tosdr-left: max(1rem, var(--tosdr-x) - var(--tosdr-width));
@@ -92,6 +106,10 @@
   overflow-wrap: anywhere;
   transform-origin: calc(var(--tosdr-x) - var(--tosdr-left)) top;
   transition: scale 160ms ease-out, opacity 160ms ease-out;
+}
+
+.tosdr-card-icon {
+  --tosdr-left: clamp(1rem, var(--tosdr-x), 100vw - var(--tosdr-width) - 1rem);
 }
 
 .tosdr-card-above {

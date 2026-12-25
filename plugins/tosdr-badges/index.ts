@@ -13,6 +13,7 @@ const MAX_HOSTS = 200;
 // A click behind the list's download waits a turn or two for its own; past this the card comes without details.
 const MAX_WAIT_MS = 6000;
 
+let view: "badge" | "icon" = "badge";
 let plugin: { get: Get; list: ReturnType<typeof createList>; cache: Cache } | null = null;
 
 const isRated = (site: Site | null | undefined): site is Rated => site?.grade != null;
@@ -40,6 +41,22 @@ export const interceptor = {
   name: "ToS;DR badges",
   description: "Shows a site's ToS;DR grade (A-E) next to search results; click it for the most important points of its terms.",
 
+  settingsSchema: [
+    {
+      key: "view",
+      label: "Where to show the grade",
+      type: "select",
+      options: ["badge", "icon"],
+      optionLabels: ["Badge at the right edge", "Behind the site's icon"],
+      default: "badge",
+      description: "Behind the icon nothing is added to the results: point at a site's icon, or tap it, to open the card.",
+    },
+  ],
+
+  configure(settings: Record<string, unknown>) {
+    view = settings.view === "icon" ? "icon" : "badge";
+  },
+
   async init(ctx: InitCtx, gapMs = GAP_MS) {
     const get = createApi(ctx.fetch ?? ((url, init) => fetch(url, init)), gapMs);
     // Beside degoog's plugins folder, which is replaced on every update.
@@ -55,6 +72,11 @@ export const interceptor = {
 };
 
 export const routes = [
+  {
+    method: "get",
+    path: "/view",
+    handler: async () => new Response(view, { headers: { "Cache-Control": "no-store" } }),
+  },
   {
     // Hosts as plain text, one a line: a web application firewall can take a long JSON list for an attack.
     method: "post",

@@ -235,6 +235,21 @@ test("grades answer only rated sites, in the visitor's language", async () => {
   assert.deepEqual(urls, []);
 });
 
+test("the page gets the view set in the settings, and badges for anything else", async () => {
+  const mod = await fresh();
+  const view = async () => (await call(mod, "get", "/view")).text();
+  assert.equal(await view(), "badge");
+  const [field] = mod.interceptor.settingsSchema;
+  assert.equal(field.default, "badge");
+  assert.equal(field.optionLabels.length, field.options.length);
+  for (const option of field.options) {
+    mod.interceptor.configure({ [field.key]: option });
+    assert.equal(await view(), option);
+  }
+  mod.interceptor.configure({ [field.key]: "<b>" });
+  assert.equal(await view(), "badge");
+});
+
 test("a card asks ToS;DR once a day per language", async () => {
   const { mod, urls } = await started();
   for (const [lang, text] of [["tr", "case 320"], ["en", "case 320"], ["de", "case 320"], ["de", "case 320"]]) {

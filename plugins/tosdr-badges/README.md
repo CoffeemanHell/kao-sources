@@ -2,17 +2,19 @@
 
 Shows a site's [ToS;DR](https://tosdr.org/en) grade (A to E) next to its address in degoog's search results.
 Click the badge and it grows into a card with the most important points of the site's terms, worst first.
+Or keep the results as they are and open the card from the site's icon: point at it, or tap it on a phone.
 
 - A site ToS;DR has not graded gets no badge. A subdomain without an entry of its own has its parent's grade.
 - The card says when ToS;DR has not fully reviewed the site: that grade may still change.
 - Languages: the ones ToS;DR has, English, German, French, Spanish and Dutch. The first of these in the browser's
   language list is used, else English.
-- No settings. Turn it off under Settings, Plugins.
+- One setting, under Settings, Plugins: a badge at the right edge of each result (default), or the card behind the
+  site's icon. With the icons nothing shows which sites have a grade.
 
 ## What leaves your server
 
 - Once a day it downloads ToS;DR's whole service list (21 requests, about 2.5 MB). No search asks ToS;DR about its results.
-- A click on a badge asks ToS;DR for that one service, at most once a day per language.
+- Opening a card asks ToS;DR for that one service, at most once a day per language.
 
 ToS;DR takes five requests in ten seconds, so the first download needs about 45 seconds; there are no badges until then.
 The list is kept in `data/cache/tosdr-badges/`.
