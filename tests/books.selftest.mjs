@@ -64,9 +64,9 @@ assert.match(war.html, /media-plot">[^<]*Tolstoy/);
 // English browser, Turkish title: Open Library has no description, must reach enwiki via Wikidata
 const en = await slot.execute("suç ve ceza kitabı", { ...context, locale: "en-US" });
 assert.match(en.html, /media-plot">[^<]*Crime and Punishment/);
-// Genre from Wikidata P136 in the meta line, label in the visitor's language
-assert.match(en.html, /media-meta">[^<]*crime fiction/);
-assert.match(tr.html, /media-meta">[^<]*polisiye/);
+// Wikidata's one-line description in the meta line, in the visitor's language
+assert.match(en.html, /media-meta">[^<]*\bnovel\b/);
+assert.match(tr.html, /media-meta">[^<]*roman/);
 
 // tr Wikipedia only has the film page: must not use it
 const lambs = await slot.execute("9780312915445", { ...context, locale: "tr-TR" });
@@ -77,11 +77,14 @@ assert.match(lambs.html, /media-title[^>]*>The Silence of the Lambs/);
 const metro = await slot.execute("metro 2033 book", { ...context, locale: "tr-TR" });
 assert.match(metro.html, /Glukhovsky|Глуховский/);
 
-// Open Library says 1900; Wikidata's first publication wins
-const atay = await slot.execute("tutunamayanlar kitap", { ...context, locale: "tr-TR" });
-assert.match(atay.html, /media-meta">197\d/);
+// Wikidata has no Italian description of it, so the card shows year and genre (P136). Open Library says 1900;
+// Wikidata's first publication wins.
+const atay = await slot.execute("tutunamayanlar kitap", { ...context, locale: "it" });
+assert.match(atay.html, /media-meta">197\d · [^<]*coscienza/);
 
 const none = await slot.execute("zzqxqzzqxq nothing here kitabı", context);
 assert.equal(none.html, "");
 
-console.log("ok");
+console.log("books selftest: ok");
+// The game lists still download in the background.
+process.exit(0);
