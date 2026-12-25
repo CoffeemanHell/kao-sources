@@ -33,7 +33,7 @@ const createCard = ({ id, label, lang }) => {
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-label", label);
 
-  // What the card shows until its points are here, and still shows if they never come.
+  // What the card shows if its points are late (style.css hides it for the first second) or never come.
   const text = document.createElement("p");
   text.textContent = label;
   const link = document.createElement("a");

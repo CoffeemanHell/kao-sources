@@ -125,6 +125,17 @@
     }
 }
 
+/* Unseen while its points are on their way, so the card opens in one piece; after a second it shows what it has. */
+.tosdr-card:has(> a) {
+    animation: tosdr-wait 1s step-end;
+}
+
+@keyframes tosdr-wait {
+    from {
+        visibility: hidden;
+    }
+}
+
 .tosdr-card p {
     margin: 0;
 }
