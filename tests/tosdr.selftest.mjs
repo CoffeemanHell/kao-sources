@@ -1,8 +1,8 @@
 // Run: bun run test:live  (two requests to the real ToS;DR API: one page of its list, one service)
 import assert from "node:assert/strict";
-import { createApi } from "../plugins/tosdr-badges/api.ts";
-import { toDetails } from "../plugins/tosdr-badges/details.ts";
-import { toIndex } from "../plugins/tosdr-badges/list.ts";
+import { createApi } from "../plugins/ToS;DR-Badges/tosdr-badges/api.ts";
+import { toDetails } from "../plugins/ToS;DR-Badges/tosdr-badges/details.ts";
+import { toIndex } from "../plugins/ToS;DR-Badges/tosdr-badges/list.ts";
 
 const get = createApi(fetch);
 

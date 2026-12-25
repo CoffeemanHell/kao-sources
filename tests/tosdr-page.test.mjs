@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import test, { after } from "node:test";
 
-const read = (name) => readFileSync(new URL(`../plugins/tosdr-badges/${name}`, import.meta.url), "utf8");
+const read = (name) => readFileSync(new URL(`../plugins/ToS;DR-Badges/tosdr-badges/${name}`, import.meta.url), "utf8");
 const [script, style] = [read("script.js"), read("style.css")];
 
 const inPlaywright = () => [...new Bun.Glob(".cache/ms-playwright/chromium_headless_shell-*/*/{chrome-headless-shell,headless_shell}").scanSync({ cwd: homedir(), dot: true, absolute: true })][0];
