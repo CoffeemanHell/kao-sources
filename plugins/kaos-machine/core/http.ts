@@ -36,7 +36,7 @@ export type HttpOptions = {
 const readResponse = async (response: Response, maxBytes: number, headOnly = false): Promise<HttpResponse> => {
   if (!response) throw new Error("empty response");
   if (headOnly) {
-    await response.body?.cancel?.().catch(() => {});
+    await response.body?.cancel?.().catch(() => { });
     const status = Number(response.status) || 0;
     return { status, ok: status >= 200 && status < 300, text: "" };
   }
@@ -132,7 +132,7 @@ const musicbrainzTurn = async (waitMs: number) => {
   musicbrainzNext = at + musicbrainzGap;
   if (at > now) await sleep(at - now);
   // Timers can wake together after a stall: the gap is checked against the last request actually sent.
-  for (;;) {
+  for (; ;) {
     const left = musicbrainzLastSent + musicbrainzGap - Date.now();
     // A 503 that came in while this request waited stops it too.
     if (musicbrainzPausedUntil > Date.now()) throw queued("musicbrainz paused after a 503");

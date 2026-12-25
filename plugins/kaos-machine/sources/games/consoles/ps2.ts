@@ -74,10 +74,10 @@ export const resolvePs2Card = async (id: string, fetcher: Fetch | null): Promise
     name: info.name || id,
     compat: state.settings.showCompatibility
       ? {
-          labelKey: "compatibilityPcsx2",
-          tone: PCSX2_TONES[Number(info.compat)] ?? "unknown",
-          url: "",
-        }
+        labelKey: "compatibilityPcsx2",
+        tone: PCSX2_TONES[Number(info.compat)] ?? "unknown",
+        url: "",
+      }
       : null,
     links: (wiki, emuWiki) => {
       const more = emuWiki || PCSX2_COMPAT_URL;

@@ -60,7 +60,7 @@ const save = async (name: string, text: string): Promise<void> => {
     await rename(partial, path);
   } catch (error) {
     debug(`disk store: could not write ${name}:`, error);
-    await rm(partial, { force: true }).catch(() => {});
+    await rm(partial, { force: true }).catch(() => { });
   }
 };
 

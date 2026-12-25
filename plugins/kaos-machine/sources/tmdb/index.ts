@@ -131,7 +131,7 @@ const booksBeside = (department: string): Tab["books"] => {
 const withPerson = async (s: Search, person: TmdbItem, famous: boolean): Promise<Found> => {
   // Beside the person's own requests: a slow person must not cost a film its card.
   const titlesTask = findTitles(s, famous);
-  titlesTask.catch(() => {});
+  titlesTask.catch(() => { });
   const info = await personDetails(person, s);
   const known = hasKnownTitle(info);
   const oscars = famous || known || s.intent ? await oscarsFor(info, s.until, s.fetch) : 0;

@@ -28,7 +28,7 @@ const keywordPattern = (list: string) => {
 
 const MEDIA_KEYWORDS = keywordPattern(
   "movie,movies,film,films,show,series,cast,actor,actress,director,season,episode,trailer,anime,manga,tv,imdb,tmdb,netflix,hulu," +
-    "streaming,watch,rating,review,screenplay,box office,boxoffice,filmography,remake,sequel,prequel,dubbed,subbed,ost,soundtrack",
+  "streaming,watch,rating,review,screenplay,box office,boxoffice,filmography,remake,sequel,prequel,dubbed,subbed,ost,soundtrack",
 );
 
 // Locales can load later, so a cached build counts the languages it saw.
