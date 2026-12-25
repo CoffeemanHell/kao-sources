@@ -28,6 +28,12 @@ export const sameWords = (a: string, b: string) => {
   return left !== "" && left === keyOf(words(b));
 };
 
+/** The same name, with or without its "The": "beatles" is The Beatles. */
+export const sameName = (a: string, b: string) => {
+  const [x, y] = [a, b].map((name) => name.trim().replace(/^the\s(?=\s*\S)/i, ""));
+  return sameWords(x, y);
+};
+
 // Questions and tasks, not titles; "How to Train Your Dragon", "Code Geass" and "Weather Report" are titles.
 // Several small patterns instead of one huge alternation.
 const QUESTIONS = [
