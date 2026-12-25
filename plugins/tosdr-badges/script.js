@@ -2,11 +2,8 @@
 const api = `${window.__DEGOOG_BASE_URL__ ?? ""}/api/plugin/${__PLUGIN_ID__}`;
 const list = document.getElementById("results-list");
 const RETRY_MS = 60_000;
-const GAP_PX = 6;
 // Ignores a mouse that only passes over an icon, and gives one time to cross the gap to the card.
 const HOVER_MS = 200;
-// About as tall as a card gets.
-const CARD_PX = 400;
 
 /** Host -> a promise of the answer it was asked in: a Map of host -> { id, grade, label } without the unrated ones. */
 const answers = new Map();
@@ -28,17 +25,7 @@ const ask = async (hosts) => {
 /** Whether the cards are behind the sites' icons, instead of behind badges. */
 const behindIcons = () => list.classList.contains("tosdr-icons");
 
-/** Opens below its badge, or above it when only that side has room. In page coordinates, so it scrolls with the row. */
-const place = (card, badge) => {
-  const { left, right, top, bottom } = badge.getBoundingClientRect();
-  const height = document.documentElement.clientHeight;
-  const above = height - bottom < CARD_PX && top > CARD_PX;
-  card.classList.toggle("tosdr-card-above", above);
-  card.style.setProperty("--tosdr-x", `${(behindIcons() ? left : right) + scrollX}px`);
-  card.style.setProperty("--tosdr-y", `${(above ? height - top - scrollY : bottom + scrollY) + GAP_PX}px`);
-};
-
-const createCard = (badge, { id, label }) => {
+const createCard = ({ id, label }) => {
   const card = document.createElement("div");
   card.className = "tosdr-card";
   card.popover = "auto";
@@ -65,9 +52,7 @@ const createCard = (badge, { id, label }) => {
     }
   };
   card.addEventListener("beforetoggle", (event) => {
-    if (event.newState !== "open") return;
-    place(card, badge);
-    request ??= load();
+    if (event.newState === "open") request ??= load();
   });
   return card;
 };
@@ -78,7 +63,8 @@ const openOnHover = (icon, card) => {
   const later = (open) => (event) => {
     if (event.pointerType !== "mouse") return;
     clearTimeout(timer);
-    timer = setTimeout(() => card.isConnected && card.togglePopover(open), HOVER_MS);
+    // Opened by a click, the card knows its icon and so its place.
+    timer = setTimeout(() => (open ? icon.click() : card.hidePopover()), HOVER_MS);
   };
   for (const element of [icon, card]) {
     element.addEventListener("pointerenter", later(true));
@@ -92,7 +78,7 @@ const addBadge = (cite, site) => {
   const badge = document.createElement("button");
   badge.type = "button";
   badge.setAttribute("aria-label", site.label);
-  const card = createCard(badge, site);
+  const card = createCard(site);
   if (behindIcons()) {
     badge.className = "tosdr-icon";
     card.classList.add("tosdr-card-icon");
@@ -135,7 +121,11 @@ const update = () => {
   for (const { cite, host } of rows) {
     answers.get(host).then((found) => {
       const site = found.get(host);
-      if (site && cite.isConnected && !cite.nextElementSibling?.matches(".tosdr-badge, .tosdr-icon")) addBadge(cite, site);
+      if (!site || !cite.isConnected || cite.nextElementSibling?.matches(".tosdr-badge, .tosdr-icon")) return;
+      // The badge of a row drawn again while its card is open: the card stays with it.
+      const kept = [...cards.keys()].find((badge) => !badge.isConnected && badge.ariaLabel === site.label);
+      if (kept) cite.after(kept);
+      else addBadge(cite, site);
     });
   }
 };

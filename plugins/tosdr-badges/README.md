@@ -10,6 +10,8 @@ Or keep the results as they are and open the card from the site's icon: point at
   language list is used, else English.
 - One setting, under Settings, Plugins: a badge at the right edge of each result (default), or the card behind the
   site's icon. With the icons nothing shows which sites have a grade.
+- Browsers before Chrome 129, Safari 26 or Firefox 147 show the card in the middle of the screen instead of beside the
+  badge. A browser without popovers (iOS 16) gets no badges.
 
 ## What leaves your server
 

@@ -84,17 +84,9 @@
     outline-offset: 2px;
 }
 
-/* script.js sets --tosdr-x and --tosdr-y to the badge's place on the page; both end at the same right edge,
-   or start at the same left edge when the badge is the site's icon. */
 .tosdr-card {
-    --tosdr-width: min(22rem, 100vw - 2rem);
-    --tosdr-left: max(1rem, var(--tosdr-x) - var(--tosdr-width));
-
-    position: absolute;
-    inset: var(--tosdr-y) auto auto var(--tosdr-left);
     box-sizing: border-box;
-    width: var(--tosdr-width);
-    margin: 0;
+    width: min(22rem, 100vw - 2rem);
     padding: 1rem;
     border: 1px solid var(--border);
     border-radius: 0.75rem;
@@ -104,17 +96,29 @@
     font-size: 0.875rem;
     line-height: 1.4;
     overflow-wrap: anywhere;
-    transform-origin: calc(var(--tosdr-x) - var(--tosdr-left)) top;
     transition: scale 160ms ease-out, opacity 160ms ease-out;
 }
 
-.tosdr-card-icon {
-    --tosdr-left: clamp(1rem, var(--tosdr-x), 100vw - var(--tosdr-width) - 1rem);
-}
+/* Below its badge, or above it when only that side has room; both end at the same right edge, or start at the
+   same left edge when the badge is the site's icon. Browsers without this show the card in the middle. */
+@supports (position-area: block-end span-inline-start) {
+    .tosdr-card {
+        position-area: block-end span-inline-start;
+        position-try-fallbacks: flip-block;
+        position-visibility: always;
+        margin: 0.375rem 0;
+        transform-origin: top right;
+    }
 
-.tosdr-card-above {
-    inset: auto auto var(--tosdr-y) var(--tosdr-left);
-    transform-origin: calc(var(--tosdr-x) - var(--tosdr-left)) bottom;
+    .tosdr-card-icon {
+        position-area: block-end span-inline-end;
+        transform-origin: top left;
+    }
+
+    /* Room for the points to come, so the card seldom changes sides once they are here. */
+    .tosdr-card:has(> a) {
+        margin-block-end: 20rem;
+    }
 }
 
 /* The badge grows into the card. */
