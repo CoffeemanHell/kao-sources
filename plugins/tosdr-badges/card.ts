@@ -2,7 +2,7 @@ import { type Details, TONES, type Tone } from "./details.ts";
 import type { Rated } from "./list.ts";
 import { type Lang, TEXT } from "./text.ts";
 
-const MARKS: Readonly<Record<Tone, string>> = { blocker: "×", bad: "−", good: "+" };
+const ICONS: Readonly<Record<Tone, string>> = { blocker: "⛔", bad: "👎", good: "👍" };
 
 export const esc = (value: string): string =>
   value
@@ -12,12 +12,11 @@ export const esc = (value: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 
-const mark = (tone: Tone, lang: Lang) =>
-  `<span class="tosdr-mark" data-tone="${tone}" role="img" title="${esc(TEXT[lang][tone])}">${MARKS[tone]}</span>`;
+const icon = (tone: Tone, lang: Lang) => `<span role="img" aria-label="${esc(TEXT[lang][tone])}">${ICONS[tone]}</span>`;
 
 const renderPoints = ({ points, counts }: Details, lang: Lang) => {
-  const items = points.map(({ title, tone }) => `<li>${mark(tone, lang)}<span>${esc(title)}</span></li>`);
-  const totals = TONES.map((tone) => `<span>${mark(tone, lang)} ${counts[tone]}</span>`);
+  const items = points.map(({ title, tone }) => `<li>${icon(tone, lang)}<span>${esc(title)}</span></li>`);
+  const totals = TONES.map((tone) => `<span>${icon(tone, lang)} ${counts[tone]}</span>`);
   return { list: `<ul class="tosdr-card-points">${items.join("")}</ul>`, totals: totals.join("") };
 };
 
