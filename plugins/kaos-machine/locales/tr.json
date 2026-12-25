@@ -101,6 +101,10 @@
         "label": "En az dinleyici",
         "description": "ListenBrainz dinleyici sayısı bundan az olan sanatçı ve albümleri gizler, böylece aynı adlı az bilinen kayıtlar çıkmaz. Şarkılar (sorguda \"müzik\" ya da \"şarkı\") ve Navidrome arşivinizdekiler bu kontrolü atlar. 0 hepsini gösterir."
       },
+      "listenbrainzToken": {
+        "label": "ListenBrainz anahtarı",
+        "description": "İsteğe bağlı. ListenBrainz bir sanatçının en çok dinlenen şarkılarını yalnız kullanıcılarına verir: anahtarınızla (https://listenbrainz.org/settings/ adresinde ücretsiz) sanatçı kartları bunları listeler. Yalnız sunucu tarafında okunur."
+      },
       "showLyrics": {
         "label": "Şarkı sözlerini göster",
         "description": "Şarkı kartlarında Navidrome, lrc.red ya da lrclib'den sözler."

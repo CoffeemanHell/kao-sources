@@ -101,6 +101,10 @@
         "label": "Ascoltatori minimi",
         "description": "Nasconde artisti e album con meno ascoltatori ListenBrainz di questo valore, così gli omonimi poco noti restano fuori. I brani (\"music\" o \"song\" nella ricerca) e tutto ciò che è nella tua libreria Navidrome saltano questo controllo. 0 mostra tutto."
       },
+      "listenbrainzToken": {
+        "label": "Token ListenBrainz",
+        "description": "Facoltativo. ListenBrainz dà i brani più ascoltati di un artista solo ai suoi utenti: con il tuo token (gratuito su https://listenbrainz.org/settings/) le schede degli artisti li elencano. Letto solo dal server."
+      },
       "showLyrics": {
         "label": "Mostra testi",
         "description": "Testi nelle schede dei brani, da Navidrome, lrc.red o lrclib."

@@ -33,6 +33,10 @@ export const MUSIC_SETTINGS: SettingField[] = [
     key: "minListeners", label: "Minimum listeners", type: "number", min: "0", default: String(DEFAULT_MIN_LISTENERS),
     description: "Hide artists and albums with fewer ListenBrainz listeners than this, so obscure namesakes stay out. Songs (\"music\" or \"song\" in the query) and anything in your Navidrome library skip this check. 0 shows everything.",
   },
+  {
+    key: "listenbrainzToken", label: "ListenBrainz token", type: "password", default: "", secret: true,
+    description: "Optional. ListenBrainz gives an artist's most played songs only to its users: with your token (free at https://listenbrainz.org/settings/) artist cards list them. Only read on the server.",
+  },
   { key: "showLyrics", label: "Show lyrics", type: "toggle", default: "true", description: "Lyrics on song cards, from Navidrome, lrc.red or lrclib." },
   { key: "navidromeUrl", label: "Navidrome URL", type: "text", default: "", placeholder: "https://music.example.com", description: "Optional. Your Navidrome (or any Subsonic) server; its tags win over MusicBrainz. Only read on the server: visitors never see the address." },
   { key: "navidromeUser", label: "Navidrome user", type: "text", default: "" },

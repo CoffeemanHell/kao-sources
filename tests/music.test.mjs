@@ -157,6 +157,14 @@ const musicStub = ({ busy = false, users = {}, lrc = null, lrclib = null } = {})
   return { fetcher, log };
 };
 
+/** The stub's ListenBrainz, asking for a user token for an artist's top songs as the real one does since August 2026. */
+const wantingToken = (stub, sent = []) => async (url, init) => {
+  if (!String(url).includes("/top-recordings-for-artist/")) return stub(url, init);
+  const token = init.headers.Authorization;
+  sent.push(token);
+  return token === "Token lb-token" ? stub(url, init) : json({ code: 401, error: "you need to provide an Auth token for this endpoint" }, 401);
+};
+
 const freshMusic = (settings = {}) => {
   // The gap and the pause themselves are tested in core.test.mjs.
   resetMusicbrainzGate(0, 0);
@@ -538,6 +546,43 @@ test("review fixes: a Navidrome album id beats a title match on an earlier names
     : base.fetcher(url, init);
   const [album] = await music.tabs(query("ok computer"), { fetch: both({ fetcher: groups }, { fetcher: ndRelease }), signProxyUrl: signed });
   assert.equal(album.ref.id, second);
+});
+
+test("the most played songs need the owner's ListenBrainz token, which goes nowhere else", async () => {
+  const card = async (settings) => {
+    freshMusic({ minListeners: "0", ...settings });
+    const { fetcher } = musicStub();
+    const sent = [];
+    const others = [];
+    const asking = wantingToken(fetcher, sent);
+    const fetch = (url, init) => {
+      if (!String(url).includes("/top-recordings-for-artist/")) others.push(init?.headers?.Authorization);
+      return asking(url, init);
+    };
+    const tabs = await music.tabs(query("radiohead"), { fetch, signProxyUrl: signed });
+    assert.ok(others.length && others.every((token) => token === undefined), "only the address that asks for it gets the token");
+    return { html: tabs.find((tab) => tab.ref.type === "artist").html, sent };
+  };
+  const without = await card({});
+  assert.doesNotMatch(without.html, /music\.popular/);
+  assert.deepEqual(without.sent, [undefined]);
+  const token = await card({ listenbrainzToken: " lb-token " });
+  assert.match(token.html, /music\.popular[\s\S]*Karma Police/);
+  assert.deepEqual(token.sent, ["Token lb-token"]);
+  assert.doesNotMatch(token.html, /lb-token/);
+});
+
+test("a new ListenBrainz token is used at once, not after the refusal's ten minutes", async () => {
+  freshMusic();
+  const fetcher = wantingToken(musicStub().fetcher);
+  assert.deepEqual(await topRecordings(RADIOHEAD, fetcher), []);
+  configureMusic({ listenbrainzToken: "lb-token" });
+  assert.equal((await topRecordings(RADIOHEAD, fetcher)).length, 2);
+  for (const unusable of ["lb\ntoken", "lb-tokğn", 5]) {
+    configureMusic({ listenbrainzToken: unusable });
+    assert.equal(musicState.listenbrainzToken, "", "a header cannot carry it");
+  }
+  configureMusic({});
 });
 
 test("review fixes: a listener count that vanished between check and load is asked for, not guessed", async () => {
@@ -987,6 +1032,16 @@ test("song search: Wikidata's best-known song names the original artist, though 
   const [stub] = await music.tabs(query("music imagine"), { fetch: make(true), signProxyUrl: signed });
   assert.match(stub.html, /John Lennon/, "a busy MusicBrainz still leaves Wikidata's artist on the card");
 
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const oneSearch = async (url, init) => {
+    const q = String(url).includes("/ws/2/recording?") ? new URL(url).searchParams.get("query") : "";
+    if (q.includes(`arid:${LENNON}`)) return new Response("busy", { status: 503 });
+    return q ? new Response(JSON.stringify({ recordings: [rec("single", "John Lennon", LENNON, "1975")] })) : make(false)(url, init);
+  };
+  const [single] = await music.tabs(query("music imagine"), { fetch: oneSearch, signProxyUrl: signed });
+  assert.equal(single.ref.id, "single", "that artist's own single beats a card with the artist alone");
+
   // Wikidata's search says "too busy" now and then, with status 200.
   const refusing = (times) => async (url, init) =>
     (new URL(String(url)).searchParams.get("search") === "imagine" && times-- > 0
@@ -1024,7 +1079,10 @@ test("a music word that is part of the name stays in the search", async () => {
   let wikiUp = true;
   const fetch = async (url) => {
     const u = String(url);
-    if (isWikidata(u)) return wikiUp ? wiki(u) : new Response("", { status: 503 });
+    if (isWikidata(u)) {
+      await Bun.sleep(20);
+      return wikiUp ? wiki(u) : new Response("", { status: 503 });
+    }
     const asked = (new URL(u).searchParams.get("query") ?? "").toLowerCase();
     const answer = (body) => new Response(JSON.stringify(body));
     if (u.includes("/ws/2/artist?")) return answer({ artists: asked.includes("roxy music") ? [{ id: ROXY, name: "Roxy Music", tags: [{ name: "rock", count: 1 }] }] : [] });
