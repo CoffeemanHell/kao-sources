@@ -75,7 +75,7 @@ export const slot = {
 
   trigger: () => true,
 
-  async execute(_query: string, { nojs, locale, results = [] }: SlotCtx) {
+  execute(_query: string, { nojs, locale, results = [] }: SlotCtx) {
     if (!nojs) return { html: "" };
     const sites = results.map(({ url }) => plugin?.list.find(URL.parse(url)?.hostname ?? "")).filter(isRated);
     return { title: "ToS;DR", html: renderList([...new Set(sites)], pickLanguage(locale ?? null)) };
