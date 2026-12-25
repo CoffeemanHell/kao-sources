@@ -21,10 +21,20 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 10 * 60 * 1000;
 // 21 pages today; a wrong page count from the API cannot keep the download going for ever.
 const MAX_PAGES = 100;
+// The longest name DNS allows. The lookup's cost grows with the square of the length.
+const MAX_HOST = 253;
+/**
+ * Every name under these is somebody else's site, which the grade says nothing about: the entries of ToS;DR's list
+ * (December 2026) that are on the Public Suffix List and turn up in searches.
+ */
+const SHARED = new Set([
+  "blogspot.com", "codeberg.page", "csb.app", "fly.dev", "gitbook.io", "github.io", "gob.mx", "gov.uk", "herokuapp.com",
+  "myshopify.com", "nhs.uk", "notion.site", "pages.dev", "pythonanywhere.com", "readthedocs.io", "repl.co", "vercel.app",
+]);
 
 /** "https://www.Reddit.com/" → "reddit.com"; null for what is no host (curators' typos) or names a path or port. */
 const hostOf = (value: string): string | null => {
-  if (!value.includes(".")) return null;
+  if (value.length > MAX_HOST || !value.includes(".")) return null;
   const url = URL.parse(value.includes("://") ? value : `https://${value}`);
   if (!url || url.port || url.pathname !== "/") return null;
   return url.hostname.replace(/\.$/, "").replace(/^www\./, "");
@@ -52,8 +62,9 @@ export const toIndex = (services: RawService[]): Map<string, Site> => {
 export const findSite = (index: Map<string, Site>, host: string): Site | null => {
   const labels = hostOf(host)?.split(".") ?? [];
   for (let i = 0; i < labels.length; i++) {
-    const site = index.get(labels.slice(i).join("."));
-    if (site) return site;
+    const name = labels.slice(i).join(".");
+    const site = index.get(name);
+    if (site) return i && SHARED.has(name) ? null : site;
   }
   return null;
 };
@@ -121,6 +132,7 @@ export const createList = ({ get, file, now = Date.now }: { get: Get; file: stri
         .finally(() => (running = null));
       return running;
     },
+    ready: () => index.size > 0,
     find: (host: string) => findSite(index, host),
     byId: (id: number) => sites.get(id) ?? null,
   };

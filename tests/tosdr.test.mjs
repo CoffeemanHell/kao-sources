@@ -37,6 +37,16 @@ test("the nearest listed host gives the grade", () => {
   assert.equal(findSite(index, "fiber.google.com").grade, null);
   assert.equal(findSite(index, "WWW.reddit.com.").id, 4);
   assert.equal(findSite(index, "notreddit.com"), null);
+  // Longer than any host: the lookup would freeze the server on a very long one.
+  assert.equal(findSite(index, `${"a.".repeat(200)}reddit.com`), null);
+});
+
+test("somebody else's site under a shared domain has no grade of its host", () => {
+  const index = toIndex([raw(1, "GOV.UK", "D", ["gov.uk"]), raw(2, "GitHub", "D", ["github.io"]), raw(3, "Bristol", "B", ["bristol.gov.uk"])]);
+  assert.equal(findSite(index, "www.gov.uk").name, "GOV.UK");
+  assert.equal(findSite(index, "www.bristol.gov.uk").name, "Bristol");
+  assert.equal(findSite(index, "leeds.gov.uk"), null);
+  assert.equal(findSite(index, "someone.github.io"), null);
 });
 
 test("entries that are no host are skipped", () => {
@@ -197,7 +207,7 @@ const started = async ({ stored = true, detailStatus = 200, gate } = {}) => {
   const entries = new Map();
   const useCache = () => ({ get: async (key) => entries.get(key) ?? null, set: async (key, value) => entries.set(key, value) });
   const mod = await fresh();
-  await mod.interceptor.init({ dir: join(root, "plugins", "tosdr-badges"), fetch, useCache }, 0);
+  await mod.slot.init({ dir: join(root, "plugins", "tosdr-badges"), fetch, useCache }, 0);
   return { mod, urls };
 };
 
@@ -206,32 +216,44 @@ const call = (mod, method, path, { body, lang } = {}) =>
     .handler(new Request(`http://localhost${path}`, { method, body, headers: lang ? { "accept-language": lang } : {} }), {});
 const grades = async (mod, body, lang) => (await call(mod, "post", "/grades", { body, lang })).json();
 
-test("not started: no grades, no card, no error, and the search is untouched", async () => {
+test("not started: the page is told to ask again, no card, no error", async () => {
   const mod = await fresh();
-  assert.deepEqual(await grades(mod, "reddit.com"), {});
+  assert.equal((await call(mod, "post", "/grades", { body: "reddit.com" })).status, 503);
   assert.equal((await call(mod, "get", "/card?id=194")).status, 404);
-  assert.deepEqual(await mod.interceptor.intercept("reddit"), { query: "reddit" });
+  assert.equal((await mod.slot.execute("reddit", { nojs: true, results: [{ url: "https://reddit.com/" }] })).html, "");
 });
 
 test("a first start does not wait for the list; grades come once it is there", async () => {
   let open;
   const { mod } = await started({ stored: false, gate: new Promise((resolve) => (open = resolve)) });
-  assert.deepEqual(await grades(mod, "reddit.com"), {});
+  const ask = () => call(mod, "post", "/grades", { body: "reddit.com" });
+  assert.equal((await ask()).status, 503);
   open();
-  let found = {};
-  for (let i = 0; i < 100 && !found["reddit.com"]; i++) {
+  let res;
+  for (let i = 0; i < 100 && !res?.ok; i++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
-    found = await grades(mod, "reddit.com");
+    res = await ask();
   }
-  assert.equal(found["reddit.com"].grade, "D");
+  assert.equal((await res.json())["reddit.com"].grade, "D");
 });
 
 test("grades answer only rated sites, in the visitor's language", async () => {
   const { mod, urls } = await started();
   assert.deepEqual(await grades(mod, "www.reddit.com\nunknown.example\nfiber.google.com\n__proto__\n", "de"), {
-    "www.reddit.com": { id: 194, grade: "D", label: "Reddit: ToS;DR-Note D" },
+    "www.reddit.com": { id: 194, grade: "D", label: "Reddit: ToS;DR-Note D", lang: "de" },
   });
   assert.deepEqual(await grades(mod, `${"a.example\n".repeat(200)}reddit.com`), {});
+  assert.deepEqual(urls, []);
+});
+
+test("the page without JavaScript lists each graded site once; other pages get nothing", async () => {
+  const { mod, urls } = await started();
+  const results = ["https://www.reddit.com/r/a", "https://old.reddit.com/", "https://fiber.google.com/", "not a url"].map((url) => ({ url }));
+  const { html } = await mod.slot.execute("x", { nojs: true, locale: "de-DE", results });
+  assert.equal(html.match(/<li>/g).length, 1);
+  assert.ok(html.includes('href="https://tosdr.org/en/service/194"') && html.includes("Reddit: ToS;DR-Note D") && html.includes(esc(TEXT.de.D)));
+  assert.equal((await mod.slot.execute("x", { locale: "de-DE", results })).html, "");
+  assert.equal((await mod.slot.execute("x", { nojs: true, results: [{ url: "https://unknown.example/" }] })).html, "");
   assert.deepEqual(urls, []);
 });
 
@@ -239,14 +261,14 @@ test("the page gets the view set in the settings, and badges for anything else",
   const mod = await fresh();
   const view = async () => (await call(mod, "get", "/view")).text();
   assert.equal(await view(), "badge");
-  const [field] = mod.interceptor.settingsSchema;
+  const [field] = mod.slot.settingsSchema;
   assert.equal(field.default, "badge");
   assert.equal(field.optionLabels.length, field.options.length);
   for (const option of field.options) {
-    mod.interceptor.configure({ [field.key]: option });
+    mod.slot.configure({ [field.key]: option });
     assert.equal(await view(), option);
   }
-  mod.interceptor.configure({ [field.key]: "<b>" });
+  mod.slot.configure({ [field.key]: "<b>" });
   assert.equal(await view(), "badge");
 });
 

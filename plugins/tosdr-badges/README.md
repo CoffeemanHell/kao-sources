@@ -4,7 +4,8 @@ Shows a site's [ToS;DR](https://tosdr.org/en) grade (A to E) next to its address
 Click the badge and it grows into a card with the most important points of the site's terms, worst first.
 Or keep the results as they are and open the card from the site's icon: point at it, or tap it on a phone.
 
-- A site ToS;DR has not graded gets no badge. A subdomain without an entry of its own has its parent's grade.
+- A site ToS;DR has not graded gets no badge. A subdomain without an entry of its own has its parent's grade,
+  except where every name is somebody else's site (`gov.uk`, `github.io` and the like).
 - The card says when ToS;DR has not fully reviewed the site: that grade may still change.
 - Languages: the ones ToS;DR has, English, German, French, Spanish and Dutch. The first of these in the browser's
   language list is used, else English.
@@ -12,6 +13,8 @@ Or keep the results as they are and open the card from the site's icon: point at
   site's icon. With the icons nothing shows which sites have a grade.
 - Browsers before Chrome 129, Safari 26 or Firefox 147 show the card in the middle of the screen instead of beside the
   badge. A browser without popovers (iOS 16) gets no badges.
+- Without JavaScript: degoog's `/nojs` page (off by default in degoog) lists the graded sites of the results in its
+  sidebar, each with a link to ToS;DR.
 
 ## What leaves your server
 

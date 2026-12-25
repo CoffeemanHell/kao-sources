@@ -1,12 +1,13 @@
 import { join } from "node:path";
 import { createApi, type Fetch, GAP_MS, type Get } from "./api.ts";
-import { renderCard } from "./card.ts";
+import { renderCard, renderList } from "./card.ts";
 import { type Details, toDetails } from "./details.ts";
 import { createList, type Rated, type Site } from "./list.ts";
 import { label, type Lang, pickLanguage } from "./text.ts";
 
 type Cache = { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<unknown> };
 type InitCtx = { dir: string; fetch?: Fetch; useCache: (namespace: string, ttlMs: number) => Cache };
+type SlotCtx = { nojs?: boolean; locale?: string; results?: { url: string }[] };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_HOSTS = 200;
@@ -35,10 +36,16 @@ const detailsOf = async (id: number, lang: Lang): Promise<Details | null> => {
   }
 };
 
-/** Leaves every search as it is: it is here so degoog loads the plugin's script and lists it under Plugins. */
-export const interceptor = {
+/**
+ * With JavaScript the script draws the badges and this slot stays empty; without it the slot lists the graded sites.
+ * It is also why degoog loads the script and shows the setting.
+ */
+export const slot = {
   isClientExposed: false,
   name: "ToS;DR badges",
+  position: "knowledge-panel",
+  supportsNojs: true,
+  waitForResults: true,
   description: "Shows a site's ToS;DR grade (A-E) next to search results; click it for the most important points of its terms.",
 
   settingsSchema: [
@@ -66,8 +73,12 @@ export const interceptor = {
     void list.refreshIfStale();
   },
 
-  intercept(query: string) {
-    return { query };
+  trigger: () => true,
+
+  async execute(_query: string, { nojs, locale, results = [] }: SlotCtx) {
+    if (!nojs) return { html: "" };
+    const sites = results.map(({ url }) => plugin?.list.find(URL.parse(url)?.hostname ?? "")).filter(isRated);
+    return { title: "ToS;DR", html: renderList([...new Set(sites)], pickLanguage(locale ?? null)) };
   },
 };
 
@@ -82,12 +93,15 @@ export const routes = [
     method: "post",
     path: "/grades",
     async handler(req: Request) {
+      void plugin?.list.refreshIfStale();
+      // The page asks again later.
+      if (!plugin?.list.ready()) return new Response(null, { status: 503 });
+      const { list } = plugin;
       const lang = pickLanguage(req.headers.get("accept-language"));
       const hosts = (await req.text()).split("\n", MAX_HOSTS);
-      void plugin?.list.refreshIfStale();
       const found = hosts.flatMap((host) => {
-        const site = plugin?.list.find(host);
-        return isRated(site) ? [[host, { id: site.id, grade: site.grade, label: label(site, lang) }]] : [];
+        const site = list.find(host);
+        return isRated(site) ? [[host, { id: site.id, grade: site.grade, label: label(site, lang), lang }]] : [];
       });
       return Response.json(Object.fromEntries(found));
     },

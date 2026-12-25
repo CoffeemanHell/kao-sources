@@ -5,7 +5,7 @@ const RETRY_MS = 60_000;
 // Ignores a mouse that only passes over an icon, and gives one time to cross the gap to the card.
 const HOVER_MS = 200;
 
-/** Host -> a promise of the answer it was asked in: a Map of host -> { id, grade, label } without the unrated ones. */
+/** Host -> a promise of the answer it was asked in: a Map of host -> { id, grade, label, lang } without the unrated ones. */
 const answers = new Map();
 /** Badge -> its card. */
 const cards = new Map();
@@ -25,10 +25,11 @@ const ask = async (hosts) => {
 /** Whether the cards are behind the sites' icons, instead of behind badges. */
 const behindIcons = () => list.classList.contains("tosdr-icons");
 
-const createCard = ({ id, label }) => {
+const createCard = ({ id, label, lang }) => {
   const card = document.createElement("div");
   card.className = "tosdr-card";
   card.popover = "auto";
+  card.lang = lang;
   card.setAttribute("role", "dialog");
   card.setAttribute("aria-label", label);
 
@@ -44,7 +45,10 @@ const createCard = ({ id, label }) => {
     try {
       const res = await fetch(`${api}/card?id=${id}`);
       if (!res.ok) throw new Error(`card ${res.status}`);
-      card.innerHTML = await res.text();
+      const html = await res.text();
+      const focused = card.contains(document.activeElement);
+      card.innerHTML = html;
+      if (focused) card.querySelector("a").focus();
       // Without points ToS;DR did not answer: the next opening asks again.
       if (!card.querySelector(".tosdr-card-points")) request = null;
     } catch {
@@ -77,6 +81,7 @@ const addBadge = (cite, site) => {
   if (behindIcons() && !cite.previousElementSibling) return;
   const badge = document.createElement("button");
   badge.type = "button";
+  badge.lang = site.lang;
   badge.setAttribute("aria-label", site.label);
   const card = createCard(site);
   if (behindIcons()) {

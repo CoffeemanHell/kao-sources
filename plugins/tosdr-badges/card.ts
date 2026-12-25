@@ -1,6 +1,6 @@
 import { type Details, TONES, type Tone } from "./details.ts";
 import type { Rated } from "./list.ts";
-import { type Lang, TEXT } from "./text.ts";
+import { label, type Lang, TEXT } from "./text.ts";
 
 const ICONS: Readonly<Record<Tone, string>> = { blocker: "⛔", bad: "👎", good: "👍" };
 
@@ -13,6 +13,8 @@ export const esc = (value: string): string =>
     .replaceAll("'", "&#39;");
 
 const icon = (tone: Tone, lang: Lang) => `<span role="img" aria-label="${esc(TEXT[lang][tone])}">${ICONS[tone]}</span>`;
+
+const serviceUrl = ({ id }: Rated) => `https://tosdr.org/en/service/${id}`;
 
 const renderPoints = ({ points, counts }: Details, lang: Lang) => {
   const items = points.map(({ title, tone }) => `<li>${icon(tone, lang)}<span>${esc(title)}</span></li>`);
@@ -30,6 +32,12 @@ export const renderCard = (site: Rated, details: Details | null, lang: Lang): st
 <div class="tosdr-card-head"><span class="tosdr-grade" data-grade="${site.grade}">${site.grade}</span><p><strong>${esc(site.name)}</strong><br>${esc(text[site.grade])}</p></div>
 ${site.reviewed ? "" : `<p class="tosdr-card-note">${esc(text.unreviewed)}</p>`}
 ${list}
-<p class="tosdr-card-foot">${totals}<a href="https://tosdr.org/en/service/${site.id}" target="_blank" rel="noopener noreferrer">${esc(text.more)} <span aria-hidden="true">↗</span></a></p>
+<p class="tosdr-card-foot">${totals}<a href="${serviceUrl(site)}" target="_blank" rel="noopener noreferrer">${esc(text.more)} <span aria-hidden="true">↗</span></a></p>
 </div>`;
+};
+
+/** The graded sites of a results page without JavaScript; "" when there are none. */
+export const renderList = (sites: Rated[], lang: Lang): string => {
+  const items = sites.map((site) => `<li><a href="${serviceUrl(site)}">${esc(label(site, lang))}</a><br>${esc(TEXT[lang][site.grade])}</li>`);
+  return items.length ? `<ul lang="${lang}">${items.join("")}</ul>` : "";
 };
