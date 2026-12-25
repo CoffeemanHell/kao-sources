@@ -1,4 +1,4 @@
-# ToS;DR badges
+# ToS;DR-Badges
 
 Shows a site's [ToS;DR](https://tosdr.org/en) grade (A to E) next to its address in degoog's search results.
 Click the badge to open a card with the most important points of the site's terms, worst first.

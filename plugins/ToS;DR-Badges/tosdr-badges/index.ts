@@ -42,7 +42,7 @@ const detailsOf = async (id: number, lang: Lang): Promise<Details | null> => {
  */
 export const slot = {
   isClientExposed: false,
-  name: "ToS;DR badges",
+  name: "ToS;DR-Badges",
   position: "knowledge-panel",
   supportsNojs: true,
   waitForResults: true,

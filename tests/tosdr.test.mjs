@@ -4,11 +4,11 @@ import test from "node:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApi } from "../plugins/tosdr-badges/api.ts";
-import { esc, renderCard } from "../plugins/tosdr-badges/card.ts";
-import { toDetails } from "../plugins/tosdr-badges/details.ts";
-import { createList, findSite, toIndex } from "../plugins/tosdr-badges/list.ts";
-import { label, pickLanguage, TEXT } from "../plugins/tosdr-badges/text.ts";
+import { createApi } from "../plugins/ToS;DR-Badges/tosdr-badges/api.ts";
+import { esc, renderCard } from "../plugins/ToS;DR-Badges/tosdr-badges/card.ts";
+import { toDetails } from "../plugins/ToS;DR-Badges/tosdr-badges/details.ts";
+import { createList, findSite, toIndex } from "../plugins/ToS;DR-Badges/tosdr-badges/list.ts";
+import { label, pickLanguage, TEXT } from "../plugins/ToS;DR-Badges/tosdr-badges/text.ts";
 
 const raw = (id, name, rating, urls, extra = {}) =>
   ({ id, name, rating, urls, is_comprehensively_reviewed: true, updated_at: "2026-01-01T00:00:00", ...extra });
@@ -207,7 +207,7 @@ test("a card without details keeps grade and link", () => {
 
 let loaded = 0;
 /** The plugin as degoog loads it, with its own state. */
-const fresh = () => import(`../plugins/tosdr-badges/index.ts?${++loaded}`);
+const fresh = () => import(`../plugins/ToS;DR-Badges/tosdr-badges/index.ts?${++loaded}`);
 
 const SERVICES = [raw(194, "Reddit", "D", ["reddit.com"]), raw(495, "Google Fiber", "N/A", ["fiber.google.com"])];
 
