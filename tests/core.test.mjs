@@ -1,14 +1,15 @@
 // Run: bun run test
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile, utimes } from "node:fs/promises";
+import { readFile, unlink, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { inspect } from "node:util";
 import { entities, searchItems } from "../plugins/kaos-machine/core/wikidata.ts";
 import { esc, fill } from "../plugins/kaos-machine/core/html.ts";
 import { renderTabs } from "../plugins/kaos-machine/core/tabs.ts";
-import { similarity } from "../plugins/kaos-machine/core/match.ts";
+import { sameWords, similarity } from "../plugins/kaos-machine/core/match.ts";
+import { slot } from "../plugins/kaos-machine/index.ts";
 import { createCache } from "../plugins/kaos-machine/core/cache.ts";
 import { forgetHostFailures, getJson, MUSICBRAINZ_GAP_MS, resetMusicbrainzGate, USER_AGENT } from "../plugins/kaos-machine/core/http.ts";
 
@@ -38,6 +39,26 @@ test("similarity folds case and accents, weights are per caller", () => {
   assert.equal(similarity("", "x"), 0);
   assert.equal(similarity("a b", "a b c d", { exact: 1, prefix: 0.5, partialMax: 1 }), 0.5);
   assert.equal(similarity("a b c d e", "a b c d x", { exact: 1, prefix: 0.9, partialMax: 0.7 }), 0.7);
+});
+
+test("a name typed without its marks is the same name", () => {
+  for (const [typed, name] of [
+    ["oceans eleven", "Ocean's Eleven"], ["destinys child", "Destiny’s Child"], ["acdc", "AC/DC"], ["spiderman", "Spider-Man"],
+    ["deadpool and wolverine", "Deadpool & Wolverine"], ["deadpool wolverine", "Deadpool & Wolverine"],
+    ["guns n roses", "Guns N’ Roses"], ["guns and roses", "Guns N' Roses"],
+  ]) {
+    assert.ok(sameWords(typed, name), `${typed} is ${name}`);
+    assert.equal(similarity(typed, name), 1, typed);
+  }
+  for (const [a, b] of [["", ""], ["'", "'"], ["&", "&"], ["and", "&"], ["war", "war and peace"]]) assert.ok(!sameWords(a, b), `${a} / ${b}`);
+});
+
+test("a very long search is refused before any pattern reads it", () => {
+  slot.configure({});
+  assert.ok(slot.trigger("elden ring"));
+  const start = performance.now();
+  assert.equal(slot.trigger(`a${" ".repeat(100_000)}b`), false);
+  assert.ok(performance.now() - start < 100);
 });
 
 const store = () => {
@@ -93,7 +114,8 @@ test("getJson: 404 is nothing found, other bad statuses and oversized bodies rej
 test("books weights split on apostrophes like the old book matcher", async () => {
   const { BOOK_WEIGHTS } = await import("../plugins/kaos-machine/sources/books/openlibrary.ts");
   assert.equal(similarity("alice s adventures in wonderland", "Alice's Adventures in Wonderland", BOOK_WEIGHTS), 1);
-  assert.ok(similarity("alice s adventures in wonderland", "Alice's Adventures in Wonderland") < 1, "TMDB-style default keeps apostrophes");
+  assert.equal(similarity("alice adventures", "Alice's Adventures in Wonderland", BOOK_WEIGHTS), 0.4, "Alice and s are two words");
+  assert.equal(similarity("alice adventures", "Alice's Adventures in Wonderland"), 0.25, "TMDB-style default keeps apostrophes");
 });
 
 test("one browser-language setting drives every source's language and labels", async () => {
@@ -501,6 +523,42 @@ test("a downloaded list is kept on disk: after a restart it loads without the ne
   db.reset(); // a restart: memory is gone, the disk is not
   const offline = async () => { throw new Error("no network"); };
   assert.deepEqual(await db.load(offline), ["a", "b"]);
+});
+
+test("a shared list missing on disk comes from degoog's cache, which is not asked for one that is there", async () => {
+  const { createRemoteDb, clearCaches } = await import("../plugins/kaos-machine/sources/games/util/remote-db.ts");
+  const { storedPath } = await import("../plugins/kaos-machine/core/disk-store.ts");
+  await clearCaches();
+  const kept = new Map();
+  let asked = 0;
+  slot.init({ template: "{{content}}", useCache: () => ({ get: async (key) => (asked++, kept.get(key) ?? null), set: async (key, value) => void kept.set(key, value) }) });
+  const db = createRemoteDb({ name: "shared-test", urls: ["https://example.test/list.txt"], parse: (t) => t.split("\n"), empty: () => [], shared: true });
+  const offline = async () => { throw new Error("no network"); };
+  assert.deepEqual(await db.load(async () => new Response("a\nb")), ["a", "b"]);
+  asked = 0;
+  db.reset();
+  assert.deepEqual(await db.load(offline), ["a", "b"]);
+  assert.equal(asked, 0, "the copy on disk is a day's");
+  await unlink(storedPath("shared-test"));
+  db.reset();
+  assert.deepEqual(await db.load(offline), ["a", "b"], "another degoog downloaded it");
+  slot.init({ template: "{{content}}" });
+  await clearCaches();
+});
+
+test("a game answer is kept for its whole time, an empty one too, one that is not whole as briefly as an error", async () => {
+  const { cached, clearStores } = await import("../plugins/kaos-machine/sources/games/util/cache.ts");
+  const kept = new Map();
+  await clearStores();
+  slot.init({ template: "{{content}}", useCache: () => ({ get: async () => null, set: async (key, { freshUntil }) => void kept.set(key, Math.round((freshUntil - Date.now()) / 1000)) }) });
+  const ttl = { hit: 3_000_000, miss: 200_000, error: 10_000 };
+  await cached("ttl-test", "found", async () => "x", ttl);
+  await cached("ttl-test", "empty", async () => [], ttl);
+  await cached("ttl-test", "nothing", async () => null, ttl);
+  await cached("ttl-test", "partial", async () => "x", ttl, () => false);
+  assert.deepEqual(Object.fromEntries(["found", "empty", "nothing", "partial"].map((key) => [key, kept.get(key)])), { found: 3000, empty: 3000, nothing: 200, partial: 10 });
+  slot.init({ template: "{{content}}" });
+  await clearStores();
 });
 
 test("a day-old list answers at once while the new one is downloaded, and stays when that fails", async () => {

@@ -1,6 +1,6 @@
 export type Weights = { exact: number; prefix: number; partialMax: number; separators?: RegExp };
 
-export const DEFAULT_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 1 };
+const DEFAULT_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 1 };
 
 const SEPARATORS = /[^\p{L}\p{N}\p{S}'#]+/u;
 
@@ -14,10 +14,24 @@ export const words = (s: string, separators = SEPARATORS): string[] =>
     .split(separators)
     .filter(Boolean);
 
+const AND = /^(?:and|'?n'?)$/;
+
+/**
+ * Words as one text to compare. "&" is a separator, so an "and" (or "n'") between two words goes too; spaces and
+ * apostrophes go as people leave them out: "acdc" is "AC/DC", "oceans eleven" is "Ocean's Eleven".
+ */
+const keyOf = (list: string[]) => list.filter((w, i) => i === 0 || i === list.length - 1 || !AND.test(w)).join("").replaceAll("'", "");
+
 /** The same words in the same order, case, accents and punctuation aside; never true for empty text. */
 export const sameWords = (a: string, b: string) => {
-  const left = words(a).join(" ");
-  return left !== "" && left === words(b).join(" ");
+  const left = keyOf(words(a));
+  return left !== "" && left === keyOf(words(b));
+};
+
+/** The same name, with or without its "The": "beatles" is The Beatles. */
+export const sameName = (a: string, b: string) => {
+  const [x, y] = [a, b].map((name) => name.trim().replace(/^the\s(?=\s*\S)/i, ""));
+  return sameWords(x, y);
 };
 
 // Questions and tasks, not titles; "How to Train Your Dragon", "Code Geass" and "Weather Report" are titles.
@@ -42,7 +56,7 @@ export const similarity = (a: string, b: string, w: Weights = DEFAULT_WEIGHTS): 
   const q = words(a, w.separators);
   const t = words(b, w.separators);
   if (!q.length || !t.length) return 0;
-  if (q.join(" ") === t.join(" ")) return w.exact;
+  if (keyOf(q) === keyOf(t)) return w.exact;
   if (startsWith(t, q) || startsWith(q, t)) return w.prefix;
   const common = [...new Set(q)].filter((x) => t.includes(x)).length;
   return Math.min(common / Math.max(q.length, t.length), w.partialMax);

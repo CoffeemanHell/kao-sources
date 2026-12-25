@@ -81,6 +81,31 @@ test("a page that fails part way keeps the whole list that was there", async () 
   }
 });
 
+test("a list that failed part way is not read from its first page again minutes later", async () => {
+  resetItch();
+  await clearStored();
+  let requests = 0;
+  const down = async () => {
+    requests++;
+    return new Response("busy", { status: 503 });
+  };
+  const realNow = Date.now;
+  const searchAfter = async (minutes) => {
+    Date.now = () => realNow() + minutes * 60_000;
+    await itchIndex(down);
+    await itchDownloaded();
+    return requests;
+  };
+  try {
+    assert.equal(await searchAfter(0), 1);
+    assert.equal(await searchAfter(60), 1);
+    assert.equal(await searchAfter(4 * 60), 2, "some hours later it is");
+  } finally {
+    Date.now = realNow;
+    resetItch();
+  }
+});
+
 test("an itch.io author is the same maker as a store's developer only when the names agree", () => {
   assert.ok(sameMaker("Maddy Makes Games", ["Maddy Makes Games Inc."]));
   assert.ok(sameMaker("Coolom Games", ["CoolomGames"]));

@@ -35,3 +35,5 @@ consoles.forEach(([query, ...patterns], i) => {
 });
 
 console.log("games selftest: ok");
+// The itch.io list still downloads in the background, for minutes.
+process.exit(0);

@@ -40,7 +40,7 @@ export type TmdbTranslations = {
   }[];
 };
 
-export type TmdbSeason = {
+type TmdbSeason = {
   season_number?: number;
   episode_count?: number;
   air_date?: string;

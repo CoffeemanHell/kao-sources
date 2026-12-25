@@ -55,7 +55,7 @@ export const parseGameIndex = (text: unknown) => {
   return db;
 };
 
-export const ps2Db = createRemoteDb({
+const ps2Db = createRemoteDb({
   name: "pcsx2",
   urls: [PCSX2_INDEX_URL],
   parse: parseGameIndex,
@@ -74,10 +74,10 @@ export const resolvePs2Card = async (id: string, fetcher: Fetch | null): Promise
     name: info.name || id,
     compat: state.settings.showCompatibility
       ? {
-          labelKey: "compatibilityPcsx2",
-          tone: PCSX2_TONES[Number(info.compat)] ?? "unknown",
-          url: "",
-        }
+        labelKey: "compatibilityPcsx2",
+        tone: PCSX2_TONES[Number(info.compat)] ?? "unknown",
+        url: "",
+      }
       : null,
     links: (wiki, emuWiki) => {
       const more = emuWiki || PCSX2_COMPAT_URL;

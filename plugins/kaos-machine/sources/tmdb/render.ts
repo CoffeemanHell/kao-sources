@@ -1,6 +1,6 @@
 import { parseLocale, translator } from "../../core/locale.ts";
 import { accordion, card, tileStrip, titleLink } from "../../core/card.ts";
-import { esc } from "../../core/html.ts";
+import { esc, inEnglish } from "../../core/html.ts";
 import { lifeLine, today } from "../../core/life.ts";
 import { state } from "./state.ts";
 import type { TmdbCollection, TmdbCredit, TmdbCredits, TmdbDetails, TmdbItem, TmdbRating, TmdbTranslations } from "./types.ts";
@@ -10,7 +10,7 @@ const IMAGE_BASE = "https://image.tmdb.org/t/p";
 // shortcut: a poster is about 1.6 MB, lazy-loaded; go back to w500 or w780 if pages get slow.
 const POSTER_SIZE = "original";
 const PROFILE_SIZE = "original";
-export const DEFAULT_REGION = "US";
+const DEFAULT_REGION = "US";
 
 export type Locale = { lang: string | null; region: string };
 export type View = { locale: Locale; dateLocale: string };
@@ -113,7 +113,7 @@ const certification = (details: TmdbDetails, mediaType: string, region: string) 
   return certOf(results.find((r) => r.iso_3166_1 === region)) || certOf(results.find((r) => r.iso_3166_1 === DEFAULT_REGION)) || "";
 };
 
-const plural = (n: number, word: string) => `${n} ${t(n === 1 ? word : word + "s")}`;
+const plural = (n: number, word: string) => `${esc(n)} ${t(n === 1 ? word : word + "s")}`;
 
 const length = (details: TmdbDetails, mediaType: string) => {
   if (mediaType === "tv") {
@@ -124,7 +124,7 @@ const length = (details: TmdbDetails, mediaType: string) => {
   const total = details?.runtime;
   if (!total) return "";
   const h = Math.floor(total / 60);
-  return h ? `${h}${t("hoursShort")} ${total % 60}${t("minutesShort")}` : `${total}${t("minutesShort")}`;
+  return h ? `${h}${t("hoursShort")} ${total % 60}${t("minutesShort")}` : `${esc(total)}${t("minutesShort")}`;
 };
 
 const crew = (details: TmdbDetails, mediaType: string) => {
@@ -158,7 +158,7 @@ const metaLine = (item: TmdbItem, details: TmdbDetails, mediaType: string, local
   const status = details?.status && details.status !== "Released" ? details.status : "";
   const genres = (details?.genres || []).map((g) => g.name).join(", ");
   const extra = state.opts.details
-    ? [esc(certification(details, mediaType, locale.region)), length(details, mediaType), esc(status), esc(description || genres)]
+    ? [esc(certification(details, mediaType, locale.region)), length(details, mediaType), inEnglish(esc(status)), esc(description || genres)]
     : [];
   return [description ? "" : esc(year(item) || year(details)), ...extra].filter(Boolean).join(" · ");
 };

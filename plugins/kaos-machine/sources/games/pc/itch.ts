@@ -2,7 +2,7 @@
 // The lists are read once a day, kept small (one array per game, no field names) and stored on disk with zstd.
 import { httpGet } from "../../../core/http.ts";
 import { decode } from "../../../core/html.ts";
-import { sleep } from "../../../core/time.ts";
+import { HOUR_MS, sleep } from "../../../core/time.ts";
 import type { Fetch } from "../types.ts";
 import { createList } from "../util/remote-db.ts";
 import { safeUrl } from "../util/url.ts";
@@ -14,6 +14,8 @@ const LIST = "top-rated";
 const MAX_PAGES = 200;
 const PAGE_DELAY_MS = 250;
 const PAGE_TIMEOUT_MS = 15 * 1000;
+/** A read that fails begins again at page 1: up to 200 requests. */
+const RETRY_MS = 3 * HOUR_MS;
 /** Fewer ratings than this is never a card; such games are not kept. */
 const KEEP_MIN_RATINGS = 10;
 const TEXT_LENGTH = 160;
@@ -129,6 +131,7 @@ const list = createList<Index>({
     return rows.length ? { text: JSON.stringify(rows), value: toIndex(rows) } : null;
   },
   parse: (text) => toIndex(JSON.parse(text) as Row[]),
+  retryMs: RETRY_MS,
 });
 
 /** The itch.io games by match key, or null before the first list is in: it takes minutes, so no search waits for it. */

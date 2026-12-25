@@ -9,7 +9,7 @@ import type { Console, ConsoleCard, Fetch, Row } from "../types.ts";
 
 const MAX_NAME_RESULTS = 8;
 
-export type ConsolePlatform = {
+type ConsolePlatform = {
   adoptArtworkTitle: boolean;
   resolve(id: string, fetcher: Fetch | null, until?: number): Promise<ConsoleCard | null>;
   compat?(name: string, fetcher: Fetch | null): Promise<NamedCompat | null>;
@@ -37,7 +37,8 @@ export const PLATFORMS: Readonly<Record<Console, ConsolePlatform>> = Object.free
   switch: tdb("switch"),
 });
 
-const NAME_SEARCHERS: Readonly<Record<Console, (key: string, fetcher: Fetch | null) => Promise<Row[]>>> = Object.freeze({ ps1: searchPs1, ps2: searchPs2, ps3: searchPs3Local, ps4: searchPs4,
+const NAME_SEARCHERS: Readonly<Record<Console, (key: string, fetcher: Fetch | null) => Promise<Row[]>>> = Object.freeze({
+  ps1: searchPs1, ps2: searchPs2, ps3: searchPs3Local, ps4: searchPs4,
   gc: tdbSearch("gc"), wii: tdbSearch("wii"), wiiu: tdbSearch("wiiu"), ds: tdbSearch("ds"), "3ds": tdbSearch("3ds"), switch: tdbSearch("switch"),
 });
 

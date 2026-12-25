@@ -121,6 +121,15 @@ test("books.tabs returns a book tab with ref", async () => {
   assert.deepEqual(await books.tabs({ raw: "x", isbn: null, bookTitle: "zzz" }, { fetch: async () => json({ docs: [] }) }), []);
 });
 
+test("a page count from Open Library is escaped like its texts", async () => {
+  const docs = [{ key: "/works/OL1W", title: "Nineteen Eighty-Four", author_name: ["George Orwell"], number_of_pages_median: "<img src=x>" }];
+  const fetch = async (url) => new Response(JSON.stringify(new URL(url).pathname === "/search.json" ? { docs } : {}));
+  books.init({});
+  const [tab] = await books.tabs({ raw: "9780451524935", isbn: "9780451524935", bookTitle: null }, { fetch });
+  assert.match(tab.html, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(tab.html, /<img src=x>/);
+});
+
 test("a title ending in 'book' is looked up whole first", async () => {
   const json = (d) => new Response(JSON.stringify(d));
   const doc = (key, title) => ({ key, title, author_name: ["A"], first_publish_year: 1900 });
@@ -221,6 +230,7 @@ test("a book beside its film does not wait for a hanging cover service", async (
   const fetch = async (url) => {
     const { hostname, pathname, searchParams } = new URL(url);
     if (hostname === "inventaire.io") return new Promise(() => {});
+    if (pathname === "/works/OL8W.json") return Bun.sleep(100).then(() => json({ description: "A cannibal helps the FBI." }));
     if (hostname === "openlibrary.org" && pathname === "/search.json") return json({ docs: [{ key: "/works/OL8W", title: "The Silence of the Lambs", author_name: ["Thomas Harris"], isbn: ["9780312924584"] }] });
     if (searchParams.get("srsearch") === "haswbstatement:P4947=274") return json({ query: { search: [{ title: "Q133654" }] } });
     if (searchParams.get("action") === "wbgetclaims") return json({ claims: { P144: [{ mainsnak: { datavalue: { value: { id: "Q897685" } } } }] } });
@@ -232,6 +242,7 @@ test("a book beside its film does not wait for a hanging cover service", async (
   const tab = await books.extend({ label: "", html: "", score: 1, ref: { type: "movie", id: "274" } }, { fetch });
   assert.equal(tab?.ref.id, "/works/OL8W");
   assert.ok(Date.now() - started < 3000, "the slot waits three seconds for it");
+  assert.match(tab.html, /A cannibal helps the FBI\./, "but its text has its time");
 });
 
 test("a book's meta line uses its Wikidata description in the page's language", async () => {
@@ -256,6 +267,28 @@ test("a book's meta line uses its Wikidata description in the page's language", 
   const [tab] = await books.tabs({ raw: "9780451524935", isbn: "9780451524935", bookTitle: null }, { fetch, locale: "en-US" });
   assert.match(tab.html, /media-meta">328 \{\{ t:plugin-media\.labels\.pages \}\} · 1949 dystopian novel by George Orwell</);
   assert.doesNotMatch(tab.html, /Dystopia</);
+});
+
+test("a book's genres with no name in the page's language are marked as English", async () => {
+  const json = (d) => new Response(JSON.stringify(d));
+  const genreIds = ["Q1", "Q2"].map((id) => ({ mainsnak: { datavalue: { value: { id } } } }));
+  const metaWith = async (wikidata) => {
+    const fetch = async (url) => {
+      const { hostname, pathname, searchParams } = new URL(url);
+      if (pathname === "/search.json") return json({ docs: [{ key: "/works/OL2W", title: "Nineteen Eighty-Four", author_name: ["George Orwell"], subject: ["Dystopia", "Fiction"] }] });
+      if (hostname === "en.wikipedia.org") return json({ type: "standard", extract: "Nineteen Eighty-Four is a novel by George Orwell." });
+      if (hostname !== "www.wikidata.org" || !wikidata) return json({});
+      if (searchParams.get("list") === "search") return json({ query: { search: [{ title: "Q208460" }] } });
+      if (searchParams.get("props") === "sitelinks") return json({ entities: { Q208460: { sitelinks: { enwiki: { title: "Nineteen Eighty-Four" } } } } });
+      if (searchParams.get("props") === "labels") return json({ entities: { Q1: { labels: { tr: { value: "distopya" }, en: { value: "dystopia" } } }, Q2: { labels: { en: { value: "political fiction" } } } } });
+      return json({ entities: { Q208460: { claims: { P136: genreIds } } } });
+    };
+    books.init({});
+    const [tab] = await books.tabs({ raw: "9780451524935", isbn: "9780451524935", bookTitle: null }, { fetch, locale: "tr-TR" });
+    return /media-meta">(.*?)<\/div>/.exec(tab.html)[1];
+  };
+  assert.equal(await metaWith(true), 'distopya, <span lang="en">political fiction</span>');
+  assert.equal(await metaWith(false), '<span lang="en">Dystopia, Fiction</span>', "Open Library's subjects");
 });
 
 /* ---------- author card ---------- */
@@ -374,7 +407,7 @@ test("an author's dates: the preferred one, only as exact as Wikidata knows it",
 
 test("an author's covers come from every Open Library id Wikidata still holds valid", async () => {
   const seen = [];
-  const ids = [{ ...text("OL1A"), rank: "deprecated" }, { ...text("OL2A"), rank: "normal" }, { ...text("OL3A"), rank: "normal" }];
+  const ids = [{ ...text("OL1A"), rank: "deprecated" }, { ...text("OL2A"), rank: "normal" }, { ...text("OL3A"), rank: "normal" }, text("OL4W"), text("x) OR OL5A")];
   const works = { ...PAMUK_BOOKS, Q3: novel("Beyaz Kale", null, 4), Q4: novel("Beyaz kale", 1985, 0) };
   const [tab] = await authorTabs("orhan pamuk", authorFetch({ seen, works, author: { ...PAMUK, claims: { ...PAMUK.claims, P648: ids } } }));
   assert.equal(seen.find((u) => u.hostname === "openlibrary.org").searchParams.get("q"), "author_key:(OL2A OR OL3A)");

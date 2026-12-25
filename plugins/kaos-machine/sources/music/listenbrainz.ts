@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cachedIn, isEntry } from "../../core/cache.ts";
 import { getJson } from "../../core/http.ts";
 import type { Fetch } from "../../core/types.ts";
@@ -6,8 +7,8 @@ import { state, TTL } from "./state.ts";
 const API = "https://api.listenbrainz.org/1/popularity";
 const TOP = 5;
 
-export type Kind = "artist" | "release_group" | "recording";
-export type TopRecording = { mbid: string; title: string; listens: number };
+type Kind = "artist" | "release_group" | "recording";
+type TopRecording = { mbid: string; title: string; listens: number };
 
 const keyOf = (kind: Kind, mbid: string) => `lb:${kind}:${mbid}`;
 
@@ -46,10 +47,20 @@ export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): P
   return Object.fromEntries(ids.map((id, i) => [id, counts[i]]));
 };
 
-export const topRecordings = async (artistMbid: string, fetcher?: Fetch): Promise<TopRecording[]> =>
-  (await cachedIn(state.disk, `lb:top:${artistMbid}`, async () => {
-    const rows = await getJson(`${API}/top-recordings-for-artist/${encodeURIComponent(artistMbid)}`, { fetcher });
+// It answers with every recording of the artist: 6.6 MB for The Beatles.
+// shortcut: above this (some 25,000 recordings) the card has no songs; read only the answer's start if that ever matters.
+const MAX_TOP_BYTES = 16 * 1024 * 1024;
+
+/** ListenBrainz wants a user token here; without one it answers only for the few artists its own cache holds. */
+export const topRecordings = async (artistMbid: string, fetcher?: Fetch): Promise<TopRecording[]> => {
+  const token = state.listenbrainzToken;
+  // What ListenBrainz refused with another token is asked again, also after a restart. The key is stored, so not the token itself.
+  const asker = createHash("sha256").update(token).digest("hex").slice(0, 16);
+  return (await cachedIn(state.disk, `lb:top:${asker}:${artistMbid}`, async () => {
+    const headers: Record<string, string> = token ? { Authorization: `Token ${token}` } : {};
+    const rows = await getJson(`${API}/top-recordings-for-artist/${encodeURIComponent(artistMbid)}`, { fetcher, headers, maxBytes: MAX_TOP_BYTES });
     return ((rows ?? []) as any[]).slice(0, TOP).map((row): TopRecording => ({
       mbid: String(row?.recording_mbid ?? ""), title: String(row?.recording_name ?? ""), listens: Number(row?.total_listen_count) || 0,
     }));
   }, TTL.popularity)) ?? [];
+};

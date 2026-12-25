@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["plugins/kaos-machine/**/*.ts"]
+  "include": ["plugins/kaos-machine/**/*.ts", "plugins/ToS;DR-Badges/**/*.ts"]
 }

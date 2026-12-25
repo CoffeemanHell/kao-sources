@@ -22,7 +22,7 @@ export const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => {
 export const optional = <T>(task: Promise<T> | T, until: number): Promise<T | null> =>
   withTimeout(Promise.resolve(task), Math.max(0, until - Date.now())).catch(() => null);
 
-export type HttpResponse = { status: number; ok: boolean; text: string };
+type HttpResponse = { status: number; ok: boolean; text: string };
 
 export type HttpOptions = {
   fetcher?: Fetch | null;
@@ -36,7 +36,7 @@ export type HttpOptions = {
 const readResponse = async (response: Response, maxBytes: number, headOnly = false): Promise<HttpResponse> => {
   if (!response) throw new Error("empty response");
   if (headOnly) {
-    await response.body?.cancel?.().catch(() => {});
+    await response.body?.cancel?.().catch(() => { });
     const status = Number(response.status) || 0;
     return { status, ok: status >= 200 && status < 300, text: "" };
   }
@@ -100,7 +100,7 @@ const isWikimedia = (url: string) => WIKIMEDIA_HOST.test(URL.parse(url)?.hostnam
  * stops all requests for MUSICBRAINZ_PAUSE_MS.
  */
 export const MUSICBRAINZ_GAP_MS = 1100;
-export const MUSICBRAINZ_PAUSE_MS = MUSICBRAINZ_GAP_MS;
+const MUSICBRAINZ_PAUSE_MS = MUSICBRAINZ_GAP_MS;
 const MUSICBRAINZ_HOST = /(?:^|\.)musicbrainz\.org$/;
 let musicbrainzNext = 0;
 let musicbrainzLastSent = 0;
@@ -132,7 +132,7 @@ const musicbrainzTurn = async (waitMs: number) => {
   musicbrainzNext = at + musicbrainzGap;
   if (at > now) await sleep(at - now);
   // Timers can wake together after a stall: the gap is checked against the last request actually sent.
-  for (;;) {
+  for (; ;) {
     const left = musicbrainzLastSent + musicbrainzGap - Date.now();
     // A 503 that came in while this request waited stops it too.
     if (musicbrainzPausedUntil > Date.now()) throw queued("musicbrainz paused after a 503");

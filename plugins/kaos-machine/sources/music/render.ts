@@ -8,15 +8,15 @@ import type { Summary } from "./wiki.ts";
 /** degoog fills these tags with locales/<visitor language>.json text; English with "Use browser language" off. */
 const t = translator("plugin-media");
 
-export type ArtistView = {
+type ArtistView = {
   mbid: string; name: string; genres: string[]; country: string; begin: string; end: string; image: string; popular: string[];
   origin: string; members: Member[]; links: Link[]; summary: Summary | null;
 };
-export type AlbumView = {
+type AlbumView = {
   mbid: string; title: string; artist: string; year: string; genres: string[]; tracks: Track[]; cover: string;
   labels: string[]; credits: Credits; summary: Summary | null; links: Link[];
 };
-export type SongView = {
+type SongView = {
   mbid: string; title: string; artist: string; album: string; year: string; durationS: number; genres: string[]; cover: string; lyrics: Lyrics | null;
   credits: Credits;
 };

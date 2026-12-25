@@ -341,6 +341,61 @@ test("a TMDB id cannot break out of the season link", async () => {
   assert.doesNotMatch(tab.html, /" onmouseover="/);
 });
 
+test("a show's status is English on every page", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const show = { id: 1, media_type: "tv", name: "Dark", popularity: 90, vote_count: 9000, status: "Returning Series", genres: [{ name: "Dram" }] };
+  const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [show] }) : json({ ...show, credits: { cast: [] } }));
+  const [tab] = await tmdb.tabs({ raw: "dark", isbn: null, bookTitle: null }, { fetch, locale: "tr-TR" });
+  assert.match(tab.html, /<span lang="en">Returning Series<\/span> · Dram</);
+});
+
+test("a card names the original title once, a season's year, and only the page's language or English", async () => {
+  tmdb.configure({ apiKey: "k" });
+  const cardIn = async (locale, extra) => {
+    tmdb.init(memory());
+    const show = { id: 1, media_type: "tv", name: "Dark", popularity: 90, vote_count: 9000 };
+    const details = {
+      ...show, overview: "English text.", credits: { cast: [] }, ...extra,
+      seasons: [{ season_number: 1, name: "Season 1", episode_count: 1, air_date: "2017-12-01" }],
+      translations: { translations: [
+        { iso_639_1: "fr", iso_3166_1: "FR", data: { overview: "Texte français." } },
+        { iso_639_1: "tr", iso_3166_1: "TR", data: { overview: "" } },
+        { iso_639_1: "pt", iso_3166_1: "BR", data: { overview: "" } },
+        { iso_639_1: "pt", iso_3166_1: "PT", data: { overview: "Texto português." } },
+        { iso_639_1: "de", iso_3166_1: "AT", data: { overview: "Aus Österreich." } },
+        { iso_639_1: "de", iso_3166_1: "DE", data: { overview: "Aus Deutschland." } },
+      ] },
+    };
+    const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [{ ...show, ...extra }] }) : json(details));
+    return (await tmdb.tabs({ raw: "dark", isbn: null, bookTitle: null }, { fetch, locale }))[0].html;
+  };
+  assert.match(await cardIn("en", {}), />2017 · 1 episode</);
+  assert.match(await cardIn("en", { original_name: "Dunkel" }), /media-sub">Dunkel</);
+  assert.doesNotMatch(await cardIn("en", { original_name: "Dark" }), /media-sub/);
+  assert.doesNotMatch(await cardIn("en", {}), /media-sub/, "no original title, no line");
+  assert.match(await cardIn("de-DE", {}), /Aus Deutschland\./, "the visitor's country first");
+  assert.match(await cardIn("de-CH", {}), /Aus Österreich\./, "else the first of that language");
+  assert.match(await cardIn("tr-TR", {}), /English text\./, "an empty translation is none");
+  assert.match(await cardIn("pt-BR", {}), /Texto português\./, "nor is an empty one of the visitor's country");
+});
+
+test("numbers from TMDB are escaped like its texts", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const bad = "<img src=x>";
+  const cardOf = async (media_type, details) => {
+    const item = { id: 1, media_type, title: "Dark", name: "Dark", popularity: 90, vote_count: 9000 };
+    const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [item] }) : json({ ...item, ...details, credits: { cast: [] } }));
+    tmdb.init(memory());
+    return (await tmdb.tabs({ raw: "dark", isbn: null, bookTitle: null }, { fetch }))[0].html;
+  };
+  const show = await cardOf("tv", { number_of_seasons: bad, number_of_episodes: bad });
+  assert.ok(show.includes("&lt;img src=x&gt;"), "the counts are shown");
+  assert.ok(!show.includes(bad));
+  assert.ok(!(await cardOf("movie", { runtime: bad })).includes(bad));
+});
+
 /** TMDB answers by search text; every details request gives a cast list. */
 const bySearch = (answers, asked = []) => async (url) => {
   const u = new URL(url);
@@ -365,6 +420,23 @@ test("a helper word that is part of the name stays in the search", async () => {
   assert.deepEqual(await labelsFor("trailer park boys", fetch), ["Trailer Park Boys (TV)"]);
   assert.deepEqual(await labelsFor("truman show", fetch), ["The Truman Show (Movie)"], "typed without its article");
   assert.deepEqual(await labelsFor("dune movie", fetch), ["Dune (Movie)"], "an unknown film of the whole text does not hide the one asked for");
+});
+
+test("a season or episode number goes with its word, not with the title", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const show = (id, name) => ({ id, media_type: "tv", name, popularity: 90, vote_count: 9000 });
+  const fetch = bySearch({ "stranger things": [show(1, "Stranger Things")], 24: [show(2, "24")], "movie 43": [{ id: 3, media_type: "movie", title: "Movie 43", popularity: 20, vote_count: 3000 }], room: [{ id: 4, media_type: "movie", title: "Room", popularity: 40, vote_count: 9000 }], "room 104": [show(5, "Room 104")] });
+  const t = { translations: { tr: { "kaos-machine-slot": { keywords: "sezon, bölüm" } } } };
+  const labels = async (raw) => (await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { fetch }, t)).map((tab) => tab.label);
+  for (const raw of ["stranger things season 5", "stranger things season 5 episode 3", "stranger things 5. sezon 3. bölüm", "stranger things 5 sezon"]) {
+    assert.deepEqual(await labels(raw), ["Stranger Things (TV)"], raw);
+  }
+  assert.deepEqual(await labels("24 season 3"), ["24 (TV)"]);
+  assert.deepEqual(await labels("movie 43"), ["Movie 43 (Movie)"]);
+  // The number is the title's when a title has it.
+  assert.deepEqual(await labels("room 104 season"), ["Room 104 (TV)"]);
+  assert.deepEqual(await labels("room 104 season 2"), ["Room 104 (TV)"]);
 });
 
 test("one of a search's two requests failing leaves the other's answer", async () => {

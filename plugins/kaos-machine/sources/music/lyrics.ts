@@ -5,14 +5,16 @@ import { ndLyrics, type NdSong } from "./navidrome.ts";
 import { state, TTL } from "./state.ts";
 
 export type Lyrics = { text: string; source: "navidrome" | "lrc.red" | "lrclib" };
-export type LyricsTrack = { title: string; artist: string; album: string; durationS: number; isrc: string; nd: NdSong | null };
+type LyricsTrack = { title: string; artist: string; album: string; durationS: number; isrc: string; nd: NdSong | null };
 
 const TIMESTAMP = /^\s*(?:\[\d+:\d+(?:[.:]\d+)?\])+/;
+/** lrc.red times each word too: "<00:33.50>Load <00:33.94>up". */
+const WORD_TIMES = /<\d+:\d+(?:[.:]\d+)?>/g;
 const META = /^\s*\[[a-z#]+:.*\]\s*$/i;
 
 /** Plain text from an LRC file: tags like [ar:…] go, timestamps go, an empty timed line stays as a stanza break. */
-export const plainFromLrc = (lrc: string) =>
-  lrc.split(/\r?\n/).filter((line) => !META.test(line)).map((line) => line.replace(TIMESTAMP, "").trim()).join("\n")
+const plainFromLrc = (lrc: string) =>
+  lrc.split(/\r?\n/).filter((line) => !META.test(line)).map((line) => line.replace(TIMESTAMP, "").replaceAll(WORD_TIMES, "").trim()).join("\n")
     .replaceAll(/\n{3,}/g, "\n\n").trim();
 
 const fromLrcRed = async (isrc: string, fetcher?: Fetch) => {

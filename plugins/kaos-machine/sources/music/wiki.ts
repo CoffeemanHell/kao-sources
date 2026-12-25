@@ -1,7 +1,7 @@
 import { cachedIn } from "../../core/cache.ts";
 import { shorten } from "../../core/html.ts";
 import type { Fetch } from "../../core/types.ts";
-import { sameWords, words } from "../../core/match.ts";
+import { sameName, sameWords, words } from "../../core/match.ts";
 import {
   articleSummary, claimIds, entities, fame, isQid, musicianBy, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Entity,
 } from "../../core/wikidata.ts";
@@ -99,7 +99,9 @@ const wikiNamed = (name: string, fetcher?: Fetch, timeoutMs?: number): Promise<N
     // A single has a release group (P436) too: it is a song.
     const best = items.find((item) => isSong(item) || ["P434", "P436"].some((property) => MBID.test(stringClaim(item, property))));
     if (!best) return null;
-    const artist = items.find((item) => MBID.test(stringClaim(item, "P434")));
+    // One by that name before one it is only another name of.
+    const artists = items.filter((item) => MBID.test(stringClaim(item, "P434")));
+    const artist = artists.find((item) => sameName(nameOf(item), name)) ?? artists[0];
     // By its title only, as on MusicBrainz: Metallica's "Metallica" is also labelled "The Black Album".
     const album = items.find((item) => MBID.test(stringClaim(item, "P436")) && !isSong(item) && sameWords(nameOf(item), name));
     // The item at hand answers what wikidataOf and isMusician would ask next.
@@ -128,6 +130,15 @@ export const wikiArtist = async (name: string, fetcher?: Fetch): Promise<WikiArt
 /** The best-known album with this exact title and a MusicBrainz id; null when Wikidata has none. */
 export const wikiAlbumNamed = async (title: string, fetcher?: Fetch): Promise<WikiAlbum | null> => (await wikiNamed(title, fetcher))?.album ?? null;
 
+/** An item's first performer; null without a MusicBrainz id. */
+const performerOf = async (item: Entity | undefined, fetcher?: Fetch): Promise<WikiArtist | null> => {
+  const performer = claimIds(item?.claims?.P175)[0];
+  if (!performer) return null;
+  const artist = (await entities([performer], { props: "claims|labels", languages: LABEL_LANGUAGES }, { fetcher }))[performer];
+  const mbid = stringClaim(artist, "P434");
+  return MBID.test(mbid) ? { mbid, name: nameOf(artist) } : null;
+};
+
 /**
  * Who first performed the best-known song with this title (its first performer, P175), with their MusicBrainz id;
  * null when Wikidata has no such song. MusicBrainz cannot tell: its search ranks by text, and covers outnumber the original.
@@ -135,11 +146,32 @@ export const wikiAlbumNamed = async (title: string, fetcher?: Fetch): Promise<Wi
 export const songArtist = (title: string, fetcher?: Fetch): Promise<WikiArtist | null> =>
   cachedIn(state.disk, `wd:song:${title.toLowerCase()}`, async () => {
     const song = (await labelled(title, fetcher)).find(isSong);
-    const performer = claimIds(song?.claims?.P175)[0];
-    if (!performer) return null;
-    const artist = (await entities([performer], { props: "claims|labels", languages: LABEL_LANGUAGES }, { fetcher }))[performer];
-    const mbid = stringClaim(artist, "P434");
-    return MBID.test(mbid) ? { mbid, name: nameOf(artist) } : null;
+    return performerOf(song, fetcher);
+  }, TTL.wiki);
+
+/** What is left of a query once a title at either end of it is taken off; none when the title is not there. */
+const restOf = (query: string[], title: string) => {
+  const own = words(title);
+  if (!own.length || own.length >= query.length) return [];
+  if (own.every((word, i) => query[i] === word)) return query.slice(own.length);
+  return own.every((word, i) => query[query.length - own.length + i] === word) ? query.slice(0, -own.length) : [];
+};
+
+/** "creep radiohead": the song whose label is one end of the query and whose performer's name holds the rest; null when none. */
+export const wikiSong = (text: string, fetcher?: Fetch): Promise<{ title: string; artist: WikiArtist } | null> =>
+  cachedIn(state.disk, `wd:song-by:${text.toLowerCase()}`, async () => {
+    const ids = await searchItems(`${text} haswbstatement:P175`, 5, { fetcher });
+    if (!ids.length) return null;
+    const items = await entities(ids, { props: "claims|labels", languages: LABEL_LANGUAGES }, { fetcher });
+    for (const id of ids) {
+      const title = nameOf(items[id]);
+      const rest = restOf(words(text), title);
+      if (!rest.length || !isSong(items[id])) continue;
+      const artist = await performerOf(items[id], fetcher);
+      const name = new Set(words(artist?.name ?? ""));
+      if (artist && rest.every((word) => name.has(word))) return { title, artist };
+    }
+    return null;
   }, TTL.wiki);
 
 /**
@@ -155,13 +187,8 @@ export const wikiAlbum = (text: string, fetcher?: Fetch): Promise<WikiAlbum | nu
     for (const id of ids) {
       const item = items[id];
       const title = nameOf(item);
-      const own = words(title);
       const description = descriptionOf(item);
-      const first = own.every((word, i) => query[i] === word);
-      const last = own.every((word, i) => query[query.length - own.length + i] === word);
-      let rest: string[] = [];
-      if (own.length && own.length < query.length && first) rest = query.slice(own.length);
-      else if (own.length && own.length < query.length && last) rest = query.slice(0, -own.length);
+      const rest = restOf(query, title);
       const said = new Set(words(description));
       const mbid = stringClaim(item, "P436");
       if (!rest.length || !rest.every((word) => said.has(word)) || !MBID.test(mbid)) continue;

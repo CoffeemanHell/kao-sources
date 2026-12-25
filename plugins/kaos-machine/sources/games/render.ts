@@ -3,7 +3,7 @@ import { COMPAT_TONES } from "./consoles/common.ts";
 import { PLATFORMS, searchTitles } from "./consoles/index.ts";
 import { CONSOLES } from "./platforms.ts";
 import { card, iconLink, labelled, linkRow, signed } from "../../core/card.ts";
-import { esc } from "../../core/html.ts";
+import { esc, inEnglish, termList } from "../../core/html.ts";
 import { contentLanguage, language, translator } from "../../core/locale.ts";
 import { nameWords, normalizeName } from "./util/url.ts";
 import { optional, withTimeout } from "../../core/http.ts";
@@ -43,11 +43,12 @@ const PLATFORM_ITEMS: readonly (readonly [string, string])[] = [
 const PLATFORM_NAMES = new Map(PLATFORM_ITEMS);
 
 /**
- * The game's other platforms: consoles found in the lists, and what Wikidata lists, less the card's own.
+ * The game's other platforms, less the card's own: what Wikidata lists, else the consoles whose lists have the name
+ * (that can be another game: a remake often keeps its name).
  * shortcut: a platform missing from PLATFORM_ITEMS is not named; add its item when one shows up.
  */
 const otherPlatforms = (found: Console[], facts: GameFacts | null, own = "") => {
-  const names = new Set([...found.map((platform) => CONSOLES[platform].name), ...(facts?.platforms ?? []).flatMap((id) => PLATFORM_NAMES.get(id) ?? [])]);
+  const names = new Set(facts?.platforms.length ? facts.platforms.flatMap((id) => PLATFORM_NAMES.get(id) ?? []) : found.map((platform) => CONSOLES[platform].name));
   names.delete(own);
   return PLATFORM_ITEMS.map(([, name]) => name).filter((name) => names.has(name));
 };
@@ -66,12 +67,12 @@ const wantsSeries = () => state.settings.showDetails && state.settings.showSerie
 const seriesLine = (series: Series | null | undefined) =>
   series && wantsSeries()
     ? [
-        line(
-          "series",
-          `<a class="media-game-series" href="${esc(series.url)}" target="_blank" rel="noopener noreferrer">` +
-            esc(series.name) + (series.ordinal ? " · #" + esc(series.ordinal) : "") + "</a>",
-        ),
-      ]
+      line(
+        "series",
+        `<a class="media-game-series" href="${esc(series.url)}" target="_blank" rel="noopener noreferrer">` +
+        esc(series.name) + (series.ordinal ? " · #" + esc(series.ordinal) : "") + "</a>",
+      ),
+    ]
     : [];
 
 /** The game's Wikidata facts feed the detail rows: the description in the meta line and the series line. */
@@ -83,9 +84,9 @@ const wantsCredits = () => state.settings.showDetails && state.settings.showCred
 const creditLines = (credits: Credits) =>
   wantsCredits()
     ? CREDIT_ROLES.flatMap((role) => {
-        const names = credits[role] ?? [];
-        return names.length ? [line(role, esc(names.slice(0, MAX_CREDIT_NAMES).join(", ")))] : [];
-      })
+      const names = credits[role] ?? [];
+      return names.length ? [line(role, esc(names.slice(0, MAX_CREDIT_NAMES).join(", ")))] : [];
+    })
     : [];
 
 /**
@@ -269,7 +270,7 @@ const renderOsList = ({ appid, platforms }: PcGame, proton: string | null) => {
   const linux =
     !platforms.linux && proton
       ? `<a class="media-game-os" href="https://www.protondb.com/app/${appid}" target="_blank" rel="noopener noreferrer">` +
-        `Linux (Proton ${esc(proton[0].toUpperCase() + proton.slice(1))})</a>`
+      `Linux (Proton ${esc(proton[0].toUpperCase() + proton.slice(1))})</a>`
       : os("Linux", platforms.linux);
   return `${linux} ${os("macOS", platforms.mac)} ${os("Windows", platforms.windows)}`;
 };
@@ -278,11 +279,11 @@ const renderOsList = ({ appid, platforms }: PcGame, proton: string | null) => {
 const engineLine = (engines: Engine[] | null) =>
   engines?.length
     ? [
-        line(
-          "engine",
-          engines.map(({ name, url }) => `<a class="media-game-engine" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", "),
-        ),
-      ]
+      line(
+        "engine",
+        engines.map(({ name, url }) => `<a class="media-game-engine" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", "),
+      ),
+    ]
     : [];
 
 type PcCard = {
@@ -293,12 +294,12 @@ type PcCard = {
   wiki?: Wiki | null;
 };
 
-/** A PC game's card, whichever store it comes from. */
+/** A PC game's card, whichever store it comes from; the stores' genres are in English. */
 const pcCard = ({ title, cover, year, genres, url, text, lines = [], links, facts, credits, alsoOn, context, wiki = null }: PcCard) => {
   const details = state.settings.showDetails;
   return card({
     poster: state.settings.showCover ? signed(cover, context) : "",
-    meta: [t("platform.pc"), ...describedMeta(facts, esc(year), details ? esc(genres.join(", ")) : "")],
+    meta: [t("platform.pc"), ...describedMeta(facts, esc(year), details ? inEnglish(esc(genres.join(", "))) : "")],
     title,
     href: wiki?.url || facts?.wikiUrl || url,
     lines: details ? [...lines, ...creditLines(credits), ...seriesLine(facts?.series)] : [],
@@ -399,7 +400,7 @@ const renderCard = (game: ConsoleCard, { wiki, facts, credits, emuWiki, coverUrl
 
   return card({
     poster: coverUrl,
-    meta: [t(`platform.${game.platform}`), ...describedMeta(facts, "", state.settings.showDetails ? esc((facts?.genres ?? []).join(", ")) : ""), region ? renderRegion(game.region) : "", `<span class="media-game-id">${esc(game.id)}</span>`],
+    meta: [inEnglish(t(`platform.${game.platform}`)), ...describedMeta(facts, "", state.settings.showDetails ? termList(facts?.genres ?? []) : ""), region ? renderRegion(game.region) : "", `<span class="media-game-id">${esc(game.id)}</span>`],
     title: game.name,
     href: links.page,
     // An unknown rating is no data: no line, same as a console with no emulator list.
@@ -489,9 +490,9 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
   };
   const pcSearch = platforms.includes("pc")
     ? searchPc(title, fetcher, {
-        plain,
-        language: language.browser ? steamLanguage(context?.locale) : "english",
-      }).catch(failed("pc"))
+      plain,
+      language: language.browser ? steamLanguage(context?.locale) : "english",
+    }).catch(failed("pc"))
     : Promise.resolve<PcGame[]>([]);
   // Console lists load alongside Steam; a list still downloading is waited for only briefly (longer for a hinted search).
   const exact = pcMatchKey(title);

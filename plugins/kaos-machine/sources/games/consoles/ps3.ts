@@ -11,7 +11,7 @@ import { wikiSlug } from "../wiki.ts";
 /** "ID = Title" for every PS3 title (~400 KB, daily). Lets plain searches find PS3 games locally. */
 const PS3_TITLES_URL = "https://www.gametdb.com/ps3tdb.txt?LANG=EN";
 
-export const ps3Db = createRemoteDb({
+const ps3Db = createRemoteDb({
   name: "gametdb-ps3",
   urls: [PS3_TITLES_URL],
   parse: (text: string) => parseTdb(text, (id) => identify(id)?.platform === "ps3"),

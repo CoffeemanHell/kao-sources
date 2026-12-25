@@ -2,7 +2,7 @@ import { esc } from "./html.ts";
 import type { Ctx } from "./types.ts";
 
 /** Every value below is HTML the caller has already escaped, except `title` and `href`. */
-export type Card = {
+type Card = {
   poster?: string;
   meta: string[];
   title: string;
@@ -33,7 +33,7 @@ export const iconLink = (url: string, kind: string, label: string, icon?: string
 /** The bottom row of a card, its links on the right. */
 export const linkRow = (html: string) => `<div class="media-links">${html}</div>`;
 
-export const posterHtml = (url: string) =>
+const posterHtml = (url: string) =>
   url ? `<div class="media-poster"><img src="${esc(url)}" alt="" loading="lazy"></div>` : "";
 
 export const titleLink = (href: string, text: string, cls = "media-title") =>
@@ -45,7 +45,7 @@ export const accordion = (summary: string, meta: string, body: string, open = fa
   `<details class="media-accordion"${open ? " open" : ""}><summary class="media-accordion-summary">${summary}<span class="media-accordion-meta">${meta}</span></summary><div class="media-accordion-body">${body}</div></details>`;
 
 /** A film or a book in a card's strip: its picture (or the first letter), title and year. */
-export type Tile = { href: string; image: string; title: string; year: string };
+type Tile = { href: string; image: string; title: string; year: string };
 
 const tile = ({ href, image, title, year }: Tile) => {
   const picture = image

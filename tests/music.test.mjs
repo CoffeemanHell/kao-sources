@@ -157,6 +157,14 @@ const musicStub = ({ busy = false, users = {}, lrc = null, lrclib = null } = {})
   return { fetcher, log };
 };
 
+/** The stub's ListenBrainz, asking for a user token for an artist's top songs as the real one does since August 2026. */
+const wantingToken = (stub, sent = []) => async (url, init) => {
+  if (!String(url).includes("/top-recordings-for-artist/")) return stub(url, init);
+  const token = init.headers.Authorization;
+  sent.push(token);
+  return token === "Token lb-token" ? stub(url, init) : Response.json({ code: 401, error: "you need to provide an Auth token for this endpoint" }, { status: 401 });
+};
+
 const freshMusic = (settings = {}) => {
   // The gap and the pause themselves are tested in core.test.mjs.
   resetMusicbrainzGate(0, 0);
@@ -313,6 +321,26 @@ test("music cards: artist and album for plain queries, songs only with a music w
   assert.match(song.html, /3:59/);
 });
 
+test("music cards: an artist typed without the article or the marks, and never a single as an album", async () => {
+  const stub = musicStub({ users: { beatles: 900000, acdc: 800000, single: 700000 } });
+  const answer = (body) => new Response(JSON.stringify(body));
+  const fetch = async (url, init) => {
+    const asked = new URL(url).searchParams.get("query") ?? "";
+    // MusicBrainz knows "acdc" only as an alias of AC/DC.
+    if (url.includes("/ws/2/artist?")) return answer({ artists: [["beatles", "The Beatles"], ["acdc", "AC/DC"]].filter(([id]) => asked.includes(id === "acdc" ? `alias:"${id}"` : id)).map(([id, name]) => ({ id, name })) });
+    if (url.includes("/ws/2/release-group?")) return answer({ "release-groups": asked.includes("NOT primarytype:single") ? [] : [{ id: "single", title: "Creep", "primary-type": "Single" }] });
+    return stub.fetcher(url, init);
+  };
+  const labels = async (raw) => {
+    freshMusic();
+    return (await music.tabs(query(raw), { fetch, signProxyUrl: signed })).map((tab) => `${tab.label} ${tab.score}`);
+  };
+  assert.deepEqual(await labels("beatles"), ["The Beatles (Artist) 1"]);
+  assert.deepEqual(await labels("acdc"), ["AC/DC (Artist) 1"]);
+  assert.deepEqual(await labels("creep"), []);
+  assert.deepEqual(await labels("radiohead creep"), []);
+});
+
 test("music cards: the listener threshold, and Navidrome wins every field without a trace", async () => {
   freshMusic({ minListeners: "1000" });
   const quiet = musicStub({ users: { [RADIOHEAD]: 10, [OK_COMPUTER]: 10 } });
@@ -356,7 +384,14 @@ test("lyrics come from Navidrome, then lrc.red by ISRC, then lrclib", async () =
   await findLyrics(track, lrc.fetcher);
   assert.equal(lrc.log.length, 1, "kept on disk");
 
+  // Since 2026 lrc.red times each word as well.
   freshMusic();
+  await musicState.disk.clear();
+  const words = musicStub({ lrc: "[00:19.76]<00:19.76>When <00:20.11>you <00:20.33>were <00:21.90>\n[00:24.59]<00:24.59>Couldn't <00:25.03>look <3 <00:26.90>" });
+  assert.equal((await findLyrics(track, words.fetcher)).text, "When you were\nCouldn't look <3", "no word times, and a \"<\" of the lyrics' own stays");
+
+  freshMusic();
+  await musicState.disk.clear();
   const lib = musicStub({ lrclib: "From lrclib" });
   assert.deepEqual(await findLyrics(track, lib.fetcher), { text: "From lrclib", source: "lrclib" });
   const asked = new URL(lib.log.find((u) => u.startsWith("https://lrclib.net/")));
@@ -518,6 +553,66 @@ test("review fixes: a Navidrome album id beats a title match on an earlier names
     : base.fetcher(url, init);
   const [album] = await music.tabs(query("ok computer"), { fetch: both({ fetcher: groups }, { fetcher: ndRelease }), signProxyUrl: signed });
   assert.equal(album.ref.id, second);
+});
+
+test("the most played songs need the owner's ListenBrainz token, which goes nowhere else", async () => {
+  const card = async (settings) => {
+    freshMusic({ minListeners: "0", ...settings });
+    const { fetcher } = musicStub();
+    const sent = [];
+    const others = [];
+    const asking = wantingToken(fetcher, sent);
+    const fetch = (url, init) => {
+      if (!String(url).includes("/top-recordings-for-artist/")) others.push(init?.headers?.Authorization);
+      return asking(url, init);
+    };
+    const tabs = await music.tabs(query("radiohead"), { fetch, signProxyUrl: signed });
+    assert.ok(others.length && others.every((token) => token === undefined), "only the address that asks for it gets the token");
+    return { html: tabs.find((tab) => tab.ref.type === "artist").html, sent };
+  };
+  const without = await card({});
+  assert.doesNotMatch(without.html, /music\.popular/);
+  assert.deepEqual(without.sent, [undefined]);
+  const token = await card({ listenbrainzToken: " lb-token " });
+  assert.match(token.html, /music\.popular[\s\S]*Karma Police/);
+  assert.deepEqual(token.sent, ["Token lb-token"]);
+  assert.doesNotMatch(token.html, /lb-token/);
+});
+
+test("a new ListenBrainz token is used at once, not after the refusal's ten minutes", async () => {
+  freshMusic();
+  const fetcher = wantingToken(musicStub().fetcher);
+  assert.deepEqual(await topRecordings(RADIOHEAD, fetcher), []);
+  configureMusic({ listenbrainzToken: "lb-token" });
+  assert.equal((await topRecordings(RADIOHEAD, fetcher)).length, 2);
+  for (const unusable of ["lb\ntoken", "lb-tokğn", 5]) {
+    configureMusic({ listenbrainzToken: unusable });
+    assert.equal(musicState.listenbrainzToken, "", "a header cannot carry it");
+  }
+  configureMusic({});
+});
+
+test("what ListenBrainz answered is kept per token, also over a restart, without the token itself", async () => {
+  freshMusic();
+  const stored = new Map();
+  musicState.disk = { get: async (key) => stored.get(key) ?? null, set: async (key, value) => void stored.set(key, value) };
+  const sent = [];
+  const fetcher = wantingToken(musicStub().fetcher, sent);
+  for (const [token, songs] of [["wrong", 0], ["lb-token", 2], ["wrong", 0], ["lb-token", 2]]) {
+    configureMusic({ listenbrainzToken: token });
+    assert.equal((await topRecordings(RADIOHEAD, fetcher)).length, songs, token);
+  }
+  assert.deepEqual(sent, ["Token wrong", "Token lb-token"]);
+  assert.doesNotMatch([...stored.keys()].join(), /wrong|lb-token/);
+  configureMusic({});
+});
+
+test("the most played songs of an artist with thousands of recordings", async () => {
+  freshMusic();
+  // As ListenBrainz answers for The Beatles: 10,268 rows, 6.6 MB.
+  const rows = Array.from({ length: 10_268 }, (_, i) => ({ recording_mbid: `r${i}`, recording_name: `Song ${i}`, total_listen_count: 20_000 - i, release_name: "x".repeat(550) }));
+  const top = await topRecordings(RADIOHEAD, async () => new Response(JSON.stringify(rows)));
+  assert.deepEqual(top.map(({ title }) => title), ["Song 0", "Song 1", "Song 2", "Song 3", "Song 4"]);
 });
 
 test("review fixes: a listener count that vanished between check and load is asked for, not guessed", async () => {
@@ -762,7 +857,7 @@ test("artist and album in one query: every split in one MusicBrainz request, onl
   await musicState.disk.clear();
   const named = musicStub();
   await music.tabs(query("ok computer"), { fetch: named.fetcher, signProxyUrl: signed });
-  assert.ok(!named.log.some((u) => decodeURIComponent(u).includes(" OR ")), "an album found by name asks nothing more");
+  assert.ok(!named.log.some((u) => u.includes("/ws/2/release-group?") && decodeURIComponent(u).includes(" OR ")), "an album found by name asks nothing more");
 
   freshMusic({ minListeners: "0" });
   await musicState.disk.clear();
@@ -967,6 +1062,16 @@ test("song search: Wikidata's best-known song names the original artist, though 
   const [stub] = await music.tabs(query("music imagine"), { fetch: make(true), signProxyUrl: signed });
   assert.match(stub.html, /John Lennon/, "a busy MusicBrainz still leaves Wikidata's artist on the card");
 
+  freshMusic({ showLyrics: "false" });
+  await musicState.disk.clear();
+  const oneSearch = async (url, init) => {
+    const q = String(url).includes("/ws/2/recording?") ? new URL(url).searchParams.get("query") : "";
+    if (q.includes(`arid:${LENNON}`)) return new Response("busy", { status: 503 });
+    return q ? new Response(JSON.stringify({ recordings: [rec("single", "John Lennon", LENNON, "1975")] })) : make(false)(url, init);
+  };
+  const [single] = await music.tabs(query("music imagine"), { fetch: oneSearch, signProxyUrl: signed });
+  assert.equal(single.ref.id, "single", "that artist's own single beats a card with the artist alone");
+
   // Wikidata's search says "too busy" now and then, with status 200.
   const refusing = (times) => async (url, init) =>
     (new URL(String(url)).searchParams.get("search") === "imagine" && times-- > 0
@@ -989,6 +1094,56 @@ test("song search: Wikidata's best-known song names the original artist, though 
   assert.equal(mine.ref.id, "nd-take", "the owner's own take of the original's artist: its MBID, not the original's");
 });
 
+test("song search: the artist typed with the song, either way round", async () => {
+  const rec = (id, title, artist, arid, date) => ({
+    id, title, "first-release-date": date, "artist-credit": [{ name: artist, artist: { id: arid } }],
+    releases: [{ title: "x", status: "Official", "release-group": { id: `rg-${id}`, "primary-type": "Album" } }],
+  });
+  const cover = rec("cover", "Creep (Radiohead)", "Brooklyn Duo", "duo-id", "2016");
+  const wiki = wikidataStub({ items: {
+    Q1: { claims: { P31: [claim({ id: "Q7366" })], P175: [claim({ id: "Q44190" })] }, labels: { en: { value: "Creep" } } },
+    Q44190: { claims: { P434: [claim(RADIOHEAD)] }, labels: { en: { value: "Radiohead" } } },
+  } });
+  const make = ({ known = [], own = [], singles = [], wide = [], busy = false, log = [] }) => async (url, init = {}) => {
+    const u = String(url);
+    if (isWikidata(u)) {
+      return new URL(u).searchParams.get("list") === "search" ? new Response(JSON.stringify({ query: { search: known.map((title) => ({ title })) } })) : wiki(u);
+    }
+    if (u.includes("/ws/2/recording?")) {
+      const q = new URL(u).searchParams.get("query");
+      log.push(q);
+      if (busy) return new Response("busy", { status: 503 });
+      return new Response(JSON.stringify({ recordings: q.includes("arid:") ? own : q.includes("primarytype:single") ? singles : wide }));
+    }
+    const pop = /popularity\/(artist|recording)$/.exec(u);
+    if (pop) return new Response(JSON.stringify(JSON.parse(init.body)[`${pop[1]}_mbids`].map((id) => ({ [`${pop[1]}_mbid`]: id, total_user_count: id === "cover" ? 9999 : 1 }))));
+    return new Response("", { status: 404 });
+  };
+  const song = async (text, options, settings = {}) => {
+    freshMusic({ showLyrics: "false", ...settings });
+    await musicState.disk.clear();
+    return (await music.tabs(query(text), { fetch: make(options), signProxyUrl: signed }))[0];
+  };
+  const radiohead = rec("radiohead92", "Creep", "Radiohead", RADIOHEAD, "1992-09-21");
+  for (const text of ["creep radiohead song", "radiohead creep song"]) {
+    assert.equal((await song(text, { known: ["Q1"], own: [radiohead], singles: [cover], wide: [cover] }))?.ref.id, "radiohead92", `${text}: Wikidata knows the song`);
+    assert.equal((await song(text, { singles: [cover], wide: [cover, radiohead] }))?.ref.id, "radiohead92", `${text}: MusicBrainz alone, before a cover named after the artist`);
+  }
+  const stub = await song("creep radiohead song", { known: ["Q1"], busy: true });
+  assert.match(stub.html, /Creep[\s\S]*Radiohead/, "a busy MusicBrainz still leaves Wikidata's song");
+  assert.equal(stub.label.includes("creep radiohead"), false, "the card has the song's name, not the search");
+
+  const log = [];
+  await song("creep radiohead song", { wide: [radiohead], log });
+  assert.equal(log.length, 2, "no MusicBrainz search more than before");
+  assert.match(log[1], /artist:"creep" AND recording:"radiohead"\) OR \(recording:"creep" AND artist:"radiohead"/);
+
+  const whole = rec("whole", "Hole Sun Black", "Someone", "s-id", "2001");
+  assert.equal((await song("hole sun black song", { wide: [rec("split", "Hole Sun", "Black", "b-id", "1990"), whole] }))?.ref.id, "whole", "a song of the whole name comes first");
+  assert.equal((await song("creep radiohead song", { singles: [cover], wide: [cover] }))?.ref.id, "cover", "nothing better: the cover, as before");
+  assert.equal(await song("creep nobody song", { known: ["Q1"], wide: [radiohead] }), undefined, "another artist's name is no match");
+});
+
 test("a music word that is part of the name stays in the search", async () => {
   const [ROXY, BLACK, ELTON] = ["331ce348-1b08-40b9-8ed7-0763b92bd003", "9d3a4bb8-0000-4000-8000-000000000001", "b83bc61f-8451-4a5d-8b8e-7e9ed295e822"];
   const wiki = wikidataStub({
@@ -1004,7 +1159,10 @@ test("a music word that is part of the name stays in the search", async () => {
   let wikiUp = true;
   const fetch = async (url) => {
     const u = String(url);
-    if (isWikidata(u)) return wikiUp ? wiki(u) : new Response("", { status: 503 });
+    if (isWikidata(u)) {
+      await Bun.sleep(20);
+      return wikiUp ? wiki(u) : new Response("", { status: 503 });
+    }
     const asked = (new URL(u).searchParams.get("query") ?? "").toLowerCase();
     const answer = (body) => new Response(JSON.stringify(body));
     if (u.includes("/ws/2/artist?")) return answer({ artists: asked.includes("roxy music") ? [{ id: ROXY, name: "Roxy Music", tags: [{ name: "rock", count: 1 }] }] : [] });
@@ -1125,6 +1283,24 @@ test("a busy MusicBrainz: Wikidata names the album of that name too", async () =
   assert.deepEqual((await cards("imagine")).map((tab) => tab.ref.id), [IMAGINE]);
   assert.doesNotMatch((await cards("quiet"))[0]?.html ?? "studio album", /studio album/, "a description without \"by\" names no artist");
   assert.deepEqual(await cards("abbey road", 10), [], "the threshold holds");
+});
+
+test("a busy MusicBrainz: an artist Wikidata has by that name, not by another name of theirs", async () => {
+  const [DOLLS, AMAZON, BEATLES] = ["1", "2", "3"].map((n) => `${n.repeat(8)}-0000-4000-8000-000000000000`);
+  const item = (mbid, name, links) => ({ claims: { P434: [claim(mbid)], P106: [claim({ id: "Q177220" })] }, labels: { en: { value: name } }, sitelinks: sitelinks(links) });
+  const wiki = (ids) => wikidataStub({
+    labels: { amazon: ids, beatles: ["Q3"] },
+    items: { Q1: item(DOLLS, "The Pussycat Dolls", 63), Q2: item(AMAZON, "Amazon", 2), Q3: item(BEATLES, "The Beatles", 247) },
+  });
+  const artist = async (text, ids = []) => {
+    freshMusic({ minListeners: "0" });
+    await musicState.disk.clear();
+    const fetcher = async (url) => (isWikidata(url) ? wiki(ids)(url) : new Response("busy", { status: 503 }));
+    return (await music.tabs(query(text), { fetch: fetcher, signProxyUrl: signed })).find((tab) => tab.ref.type === "artist")?.ref.id;
+  };
+  assert.equal(await artist("amazon", ["Q1"]), undefined, "\"Amazon\" is only another name of The Pussycat Dolls");
+  assert.equal(await artist("amazon", ["Q1", "Q2"]), AMAZON, "the artist of that name, though less known");
+  assert.equal(await artist("beatles"), BEATLES, "without its article");
 });
 
 test("a late MusicBrainz still counts when the album Wikidata names has too few listeners", async () => {

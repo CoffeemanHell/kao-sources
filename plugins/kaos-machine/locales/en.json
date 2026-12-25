@@ -100,6 +100,10 @@
         "label": "Minimum listeners",
         "description": "Hide artists and albums with fewer ListenBrainz listeners than this, so obscure namesakes stay out. Songs (\"music\" or \"song\" in the query) and anything in your Navidrome library skip this check. 0 shows everything."
       },
+      "listenbrainzToken": {
+        "label": "ListenBrainz token",
+        "description": "Optional. ListenBrainz gives an artist's most played songs only to its users: with your token (free at https://listenbrainz.org/settings/) artist cards list them. Only read on the server."
+      },
       "showLyrics": {
         "label": "Show lyrics",
         "description": "Lyrics on song cards, from Navidrome, lrc.red or lrclib."
@@ -159,9 +163,7 @@
       "author": "Author",
       "pages": "Pages",
       "editions": "Editions",
-      "isbn": "ISBN",
-      "genres": "Genre",
-      "subjects": "Subjects"
+      "isbn": "ISBN"
     },
     "books": "Books",
     "more": "More results",
@@ -184,7 +186,6 @@
         "compatibilityRpcs3": "RPCS3 compatibility",
         "compatibilityPcsx2": "PCSX2 compatibility",
         "compatibilityShadps4": "ShadPS4 compatibility",
-        "genre": "Genre",
         "platforms": "Platforms",
         "steamDeck": "Steam Deck",
         "engine": "Engine",

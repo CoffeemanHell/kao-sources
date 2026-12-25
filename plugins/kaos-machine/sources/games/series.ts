@@ -1,16 +1,17 @@
 import { cached } from "./util/cache.ts";
 import {
-  claimIds, claimItem, entities, isQid, label, pagesOf, pageUrl, searchItems, siteFilter, wikisFor, type Claim, type Entity,
+  answered, claimIds, claimItem, entities, isQid, pagesOf, pageUrl, searchItems, siteFilter, term, wikisFor, type Claim, type Entity,
 } from "../../core/wikidata.ts";
 import { TTL } from "./state.ts";
 import { MAX_CREDIT_NAMES, type Credits, type Role } from "./credits.ts";
+import type { Term } from "../../core/html.ts";
 import type { Fetch } from "./types.ts";
 import { safeUrl } from "./util/url.ts";
 import { getJson, optional } from "../../core/http.ts";
 
 export type Series = { name: string; ordinal: string; url: string };
 /** `wikiUrl`: the game's Wikipedia page, in the page's language, else English; `itchUrl`: its itch.io page (P7294); `platforms`: P400 items; `genres`: P136 names. */
-export type GameFacts = { series: Series | null; description: string; genres: string[]; enwiki: string; wikiUrl: string; itchUrl: string; platforms: string[]; credits: Credits };
+export type GameFacts = { series: Series | null; description: string; genres: Term[]; enwiki: string; wikiUrl: string; itchUrl: string; platforms: string[]; credits: Credits };
 
 /** Wikidata properties behind the credits that Wikidata knows (it has no artist property). */
 const CREDIT_PROPERTIES: Readonly<Partial<Record<Role, string>>> = Object.freeze({ developer: "P178", publisher: "P123", director: "P57", producer: "P162" });
@@ -77,21 +78,21 @@ const SECTION_SLACK_MS = 250;
 /** Anchor of the first section that lists the series' games ("Releases", "Games"…), else "". */
 const loadGamesSection = async (wiki: string, page: string, fetcher: Fetch | null): Promise<string> => {
   const query = new URLSearchParams({ action: "parse", page, prop: "sections", redirects: "1", format: "json" });
-  const data = await getJson(`https://${wiki}.wikipedia.org/w/api.php?${query}`, { fetcher });
+  const data = answered(await getJson(`https://${wiki}.wikipedia.org/w/api.php?${query}`, { fetcher }), `${wiki}.wikipedia.org`);
   const sections = (data?.parse?.sections ?? []) as { anchor?: string }[];
   // The anchor is the heading as plain text ("Main_series"), with no markup to strip.
   const found = sections.find((section) => GAMES_HEADINGS.has(String(section.anchor ?? "").replaceAll("_", " ").toLowerCase()));
   return String(found?.anchor ?? "");
 };
 
-type Name = { label: string; wiki: string; page: string };
+type Name = Term & { wiki: string; page: string };
 
 /** Label and Wikipedia page (page's language, else English) of each item, in one request. */
 const loadNames = async (ids: string[], fetcher: Fetch | null, language: string): Promise<Record<string, Name>> => {
   const wikis = wikisFor(language);
   const items = await entities(ids, { props: "labels|sitelinks", languages: [...new Set([language, "en"])].join("|"), sitefilter: siteFilter(wikis) }, { fetcher });
   return Object.fromEntries(
-    ids.map((id) => [id, { label: label(items[id], language), ...(pagesOf(items[id], wikis)[0] ?? { wiki: "", page: "" }) }]),
+    ids.map((id) => [id, { ...term(items[id], language), ...(pagesOf(items[id], wikis)[0] ?? { wiki: "", page: "" }) }]),
   );
 };
 
@@ -113,11 +114,11 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
 
   const credits: Credits = {};
   for (const [role, roleIds] of Object.entries(item.creditIds) as [Role, string[]][]) {
-    const found = roleIds.map((id) => names[id]?.label ?? "").filter(Boolean);
+    const found = roleIds.map((id) => names[id]?.text ?? "").filter(Boolean);
     if (found.length) credits[role] = found;
   }
   const named = names[item.seriesId];
-  const name = named?.label || named?.page || "";
+  const name = named?.text || named?.page || "";
   // The link opens at the series' list of games when its page has one. A failed or late lookup keeps the
   // bare page and the facts already found; a late one still fills the cache for the next search.
   const sectionDeadline = Math.min(until - SECTION_SLACK_MS, Date.now() + SECTION_WAIT_MS);
@@ -126,7 +127,7 @@ export const gameFacts = async (qid: string, fetcher: Fetch | null, language: st
     : "";
   const seriesUrl = named?.wiki ? pageUrl(named) : `https://www.wikidata.org/wiki/${item.seriesId}`;
   const series = name ? { name, ordinal: item.ordinal, url: anchor ? `${seriesUrl}#${encodeURIComponent(anchor)}` : seriesUrl } : null;
-  const genres = genreIds.map((id) => names[id]?.label ?? "").filter(Boolean);
+  const genres = genreIds.map((id) => names[id]).filter((name) => name?.text);
   return { series, description: item.description, genres, enwiki: item.enwiki, wikiUrl: item.wikiUrl, itchUrl: item.itchUrl, platforms: item.platforms ?? [], credits };
 };
 

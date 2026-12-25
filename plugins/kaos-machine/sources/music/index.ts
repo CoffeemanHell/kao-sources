@@ -3,7 +3,7 @@
 import { signed } from "../../core/card.ts";
 import { optional } from "../../core/http.ts";
 import { debug } from "../../core/log.ts";
-import { sameWords, similarity, words } from "../../core/match.ts";
+import { sameName, sameWords, similarity, words } from "../../core/match.ts";
 import type { Ctx, Fetch, InitCtx, Query, SettingField, Settings, Source, Tab } from "../../core/types.ts";
 import { listeners, topRecordings } from "./listenbrainz.ts";
 import { findLyrics } from "./lyrics.ts";
@@ -13,7 +13,7 @@ import {
   searchSingles, artistRecordings,
   type Album, type Artist, type Recording,
 } from "./musicbrainz.ts";
-import { isMusician, musicNamed, NAME_MS, songArtist, wikiAlbum, wikiAlbumNamed, wikiArtist, wikidataOf, wikiSummary, type WikiAlbum, type WikiArtist } from "./wiki.ts";
+import { isMusician, musicNamed, NAME_MS, songArtist, wikiSong, wikiAlbum, wikiAlbumNamed, wikiArtist, wikidataOf, wikiSummary, type WikiAlbum, type WikiArtist } from "./wiki.ts";
 import { ndAlbumTracks, ndCover, ndSearch, type NdAlbum, type NdArtist, type NdSong } from "./navidrome.ts";
 import { parseMusicQuery, type MusicQuery } from "./query.ts";
 import { albumLabel, artistLabel, renderAlbum, renderArtist, renderSong, songLabel } from "./render.ts";
@@ -32,6 +32,10 @@ export const MUSIC_SETTINGS: SettingField[] = [
   {
     key: "minListeners", label: "Minimum listeners", type: "number", min: "0", default: String(DEFAULT_MIN_LISTENERS),
     description: "Hide artists and albums with fewer ListenBrainz listeners than this, so obscure namesakes stay out. Songs (\"music\" or \"song\" in the query) and anything in your Navidrome library skip this check. 0 shows everything.",
+  },
+  {
+    key: "listenbrainzToken", label: "ListenBrainz token", type: "password", default: "", secret: true,
+    description: "Optional. ListenBrainz gives an artist's most played songs only to its users: with your token (free at https://listenbrainz.org/settings/) artist cards list them. Only read on the server.",
   },
   { key: "showLyrics", label: "Show lyrics", type: "toggle", default: "true", description: "Lyrics on song cards, from Navidrome, lrc.red or lrclib." },
   { key: "navidromeUrl", label: "Navidrome URL", type: "text", default: "", placeholder: "https://music.example.com", description: "Optional. Your Navidrome (or any Subsonic) server; its tags win over MusicBrainz. Only read on the server: visitors never see the address." },
@@ -53,6 +57,7 @@ export const bare = (title: string) => {
   for (let match = /[([][^()[\]]*[)\]]$/.exec(text); match; match = /[([][^()[\]]*[)\]]$/.exec(text)) text = text.slice(0, match.index).trimEnd();
   return text || title;
 };
+const closeness = (title: string, name: string) => (sameName(title, name) ? 1 : similarity(title, name));
 const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || owner === "" || (Array.isArray(owner) && !owner.length) ? fallback : owner);
 
 /**
@@ -92,11 +97,11 @@ const summaryOf = (property: "P434" | "P436", mbid: string, details: Promise<{ w
 
 const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined, ctx: Ctx, until: number): Promise<Tab | null> => {
   const known = async () => (await wikiArtist(title, ctx?.fetch))?.mbid;
-  const base = await choose({ kind: "artist", known }, mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : sameWords(nd?.name ?? "", a.name))], until, ctx?.fetch);
+  const base = await choose({ kind: "artist", known }, mbs, Boolean(nd), [(a) => (nd?.mbid ? nd.mbid === a.mbid : sameName(nd?.name ?? "", a.name))], until, ctx?.fetch);
   if (!base && !nd) return null;
   const mbid = base?.mbid ?? nd?.mbid ?? "";
   const detailsTask = artistDetails(mbid, ctx?.fetch);
-  detailsTask.catch(() => {});
+  detailsTask.catch(() => { });
   const [popular, image, details, summary, onWikidata] = await Promise.all([
     mbid ? optional(topRecordings(mbid, ctx?.fetch), until).then((top) => top ?? []) : [],
     nd?.coverArt ? optional(ndCover(nd.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
@@ -114,7 +119,7 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
   // do not count ("actor", "american").
   const musician = Boolean(details?.genres.length) || onWikidata === true;
   return {
-    label: artistLabel(view), html: renderArtist(view), score: similarity(title, view.name), ref: { type: "artist", id: mbid || `nd:${nd?.id}` },
+    label: artistLabel(view), html: renderArtist(view), score: closeness(title, view.name), ref: { type: "artist", id: mbid || `nd:${nd?.id}` },
     noMusician: !nd && !musician,
   };
 };
@@ -123,7 +128,7 @@ const artistTab = async (title: string, mbs: Artist[], nd: NdArtist | undefined,
 // Navidrome's never builds a release-group link or cover.
 const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ctx: Ctx, until: number, named = false): Promise<Tab | null> => {
   const byId = (a: Album) => Boolean(nd?.mbid) && (nd!.mbid === a.mbid || nd!.mbid === a.releaseMbid);
-  const byName = (a: Album) => Boolean(nd) && sameWords(bare(nd!.title), bare(a.title)) && sameArtist(nd!.artist, a.artist);
+  const byName = (a: Album) => Boolean(nd) && sameName(bare(nd!.title), bare(a.title)) && sameArtist(nd!.artist, a.artist);
   const known = async () => {
     const items = await Promise.all(mbs.map((a) => wikidataOf("P436", a.mbid, ctx?.fetch)));
     return mbs.find((_, i) => items[i])?.mbid;
@@ -134,11 +139,11 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
   // MusicBrainz search failed. An id equal to the group's is the group itself.
   const ownRelease = nd?.mbid && nd.mbid !== base?.mbid ? nd.mbid : "";
   const releaseTask = albumRelease(ownRelease || base?.releaseMbid || "", ctx?.fetch);
-  releaseTask.catch(() => {});
+  releaseTask.catch(() => { });
   const groupTask = base
     ? groupDetails(base.mbid, ctx?.fetch)
     : releaseTask.catch(() => null).then((release) => groupDetails(release?.groupMbid || nd?.mbid || "", ctx?.fetch));
-  groupTask.catch(() => {});
+  groupTask.catch(() => { });
   const [ndTracks, ndArt, release, group, summary] = await Promise.all([
     // A slow Navidrome costs its tracks and cover, never the whole source (degoog drops it past 9 s).
     nd ? optional(ndAlbumTracks(nd.id, ctx?.fetch), until).then((tracks) => tracks ?? []) : [],
@@ -155,7 +160,7 @@ const albumTab = async (title: string, mbs: Album[], nd: NdAlbum | undefined, ct
     cover: ndArt || (mbid ? signed(COVER_ART(mbid), ctx) : ""),
     labels: release?.labels ?? [], credits: release?.credits ?? NO_CREDITS, summary: summary ?? null, links: group?.links ?? [],
   };
-  return { label: albumLabel(view), html: renderAlbum(view), score: Math.max(similarity(title, view.title), similarity(title, `${view.artist} ${view.title}`)), ref: { type: "album", id: mbid || `nd:${nd?.id}` } };
+  return { label: albumLabel(view), html: renderAlbum(view), score: Math.max(closeness(title, view.title), closeness(title, `${view.artist} ${view.title}`)), ref: { type: "album", id: mbid || `nd:${nd?.id}` } };
 };
 
 const asAlbum = (known: WikiAlbum): Album => ({ ...known, releaseMbid: "", type: "Album", genres: [] });
@@ -173,13 +178,14 @@ const plainTabs = async (title: string, ctx: Ctx, ms: number): Promise<Tab[]> =>
     const standIn = early ? null : await optional(known(), until - fallbackMs / 2);
     // MusicBrainz's hits, when they came meanwhile, follow the stand-in: it can be a namesake with too few listeners.
     const found = early ?? (await optional(search, standIn ? Date.now() : searchBy)) ?? [];
-    const hits = found.filter((hit) => sameWords(name(hit), title));
+    const hits = found.filter((hit) => sameName(name(hit), title));
     return standIn ? [standIn, ...hits.filter((hit) => hit.mbid !== standIn.mbid)] : hits;
   };
   const [artistHits, foundAlbums, nd] = await Promise.all([
     find<Artist>(searchArtists(title, ctx?.fetch), async () => {
       const known = await wikiArtist(title, ctx?.fetch);
-      return known && { ...known, country: "", type: "", begin: "", end: "", genres: [] };
+      // Wikidata finds other names too: "amazon" is one of The Pussycat Dolls'.
+      return known && sameName(known.name, title) ? { ...known, country: "", type: "", begin: "", end: "", genres: [] } : null;
     }, (artist) => artist.name),
     find<Album>(searchAlbums(title, ctx?.fetch), async () => {
       const known = await wikiAlbumNamed(title, ctx?.fetch);
@@ -187,15 +193,15 @@ const plainTabs = async (title: string, ctx: Ctx, ms: number): Promise<Tab[]> =>
     }, (album) => album.title),
     optional(ndSearch(title, "plain", ctx?.fetch), searchBy).then((found) => found ?? NO_ND),
   ]);
-  const ndArtist = nd.artists.find((a) => sameWords(a.name, title));
+  const ndArtist = nd.artists.find((a) => sameName(a.name, title));
   let albumHits = foundAlbums;
-  let ndAlbum = nd.albums.find((a) => sameWords(bare(a.title), title));
+  let ndAlbum = nd.albums.find((a) => sameName(bare(a.title), title));
   let split = false;
   // Neither an artist nor an album by that name: the artist and the album in one query, either way round ("king
   // crimson red", "red king crimson"). Only then: most plain queries are not music, and each costs a request.
   if (!artistHits.length && !ndArtist && !albumHits.length && !ndAlbum) {
     const named = (a: { artist: string; title: string }) =>
-      sameWords(`${a.artist} ${bare(a.title)}`, title) || sameWords(`${bare(a.title)} ${a.artist}`, title);
+      sameName(`${a.artist} ${bare(a.title)}`, title) || sameName(`${bare(a.title)} ${a.artist}`, title);
     ndAlbum = nd.albums.find(named);
     // A busy MusicBrainz leaves Wikidata half the fallback time to name the album.
     const both = await optional(searchArtistAlbums(title, ctx?.fetch), until - fallbackMs / 2);
@@ -251,18 +257,38 @@ const originalOf = async (title: string, singles: Recording[], known: WikiArtist
   return takes.toSorted((a, b) => byDate(a, b) || Number(b.onAlbum) - Number(a.onAlbum) || (counts[b.mbid] ?? 0) - (counts[a.mbid] ?? 0));
 };
 
-const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+/** The song Wikidata names: the best known by exactly this name, else the one whose title and performer are the text. */
+const knownSong = async (asked: string, ctx: Ctx): Promise<{ title: string; artist: WikiArtist } | null> => {
+  const artist = await songArtist(asked, ctx?.fetch);
+  if (artist) return { title: asked, artist };
+  return asked.includes(" ") ? wikiSong(asked, ctx?.fetch) : null;
+};
+
+/** The recordings a search asks for (`original` when they are the original artist's) and the owner's copies of the song. */
+const findSong = async (asked: string, ctx: Ctx, until: number): Promise<{ original: Recording[]; exact: Recording[]; songs: NdSong[] }> => {
   const searchBy = until - Math.min(FALLBACK_MS, (until - Date.now()) / 2);
-  const [singles, nd, known] = await Promise.all([
-    optional(searchSingles(title, ctx?.fetch), searchBy), optional(ndSearch(title, "track", ctx?.fetch), searchBy).then((found) => found ?? NO_ND), optional(songArtist(title, ctx?.fetch), until),
+  const [singles, nd, song] = await Promise.all([
+    optional(searchSingles(asked, ctx?.fetch), searchBy), optional(ndSearch(asked, "track", ctx?.fetch), searchBy).then((found) => found ?? NO_ND),
+    optional(knownSong(asked, ctx), until),
   ]);
-  const original = singles || known ? await originalOf(title, (singles ?? []).filter((r) => sameWords(r.title, title)), known, ctx, until) : [];
+  const title = song?.title ?? asked;
+  const hits = (singles ?? []).filter((r) => sameWords(r.title, title));
+  // "creep radiohead": the artist and the song in one query, either way round.
+  const both = (s: { artist: string; title: string }) => sameWords(`${s.artist} ${s.title}`, asked) || sameWords(`${s.title} ${s.artist}`, asked);
+  // A cover named after the artist ("Creep (Radiohead)") has the words of the search, but is not the song it asks for.
+  const whole = (r: Recording) => sameWords(bare(r.title), title);
+  let original = song || hits.some(whole) ? await originalOf(title, hits, song?.artist ?? null, ctx, until) : [];
   // Neither names the original (an album track, only live, or a busy MusicBrainz): the most listened-to of
   // MusicBrainz's own hits, which is seldom a cover.
-  const exact = original.length
-    ? original
-    : ((await optional(searchRecordings(title, ctx?.fetch), until)) ?? []).filter((r) => sameWords(r.title, title));
-  const songs = nd.songs.filter((s) => sameWords(s.title, title));
+  const wide = original.length ? [] : (await optional(searchRecordings(asked, ctx?.fetch), until)) ?? [];
+  const named = wide.some(whole) ? [] : wide.filter(both);
+  if (!named.length && !original.length && hits.length) original = await originalOf(title, hits, null, ctx, until);
+  const found = named.length ? named : wide.filter((r) => sameWords(r.title, title));
+  return { original, exact: original.length ? original : found, songs: nd.songs.filter((s) => sameWords(s.title, title) || both(s)) };
+};
+
+const trackTabs = async (asked: string, ctx: Ctx, until: number): Promise<Tab[]> => {
+  const { original, exact, songs } = await findSong(asked, ctx, until);
   // The owner's copy of one of these recordings first (or of another take by the original's artist: Navidrome's
   // tags win), else the original, else the owner's own. Another artist's cover never stands in for the original.
   let base: Recording | undefined;
@@ -282,7 +308,7 @@ const trackTabs = async (title: string, ctx: Ctx, until: number): Promise<Tab[]>
   };
   // Credits, genres and the ISRC lyrics need come in one lookup, inside the deadline.
   const detailsTask = recordingDetails(mbid, ctx?.fetch);
-  detailsTask.catch(() => {});
+  detailsTask.catch(() => { });
   const [cover, lyrics, details, group] = await Promise.all([
     owned?.coverArt ? optional(ndCover(owned.coverArt, ctx?.fetch), until).then((art) => art ?? "") : "",
     state.showLyrics
