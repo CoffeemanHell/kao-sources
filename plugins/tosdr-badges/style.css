@@ -1,0 +1,141 @@
+/* ToS;DR's own grade colours. */
+.tosdr-grade {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.375rem;
+  color: #1c1c1e;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tosdr-grade[data-grade="A"] {
+  background: #408558;
+  color: #fff;
+}
+
+.tosdr-grade[data-grade="B"] {
+  background: #87b55f;
+}
+
+.tosdr-grade[data-grade="C"] {
+  background: #f5c344;
+}
+
+.tosdr-grade[data-grade="D"] {
+  background: #c9753d;
+}
+
+.tosdr-grade[data-grade="E"] {
+  background: #cb444b;
+  color: #fff;
+}
+
+.tosdr-badge {
+  padding: 0;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.tosdr-badge:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* script.js sets --tosdr-x and --tosdr-y to the badge's place on the page. */
+.tosdr-card {
+  --tosdr-width: min(22rem, 100vw - 2rem);
+  --tosdr-left: clamp(1rem, var(--tosdr-x), 100vw - var(--tosdr-width) - 1rem);
+
+  position: absolute;
+  inset: var(--tosdr-y) auto auto var(--tosdr-left);
+  box-sizing: border-box;
+  width: var(--tosdr-width);
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--bg-light);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 25%);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  transform-origin: calc(var(--tosdr-x) - var(--tosdr-left)) top;
+  transition: scale 160ms ease-out, opacity 160ms ease-out;
+}
+
+.tosdr-card-above {
+  inset: auto auto var(--tosdr-y) var(--tosdr-left);
+  transform-origin: calc(var(--tosdr-x) - var(--tosdr-left)) bottom;
+}
+
+/* The badge grows into the card. */
+@starting-style {
+  .tosdr-card {
+    scale: 0.2;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tosdr-card {
+    transition: none;
+  }
+}
+
+.tosdr-card p {
+  margin: 0;
+}
+
+.tosdr-card a {
+  color: var(--text-link);
+}
+
+.tosdr-card-head {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.tosdr-card-head .tosdr-grade {
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 1.25rem;
+}
+
+.tosdr-card .tosdr-card-note {
+  margin-top: 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.tosdr-card-points {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tosdr-card-points li {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.tosdr-card .tosdr-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.tosdr-card-foot a {
+  margin-left: auto;
+}
