@@ -8,7 +8,7 @@ Movie, TV, book, game and music cards for [degoog](https://degoog-org.github.io/
 | `şener şen`, `tom hanks movies` | The person's age, number of films and shows, Oscars (Wikidata), biography and filmography, best known titles first; someone less famous needs a title that passes **Minimum votes**. A film of the same name ("john carter") keeps its own tab |
 | `9780451524935`, `kitap sefiller`, `1984 book` | Book card |
 | `orhan pamuk`, `dostoyevski` | Author card: photo, dates, biography and books, best known first |
-| `the witcher 3`, `fallout 2`, `mario kart wii`, `god of war ps2` | Game card: PC from Steam (else GOG, else itch.io); the same game on consoles is one card (PC, else the newest console) with "Also on PS4 · Switch", which also names the platforms Wikidata lists (P400) |
+| `the witcher 3`, `fallout 2`, `mario kart wii`, `god of war ps2` | Game card: PC from Steam (else GOG, else itch.io); the same game on consoles is one card (PC, else the newest console) with "Also on PS4 · Switch", the platforms Wikidata lists (P400), else the consoles whose lists have the name |
 | `radiohead`, `ok computer` | Artist or album card from MusicBrainz |
 | `music creep`, `creep şarkı` | Song card with lyrics |
 | `BLUS30443`, `SLUS-00594`, `CUSA00419`, `RMCE01` (up to 4) | Console card with region, and emulator compatibility where known |
@@ -71,6 +71,8 @@ plus one entry in `SOURCES`.
 ## Rules
 
 - No inline JavaScript: tabs are hidden radios plus `:checked`, so they work without JS and under a strict CSP.
+- degoog's page without JavaScript (`/nojs`, off by default in degoog) shows the cards too, with their style sheet. That page
+  waits for every slot, so there the cards take 3 seconds at most; what came too late is there on the next search.
 - Every source draws its panel with `card()` from `core/card.ts` (poster, `TYPE · year · …` line, title, short lines, text), so all tabs look alike. Shared classes use `media-`; a source's own extras keep its prefix (`tmdb-`, `imdb-`, `media-game-`).
 - Labels are plain text; `renderTabs` escapes them. Panels escape their own values with `esc`.
 - No match is `[]`, not an error. A thrown error only drops that source.

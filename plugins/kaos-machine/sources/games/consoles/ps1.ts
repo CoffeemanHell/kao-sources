@@ -45,7 +45,7 @@ export const parseDuckStationDb = (text: unknown) => {
   return db;
 };
 
-export const ps1Db = createRemoteDb({
+const ps1Db = createRemoteDb({
   name: "duckstation",
   urls: [DUCKSTATION_DB_URL],
   parse: parseDuckStationDb,

@@ -341,6 +341,22 @@ test("a TMDB id cannot break out of the season link", async () => {
   assert.doesNotMatch(tab.html, /" onmouseover="/);
 });
 
+test("numbers from TMDB are escaped like its texts", async () => {
+  tmdb.init(memory());
+  tmdb.configure({ apiKey: "k" });
+  const bad = "<img src=x>";
+  const cardOf = async (media_type, details) => {
+    const item = { id: 1, media_type, title: "Dark", name: "Dark", popularity: 90, vote_count: 9000 };
+    const fetch = async (url) => (new URL(url).pathname.endsWith("/search/multi") ? json({ results: [item] }) : json({ ...item, ...details, credits: { cast: [] } }));
+    tmdb.init(memory());
+    return (await tmdb.tabs({ raw: "dark", isbn: null, bookTitle: null }, { fetch }))[0].html;
+  };
+  const show = await cardOf("tv", { number_of_seasons: bad, number_of_episodes: bad });
+  assert.ok(show.includes("&lt;img src=x&gt;"), "the counts are shown");
+  assert.ok(!show.includes(bad));
+  assert.ok(!(await cardOf("movie", { runtime: bad })).includes(bad));
+});
+
 /** TMDB answers by search text; every details request gives a cast list. */
 const bySearch = (answers, asked = []) => async (url) => {
   const u = new URL(url);

@@ -1,4 +1,4 @@
-export type Ref = { type: string; id: string };
+type Ref = { type: string; id: string };
 
 /**
  * `noMusician`: an artist card for someone nothing says is a musician; a person card of that search replaces it.
@@ -34,6 +34,8 @@ export type Ctx = {
   fetch?: Fetch;
   locale?: string;
   signProxyUrl?: (url: string) => string;
+  /** degoog's page without JavaScript. */
+  nojs?: boolean;
 };
 
 export type Settings = Record<string, unknown>;

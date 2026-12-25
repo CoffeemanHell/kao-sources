@@ -4,7 +4,7 @@ import { apiOrNull } from "./api.ts";
 import { state } from "./state.ts";
 import type { TmdbDetails, TmdbItem, TmdbTranslations } from "./types.ts";
 
-export const TMDB_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 0.9 };
+const TMDB_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 0.9 };
 const MAX_TABS = 5;
 const MAX_TITLE_LOOKUPS = 3;
 // TMDB's popularity is current interest: Red Dragon (2002) is under 5 with 5000 votes. This many make a film well known.
@@ -68,7 +68,7 @@ export const popularity = (r: TmdbItem) => r.popularity || 0;
 /** Whether a film or show has exactly this title, in English or its own language. */
 export const hasTitle = (r: TmdbItem, term: string) => titlesOf(r).some((title) => similarity(term, title, TMDB_WEIGHTS) >= 1);
 
-export const confident = (query: string, result: TmdbItem | undefined, mediaIntent: boolean, exact = false) => {
+const confident = (query: string, result: TmdbItem | undefined, mediaIntent: boolean, exact = false) => {
   if (!result) return false;
   const loose = !state.opts.exactTitle && !exact;
   const sim = similarity(query, result.title || result.name || "", TMDB_WEIGHTS);

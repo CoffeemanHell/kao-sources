@@ -502,13 +502,21 @@ a.imdb-cast-card:hover .imdb-cast-name {
     letter-spacing: 0.02em;
 }
 
-/* Compatibility: one colour per level, shared by RPCS3 / PCSX2 / ShadPS4. */
+/* Compatibility: one colour per level, shared by RPCS3 / PCSX2 / ShadPS4. Mixed with the text colour, which keeps
+   every level readable (4.5:1) on a light and on a dark page. */
+.media-game-compat,
+.media-result a.media-game-compat,
+.media-result a.media-game-compat:visited,
+.media-result a.media-game-compat:hover,
+.media-result a.media-game-compat:focus-visible {
+    color: color-mix(in srgb, var(--game-tone) 55%, var(--text-primary));
+}
+
 .media-game-compat {
     --game-tone: var(--text-secondary);
 
     font-weight: 600;
     text-decoration: none;
-    color: var(--game-tone);
 }
 
 .media-game-compat--nothing,
@@ -526,7 +534,7 @@ a.imdb-cast-card:hover .imdb-cast-name {
 }
 
 .media-game-compat--ingame {
-    --game-tone: #a3e635;
+    --game-tone: #65a30d;
 }
 
 .media-game-compat--playable {
@@ -537,14 +545,8 @@ a.imdb-cast-card:hover .imdb-cast-name {
     --game-tone: #a855f7;
 }
 
-.media-result a.media-game-compat,
-.media-result a.media-game-compat:visited {
-    color: var(--game-tone);
-}
-
 .media-result a.media-game-compat:hover,
 .media-result a.media-game-compat:focus-visible {
-    color: var(--game-tone);
     text-decoration: underline;
 }
 

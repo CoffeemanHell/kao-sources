@@ -6,8 +6,8 @@ import { state, TTL } from "./state.ts";
 const API = "https://api.listenbrainz.org/1/popularity";
 const TOP = 5;
 
-export type Kind = "artist" | "release_group" | "recording";
-export type TopRecording = { mbid: string; title: string; listens: number };
+type Kind = "artist" | "release_group" | "recording";
+type TopRecording = { mbid: string; title: string; listens: number };
 
 const keyOf = (kind: Kind, mbid: string) => `lb:${kind}:${mbid}`;
 

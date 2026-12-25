@@ -1,6 +1,6 @@
 export type Weights = { exact: number; prefix: number; partialMax: number; separators?: RegExp };
 
-export const DEFAULT_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 1 };
+const DEFAULT_WEIGHTS: Weights = { exact: 1, prefix: 0.9, partialMax: 1 };
 
 const SEPARATORS = /[^\p{L}\p{N}\p{S}'#]+/u;
 

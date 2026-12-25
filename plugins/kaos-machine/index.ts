@@ -24,6 +24,10 @@ const MAX_QUERY_LENGTH = 200;
 const EXTEND_WAIT_MS = 3000;
 // The whole answer, slow sources (games: 8 s) plus extend, stays under that 10 s.
 const BUDGET_MS = 9000;
+// degoog's page without JavaScript shows nothing until every slot has answered. What is late is in the cache for the next search.
+const NOJS_BUDGET_MS = 3000;
+// That page does not load the plugins' style sheets.
+const NOJS_STYLE = '<link rel="stylesheet" href="/api/plugins/styles.css">';
 // What a film, person, game or author card waits for the artist or album (a person's card: the author) of that name, and
 // a film or person card for the game, counted from the start of the search.
 const EXTRA_WAIT_MS = 3000;
@@ -71,26 +75,29 @@ const besidePerson = (tabs: Tab[]): Tab[] => {
 /** Sorted tabs from every source that wants the query; fallback sources run only when the others found nothing. */
 const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const start = Date.now();
-  const deadline = start + BUDGET_MS;
+  const budgetMs = ctx?.nojs ? NOJS_BUDGET_MS : BUDGET_MS;
+  const deadline = start + budgetMs;
   let budgetTimer: ReturnType<typeof setTimeout> | undefined;
-  const budget = new Promise<null>((resolve) => (budgetTimer = setTimeout(resolve, BUDGET_MS, null)));
+  const budget = new Promise<null>((resolve) => (budgetTimer = setTimeout(resolve, budgetMs, null)));
   const wanted = active.filter((s) => s.wants(q));
   const only = wanted.find((s) => s.exclusive?.(q));
   const wanting = only ? [only] : wanted;
   const main = wanting.filter((s) => !s.fallback);
+  const briefMs = Math.min(EXTRA_WAIT_MS, budgetMs - RENDER_MS);
   // Both from the start: which one counts depends on the other sources. They share their requests (one cache), and
   // the full one goes on in the background, so the next search has what the brief one missed.
   const extras = main.filter((s) => s.extra?.(q)).map((source) => ({
-    source, brief: collect([source], q, ctx, t, deadline, EXTRA_WAIT_MS), full: collect([source], q, ctx, t, deadline),
+    source, brief: collect([source], q, ctx, t, deadline, briefMs), full: collect([source], q, ctx, t, deadline),
   }));
   const asked = main.filter((s) => !s.extra?.(q)).map((source) => ({ source, found: collect([source], q, ctx, t, deadline) }));
   // A film or person card that is ready does not wait long for a slow Steam; the game is in the cache for the next search.
   const films = await asked.find(({ source }) => source === tmdb)?.found;
-  const enough = films?.length ? Math.max(0, start + EXTRA_WAIT_MS - Date.now()) : BUDGET_MS;
+  const enough = films?.length ? Math.max(0, start + EXTRA_WAIT_MS - Date.now()) : budgetMs;
   let tabs = (await Promise.all(asked.map(({ source, found }) => (source === games ? within(found, enough, []) : found)))).flat();
   for (const { source, brief, full } of extras) {
     if (!tabs.length) {
-      tabs = await full;
+      const all = await full;
+      tabs = all.length ? all : await brief;
       continue;
     }
     const early = source.beside?.(tabs) === false ? [] : await brief;
@@ -121,6 +128,7 @@ export const slot = {
   id: "kaos-machine",
   name: "kaos-Machine",
   position: "above-results",
+  supportsNojs: true,
   slotPositions: ["above-results", "at-a-glance", "above-sidebar", "below-sidebar"],
   description:
     "Movie, TV, book, game and music cards: TMDB details with the source novel as a tab, book cards for ISBNs or \"X book\", a writer's life and books, artist and album cards from MusicBrainz (songs with \"music\" in the query), PC games from Steam or GOG and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known.",
@@ -220,6 +228,7 @@ export const slot = {
 
   async execute(this: { t?: unknown }, query: string, ctx: Ctx) {
     const tabs = await compose(toQuery(query.trim()), ctx, this.t);
-    return tabs.length ? { title: "", html: fill(template, { content: renderTabs(tabs) }) } : EMPTY;
+    if (!tabs.length) return EMPTY;
+    return { title: "", html: (ctx?.nojs ? NOJS_STYLE : "") + fill(template, { content: renderTabs(tabs) }) };
   },
 };

@@ -10,7 +10,7 @@ const IMAGE_BASE = "https://image.tmdb.org/t/p";
 // shortcut: a poster is about 1.6 MB, lazy-loaded; go back to w500 or w780 if pages get slow.
 const POSTER_SIZE = "original";
 const PROFILE_SIZE = "original";
-export const DEFAULT_REGION = "US";
+const DEFAULT_REGION = "US";
 
 export type Locale = { lang: string | null; region: string };
 export type View = { locale: Locale; dateLocale: string };
@@ -113,7 +113,7 @@ const certification = (details: TmdbDetails, mediaType: string, region: string) 
   return certOf(results.find((r) => r.iso_3166_1 === region)) || certOf(results.find((r) => r.iso_3166_1 === DEFAULT_REGION)) || "";
 };
 
-const plural = (n: number, word: string) => `${n} ${t(n === 1 ? word : word + "s")}`;
+const plural = (n: number, word: string) => `${esc(n)} ${t(n === 1 ? word : word + "s")}`;
 
 const length = (details: TmdbDetails, mediaType: string) => {
   if (mediaType === "tv") {
@@ -124,7 +124,7 @@ const length = (details: TmdbDetails, mediaType: string) => {
   const total = details?.runtime;
   if (!total) return "";
   const h = Math.floor(total / 60);
-  return h ? `${h}${t("hoursShort")} ${total % 60}${t("minutesShort")}` : `${total}${t("minutesShort")}`;
+  return h ? `${h}${t("hoursShort")} ${total % 60}${t("minutesShort")}` : `${esc(total)}${t("minutesShort")}`;
 };
 
 const crew = (details: TmdbDetails, mediaType: string) => {

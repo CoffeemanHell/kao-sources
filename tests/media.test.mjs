@@ -479,6 +479,32 @@ test("settings come in groups: general, movies and TV, books, games, music", () 
   }
 });
 
+test("degoog's page without JavaScript gets the cards with their style sheet, and waits three seconds at most", async (t) => {
+  assert.equal(slot.supportsNojs, true, "without it degoog skips the slot there");
+  slot.init({ template: "{{content}}", useCache: memoryCache });
+  slot.configure({ apiKey: "test-key", showGames: "false", showBooks: "false" });
+  const { fetch } = fakeFetch();
+  const sheet = /^<link rel="stylesheet" href="\/api\/plugins\/styles\.css">/;
+  const { html } = await slot.execute("dune", { fetch, nojs: true });
+  assert.match(html, sheet);
+  assert.match(html, /themoviedb\.org\/movie\/1/);
+  assert.doesNotMatch((await slot.execute("dune", { fetch })).html, /<link/, "elsewhere degoog loads it");
+
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const wait = async (ctx) => {
+    let result = null;
+    slot.execute("stalled film", { fetch: () => new Promise(() => {}), ...ctx }).then((r) => (result = r));
+    let ms = 0;
+    for (; ms < 9500 && !result; ms += 100) {
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(100);
+    }
+    assert.equal(result?.html, "", "no card, no style sheet");
+    return ms;
+  };
+  assert.ok((await wait({ nojs: true })) <= 3200);
+});
+
 test("a film's meta line uses its Wikidata description in the page's language", async () => {
   const json = (d) => new Response(JSON.stringify(d), { headers: { "content-type": "application/json" } });
   const item = { id: 27205, media_type: "movie", title: "Inception", release_date: "2010-07-15", popularity: 90, vote_count: 9000 };

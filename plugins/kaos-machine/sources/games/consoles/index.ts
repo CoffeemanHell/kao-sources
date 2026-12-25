@@ -9,7 +9,7 @@ import type { Console, ConsoleCard, Fetch, Row } from "../types.ts";
 
 const MAX_NAME_RESULTS = 8;
 
-export type ConsolePlatform = {
+type ConsolePlatform = {
   adoptArtworkTitle: boolean;
   resolve(id: string, fetcher: Fetch | null, until?: number): Promise<ConsoleCard | null>;
   compat?(name: string, fetcher: Fetch | null): Promise<NamedCompat | null>;

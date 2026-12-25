@@ -3,7 +3,7 @@ import { wikiCode } from "./locale.ts";
 import { sleep } from "./time.ts";
 
 /** Wikidata's action API, shared by every source (books, games). */
-export const WIKIDATA_API = "https://www.wikidata.org/w/api.php";
+const WIKIDATA_API = "https://www.wikidata.org/w/api.php";
 
 type Snak = { datavalue?: { value?: unknown } };
 export type Claim = { rank?: string; mainsnak?: Snak; qualifiers?: Record<string, Snak[]> };

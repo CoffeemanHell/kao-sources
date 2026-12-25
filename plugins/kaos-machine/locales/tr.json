@@ -160,9 +160,7 @@
       "author": "Yazar",
       "pages": "Sayfa",
       "editions": "Baskı sayısı",
-      "isbn": "ISBN",
-      "genres": "Tür",
-      "subjects": "Konular"
+      "isbn": "ISBN"
     },
     "books": "Kitapları",
     "more": "Diğer sonuçlar",
@@ -185,7 +183,6 @@
         "compatibilityRpcs3": "RPCS3 uyumluluğu",
         "compatibilityPcsx2": "PCSX2 uyumluluğu",
         "compatibilityShadps4": "ShadPS4 uyumluluğu",
-        "genre": "Tür",
         "platforms": "Platformlar",
         "steamDeck": "Steam Deck",
         "engine": "Motor",

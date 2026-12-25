@@ -160,9 +160,7 @@
       "author": "Autore",
       "pages": "Pagine",
       "editions": "Edizioni",
-      "isbn": "ISBN",
-      "genres": "Genere",
-      "subjects": "Argomenti"
+      "isbn": "ISBN"
     },
     "books": "Libri",
     "more": "Altri risultati",
@@ -185,7 +183,6 @@
         "compatibilityRpcs3": "RPCS3 compatibility",
         "compatibilityPcsx2": "PCSX2 compatibility",
         "compatibilityShadps4": "ShadPS4 compatibility",
-        "genre": "Genre",
         "platforms": "Platforms",
         "steamDeck": "Steam Deck",
         "engine": "Motore",

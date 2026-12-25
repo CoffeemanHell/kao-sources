@@ -21,12 +21,12 @@ export type Track = { title: string; lengthMs: number };
 export type Credits = { roles: { role: string; names: string[] }[]; performers: { name: string; parts: string[] }[] };
 export type Link = { type: string; url: string };
 export type Member = { name: string; begin: string; end: string };
-export type ArtistDetails = {
+type ArtistDetails = {
   type: string; area: string; beginArea: string; members: Member[]; links: Link[]; wikidata: string; genres: string[];
 };
-export type GroupDetails = { genres: string[]; wikidata: string; links: Link[] };
-export type Release = { groupMbid: string; tracks: Track[]; labels: string[]; credits: Credits };
-export type RecordingDetails = { isrc: string; genres: string[]; credits: Credits };
+type GroupDetails = { genres: string[]; wikidata: string; links: Link[] };
+type Release = { groupMbid: string; tracks: Track[]; labels: string[]; credits: Credits };
+type RecordingDetails = { isrc: string; genres: string[]; credits: Credits };
 
 export const NO_CREDITS: Credits = { roles: [], performers: [] };
 
@@ -97,7 +97,7 @@ export const searchAlbums = (title: string, fetcher?: Fetch): Promise<Album[] | 
     (data["release-groups"] ?? []).map(toAlbum), TTL.search, fetcher);
 
 /** Most words a query is split at: past it "artist album" queries are not tried. */
-export const MAX_SPLIT_WORDS = 12;
+const MAX_SPLIT_WORDS = 12;
 
 /**
  * "king crimson red": every split into artist and album ("king" + "crimson red", "king crimson" + "red"), and the
