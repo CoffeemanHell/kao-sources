@@ -162,7 +162,7 @@ const wantingToken = (stub, sent = []) => async (url, init) => {
   if (!String(url).includes("/top-recordings-for-artist/")) return stub(url, init);
   const token = init.headers.Authorization;
   sent.push(token);
-  return token === "Token lb-token" ? stub(url, init) : json({ code: 401, error: "you need to provide an Auth token for this endpoint" }, 401);
+  return token === "Token lb-token" ? stub(url, init) : Response.json({ code: 401, error: "you need to provide an Auth token for this endpoint" }, { status: 401 });
 };
 
 const freshMusic = (settings = {}) => {
@@ -589,6 +589,21 @@ test("a new ListenBrainz token is used at once, not after the refusal's ten minu
     configureMusic({ listenbrainzToken: unusable });
     assert.equal(musicState.listenbrainzToken, "", "a header cannot carry it");
   }
+  configureMusic({});
+});
+
+test("what ListenBrainz answered is kept per token, also over a restart, without the token itself", async () => {
+  freshMusic();
+  const stored = new Map();
+  musicState.disk = { get: async (key) => stored.get(key) ?? null, set: async (key, value) => void stored.set(key, value) };
+  const sent = [];
+  const fetcher = wantingToken(musicStub().fetcher, sent);
+  for (const [token, songs] of [["wrong", 0], ["lb-token", 2], ["wrong", 0], ["lb-token", 2]]) {
+    configureMusic({ listenbrainzToken: token });
+    assert.equal((await topRecordings(RADIOHEAD, fetcher)).length, songs, token);
+  }
+  assert.deepEqual(sent, ["Token wrong", "Token lb-token"]);
+  assert.doesNotMatch([...stored.keys()].join(), /wrong|lb-token/);
   configureMusic({});
 });
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { cachedIn, isEntry } from "../../core/cache.ts";
 import { getJson } from "../../core/http.ts";
 import type { Fetch } from "../../core/types.ts";
@@ -51,11 +52,15 @@ export const listeners = async (kind: Kind, mbids: string[], fetcher?: Fetch): P
 const MAX_TOP_BYTES = 16 * 1024 * 1024;
 
 /** ListenBrainz wants a user token here; without one it answers only for the few artists its own cache holds. */
-export const topRecordings = async (artistMbid: string, fetcher?: Fetch): Promise<TopRecording[]> =>
-  (await cachedIn(state.disk, `lb:top:${state.listenbrainzGeneration}:${artistMbid}`, async () => {
-    const headers: Record<string, string> = state.listenbrainzToken ? { Authorization: `Token ${state.listenbrainzToken}` } : {};
+export const topRecordings = async (artistMbid: string, fetcher?: Fetch): Promise<TopRecording[]> => {
+  const token = state.listenbrainzToken;
+  // What ListenBrainz refused with another token is asked again, also after a restart. The key is stored, so not the token itself.
+  const asker = createHash("sha256").update(token).digest("hex").slice(0, 16);
+  return (await cachedIn(state.disk, `lb:top:${asker}:${artistMbid}`, async () => {
+    const headers: Record<string, string> = token ? { Authorization: `Token ${token}` } : {};
     const rows = await getJson(`${API}/top-recordings-for-artist/${encodeURIComponent(artistMbid)}`, { fetcher, headers, maxBytes: MAX_TOP_BYTES });
     return ((rows ?? []) as any[]).slice(0, TOP).map((row): TopRecording => ({
       mbid: String(row?.recording_mbid ?? ""), title: String(row?.recording_name ?? ""), listens: Number(row?.total_listen_count) || 0,
     }));
   }, TTL.popularity)) ?? [];
+};

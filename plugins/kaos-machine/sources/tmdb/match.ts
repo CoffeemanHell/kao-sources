@@ -50,15 +50,17 @@ export const keywordPatterns = (t: unknown): RegExp[] => {
 export const hasMediaIntent = (query: string, patterns: RegExp[]) => patterns.some((p) => p.test(query)) || castTerm(query) !== null;
 
 const SEASON = "(?:season|episode|sezon|bölüm|stagione|episodio|puntata)";
-/** A season or episode with its number: "5. sezon", then "season 5", then "5 sezon" after a title ("24 season" is the show 24). */
+/** A season or episode with its number: "5. sezon", then "season 5". */
 const NUMBERED = [
   new RegExp(String.raw`(?<!\d)\d{1,3}\.\s?${SEASON}(?!\p{L})`, "giu"),
   new RegExp(String.raw`(?<!\p{L})${SEASON}\s\d{1,3}(?!\d)`, "giu"),
-  new RegExp(String.raw`(?<=\S\s)\d{1,3}\s${SEASON}(?!\p{L})`, "giu"),
 ];
+/** "5 sezon" after a title; "24 season" is the show 24. */
+const NUMBER_FIRST = new RegExp(String.raw`(?<=\S\s)\d{1,3}\s${SEASON}(?!\p{L})`, "giu");
 
-export const stripKeywords = (query: string, patterns: RegExp[]) =>
-  [...NUMBERED, ...patterns.map((p) => new RegExp(p.source, `${p.flags}g`))]
+/** `keepNumber` leaves the number of "room 104 season", which can be the title's. */
+export const stripKeywords = (query: string, patterns: RegExp[], keepNumber = false) =>
+  [...NUMBERED, ...(keepNumber ? [] : [NUMBER_FIRST]), ...patterns.map((p) => new RegExp(p.source, `${p.flags}g`))]
     .reduce((q, p) => q.replace(p, ""), query.replace(/\s+/g, " ")).replace(/\s{2,}/g, " ").trim();
 
 const titlesOf = (r: TmdbItem): string[] => [r.title || r.name, r.original_title || r.original_name].filter((t): t is string => Boolean(t));

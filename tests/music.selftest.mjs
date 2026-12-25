@@ -36,5 +36,5 @@ const check = async (raw, type, parts) => {
 const popular = listenbrainzToken ? [/music\.popular[\s\S]*<li>/] : [];
 if (!listenbrainzToken) console.log("music selftest: most played songs skipped, set LISTENBRAINZ_TOKEN");
 await check("portishead", "artist", [/media-title">Portishead</, /media-plot">[^<]*Bristol/, /music\.members[\s\S]*Beth Gibbons/, ...popular]);
-await check("creep radiohead song", "song", [/media-title">Creep</, /Radiohead/, /music\.lyrics /]);
+await check("creep radiohead song", "track", [/media-title">Creep</, /Radiohead/, /music\.lyrics /]);
 process.exit(0);

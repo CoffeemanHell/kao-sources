@@ -52,6 +52,8 @@ export const toIndex = (services: RawService[]): Map<string, Site> => {
   const index = new Map<string, Site>();
   for (const service of services.toSorted(byClaim)) {
     const { id, name, rating, urls, is_comprehensively_reviewed: reviewed } = service;
+    // It goes into links as it is.
+    if (!Number.isInteger(id)) continue;
     const site = { id, name, grade: toGrade(rating), reviewed };
     for (const host of urls.map(hostOf)) if (host && !index.has(host)) index.set(host, site);
   }

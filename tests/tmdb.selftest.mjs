@@ -7,7 +7,7 @@ if (!apiKey) {
   console.log("tmdb selftest: skipped, set TMDB_API_KEY");
   process.exit(0);
 }
-tmdb.init({ useCache: () => ({ get: async () => null, set: async () => {} }) });
+tmdb.init({ signProxyUrl: (u) => u, useCache: () => ({ get: async () => null, set: async () => {} }) });
 tmdb.configure({ apiKey });
 const first = async (raw, locale = "en-US") => {
   const [tab] = await tmdb.tabs({ raw, isbn: null, bookTitle: null }, { signProxyUrl: (u) => u, locale });

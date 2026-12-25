@@ -150,8 +150,9 @@ test("ToS;DR's list is not there yet: no badges, and the hosts are asked for aga
   await run('list.append(row("reddit.com"));');
   await settle();
   assert.equal(asks("grades").length, 1, "not with every new row");
-  await run('due.shift()(); list.append(row("reddit.com"));');
-  await until('list.querySelectorAll("button").length === 5');
+  // No new row: the results of a search that is over get their badges too.
+  await run("due.shift()();");
+  await until('list.querySelectorAll("button").length === 4');
   assert.equal(asks("grades").length, 2);
 });
 

@@ -18,7 +18,10 @@ const ask = async (hosts) => {
     // Offline or degoog restarting: the results are fine without badges.
   }
   // Not at once: rows keep coming while a search streams, and each would send a failing request again.
-  setTimeout(() => hosts.forEach((host) => answers.delete(host)), RETRY_MS);
+  setTimeout(() => {
+    hosts.forEach((host) => answers.delete(host));
+    update();
+  }, RETRY_MS);
   return new Map();
 };
 

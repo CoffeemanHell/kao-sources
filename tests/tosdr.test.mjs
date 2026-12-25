@@ -54,6 +54,10 @@ test("entries that are no host are skipped", () => {
   assert.deepEqual([...index.keys()], ["ok.example"]);
 });
 
+test("a service whose id is no number is left out: the id goes into the page's links", () => {
+  assert.equal(toIndex([raw('1"><script>', "Bad", "A", ["bad.example"])]).size, 0);
+});
+
 test("two services for one host: graded, then fewer hosts, then newer", () => {
   const index = toIndex([
     raw(1, "Unrated", "N/A", ["a.example"]), raw(2, "Rated", "C", ["a.example", "x.example"]),
@@ -293,6 +297,31 @@ test("the page without JavaScript lists each graded site once; other pages get n
   assert.deepEqual(urls, []);
 });
 
+test("searches without JavaScript keep the list fresh too", async () => {
+  const { now } = Date;
+  let ahead = 0;
+  Date.now = () => now() + ahead;
+  try {
+    const { mod, urls } = await started();
+    ahead = 2 * DAY;
+    await mod.slot.execute("x", { results: [] });
+    assert.deepEqual(urls, [], "with JavaScript the badges' request does it");
+    await mod.slot.execute("x", { nojs: true, results: [] });
+    assert.equal(urls.length, 1);
+    assert.match(urls[0], /page=1$/);
+  } finally {
+    Date.now = now;
+  }
+});
+
+test("a list of hosts too long for any page is not read to its end", async () => {
+  const { mod } = await started();
+  let sent = 0;
+  const body = new ReadableStream({ pull: (stream) => (++sent > 1000 ? stream.close() : stream.enqueue(new Uint8Array(10_000).fill(97))) });
+  assert.equal((await call(mod, "post", "/grades", { body })).status, 413);
+  assert.ok(sent < 20, `${sent} parts read`);
+});
+
 test("the page gets the view set in the settings, and badges for anything else", async () => {
   const mod = await fresh();
   const view = async () => (await call(mod, "get", "/view")).text();
@@ -317,6 +346,16 @@ test("a card asks ToS;DR once a day per language", async () => {
   }
   assert.deepEqual(urls.map((url) => new URL(url).searchParams.get("lang")), ["en", "de"]);
   for (const path of ["/card?id=1e9", "/card?id=495", "/card"]) assert.equal((await call(mod, "get", path)).status, 404, path);
+});
+
+test("two visitors opening a card at once share one request", async () => {
+  let open;
+  const { mod, urls } = await started({ gate: new Promise((resolve) => (open = resolve)) });
+  const both = [1, 2].map(async () => (await call(mod, "get", "/card?id=194")).text());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  open();
+  for (const html of await Promise.all(both)) assert.ok(html.includes("case 320"));
+  assert.equal(urls.length, 1);
 });
 
 test("ToS;DR down: the card still has grade and link, and the next click tries again", async () => {

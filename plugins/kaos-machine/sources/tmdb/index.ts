@@ -202,16 +202,17 @@ const search = async (raw: string, ctx: Ctx, patterns: RegExp[], exact: boolean)
   const term = cast ?? whole;
   if (!term) return NOTHING;
   const searchTerm = stripKeywords(term, patterns) || term;
+  const numbered = stripKeywords(term, patterns, true) || term;
   const view: View = {
     locale: localeInfo(language.browser ? ctx?.locale : undefined),
     dateLocale: parseLocale(ctx?.locale).toString(),
   };
-  const { found, failure } = await searchAll([searchTerm, term, whole], ctx?.fetch);
+  const { found, failure } = await searchAll([searchTerm, numbered, term, whole], ctx?.fetch);
   // When the term's own search failed, a longer text's results can hold its film too ("dune movie" also finds Dune).
   const results = found.get(searchTerm) ?? found.get(term) ?? found.get(whole);
   if (!results) throw failure;
   const s: Search = { results, term: searchTerm, intent: hasMediaIntent(raw, patterns), exact, view, until, fetch: ctx?.fetch };
-  const result = await answer(s, found, whole, cast);
+  const result = await answer(wholeName(s, numbered, found.get(numbered)) ?? s, found, whole, cast);
   // An answer that a failed search could have changed is not cached.
   return { ...result, complete: result.complete && !failure };
 };
