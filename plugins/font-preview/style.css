@@ -1,7 +1,12 @@
 .font-preview {
+    --fp-field: var(--bg-light);
     --fp-size: 32;
     --fp-spacing: 0;
     --fp-line: 130;
+}
+
+.degoog-panel .font-preview {
+    --fp-field: var(--bg);
 }
 
 .font-preview:has([name="b"]:checked) {
@@ -35,9 +40,8 @@
     max-height: 20rem;
     padding: 0.5rem 0.75rem;
     overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: 0.375rem;
-    background: var(--bg);
+    border-radius: 0.5rem;
+    background: var(--fp-field);
     color: var(--text-primary);
     font-size: calc(var(--fp-size) * 1px);
     letter-spacing: calc(var(--fp-spacing) * 0.01em);
@@ -45,79 +49,102 @@
     text-decoration: var(--fp-decoration, none);
 }
 
-.font-preview-text:focus {
-    border-color: var(--primary);
-    outline: none;
-}
-
 .font-preview-controls {
     display: flex;
     flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.5rem 0 0.75rem;
+}
+
+/* The look of degoog's own fields under Filter, on the same page. */
+.font-preview-field {
+    display: inline-flex;
     align-items: center;
-    gap: 0.75rem 1.25rem;
-    margin: 0.75rem 0;
+    justify-content: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    min-width: 2.25rem;
+    height: 2rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--fp-field);
     color: var(--text-secondary);
+    cursor: pointer;
+    font: inherit;
     font-size: 0.8125rem;
 }
 
-.font-preview-controls:first-child {
-    margin-top: 0;
+.font-preview-text:focus-visible,
+.font-preview-field:focus-visible,
+.font-preview-field:has(:focus-visible) {
+    outline: 2px solid var(--primary);
 }
 
-.font-preview-controls label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.font-preview-controls select {
-    width: auto;
-    padding-inline-end: 2.25rem;
-}
-
-.font-preview-controls input[type="text"] {
-    flex: 1 1 8rem;
-    width: auto;
-    min-width: 0;
-}
-
-.font-preview-controls .degoog-input:focus {
-    border-color: var(--primary);
-}
-
-.font-preview-toggles {
-    display: inline-flex;
-    gap: 0.25rem;
-}
-
-.font-preview-toggles label {
-    justify-content: center;
-    min-width: 2.25rem;
-}
-
-.font-preview-toggles label:has(:checked) {
+.font-preview-field:has([type="checkbox"]:checked) {
     background: var(--primary);
     color: var(--white);
 }
 
-.font-preview-toggles label:has(:focus-visible) {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
+button.font-preview-field,
+input.font-preview-field {
+    color: var(--text-primary);
 }
 
-.font-preview-controls .font-preview-slider {
+input.font-preview-field {
+    flex: 1 1 8rem;
+    cursor: text;
+}
+
+.font-preview-field select {
+    padding: 0 1.25rem 0 0;
+    border: 0;
+    outline: none;
+    appearance: none;
+    background: var(--fp-field);
+    color: var(--text-primary);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 500;
+}
+
+/* degoog's arrow, laid over the end of the select. */
+.font-preview-field:has(select)::after {
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-inline-start: -1.25rem;
+    background: currentcolor;
+    content: "";
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    pointer-events: none;
+}
+
+.font-preview-slider {
     display: grid;
     flex: 1 1 16rem;
     grid-template-columns: 6.5rem 1fr 5ch;
 }
 
+/* The slider's number, without a script. */
+.font-preview-slider::after {
+    color: var(--text-primary);
+    content: counter(fp) attr(data-unit);
+    counter-reset: fp var(--fp);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    text-align: end;
+}
+
 /* The browser's own track is white in a dark theme. */
 .font-preview-slider input {
+    min-width: 0;
     height: 0.25rem;
     margin: 0;
     border-radius: 0.25rem;
+    outline: none;
     appearance: none;
     background: var(--border);
+    cursor: pointer;
 }
 
 .font-preview-slider input::-webkit-slider-thumb {
@@ -134,15 +161,6 @@
     border: 0;
     border-radius: 50%;
     background: var(--primary);
-}
-
-/* The slider's number, without a script. */
-.font-preview-slider::after {
-    color: var(--text-primary);
-    content: counter(fp) attr(data-unit);
-    counter-reset: fp var(--fp);
-    font-variant-numeric: tabular-nums;
-    text-align: end;
 }
 
 .font-preview-foot {

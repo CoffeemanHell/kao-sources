@@ -33,8 +33,6 @@ const QUERY = new RegExp(String.raw`^(?:(.+)\s${WORD}|${WORD}:?\s(.+))$`, "u");
 /** The curators' mark from 0 to 100: below this a font only hints at the kind. */
 const MIN_MARK = 50;
 const PAGE = 12;
-/** degoog's own look for a field on a panel. */
-const FIELD = "degoog-input degoog-input--sm degoog-input--tools";
 /** What the samples need. The list has no ranges; these are the same for every family from Google Fonts. */
 const RANGES: Readonly<Record<string, string>> = {
   latin: "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
@@ -138,7 +136,7 @@ const renderFonts = async (kind: string, page: number, lang: Lang, nojs = false)
 /** renderFonts() and a button for the next page. */
 const renderMore = async (kind: string, page: number, lang: Lang) => {
   const { html, pages } = await renderFonts(kind, page, lang);
-  return page < pages ? `${html}<button type="button" class="degoog-btn degoog-btn--secondary" data-fp-page="${page + 1}">${TEXT[lang].more}</button>` : html;
+  return page < pages ? `${html}<button type="button" class="font-preview-field" data-fp-page="${page + 1}">${TEXT[lang].more}</button>` : html;
 };
 
 const kindsByGroup = (lang: Lang) =>
@@ -151,7 +149,7 @@ const renderOption = (value: string | number, label: string | number, selected: 
   `<option value="${value}"${selected ? " selected" : ""}>${label}</option>`;
 
 const renderSelect = (label: string, name: string, options: string[]) =>
-  `<label>${label} <span class="degoog-select-wrap"><select class="${FIELD}" name="${name}">${options.join("")}</select></span></label>`;
+  `<label class="font-preview-field">${label} <select name="${name}">${options.join("")}</select></label>`;
 
 const renderBrowse = async (kind: string, lang: Lang, note = "") => {
   const text = TEXT[lang];
@@ -162,7 +160,7 @@ const renderBrowse = async (kind: string, lang: Lang, note = "") => {
   return `<div class="font-preview" data-lang="${lang}">${note}
 <div class="font-preview-controls">
 ${renderSelect(text.kind, "kind", options)}
-<input type="text" class="${FIELD}" name="text" placeholder="${text.ownText}" aria-label="${text.ownText}" autocomplete="off" spellcheck="false">
+<input type="text" class="font-preview-field" name="text" placeholder="${text.ownText}" aria-label="${text.ownText}" autocomplete="off" spellcheck="false">
 </div>
 <div class="font-preview-list">${await renderMore(kind, 1, lang)}</div>
 </div>`;
@@ -186,13 +184,13 @@ const renderFont = (font: Font, lang: Lang, nojs = false) => {
   const [url, site] = type === "google" ? [`https://fonts.google.com/specimen/${encodeURIComponent(family).replaceAll("%20", "+")}`, "Google Fonts"] : [`https://fontsource.org/fonts/${id}`, "Fontsource"];
   // Bold and italic only where the font has them: a slanted or thickened copy is not the font.
   const toggles = (["b", "i", "u"] as const).filter((tag) => tag === "u" || (tag === "i" ? styles.length > 1 : Math.max(...weights) > start)).map((tag) =>
-    `<label class="degoog-checkbox-wrap degoog-btn" title="${text[tag]}"><input type="checkbox" name="${tag}" aria-label="${text[tag]}"><${tag}>${tag.toUpperCase()}</${tag}></label>`);
+    `<label class="degoog-checkbox-wrap font-preview-field" title="${text[tag]}"><input type="checkbox" name="${tag}" aria-label="${text[tag]}"><${tag}>${tag.toUpperCase()}</${tag}></label>`);
   const options = weights.map((weight) => renderOption(weight, weight, weight === start));
   const slider = (name: "size" | "spacing" | "line", unit: string, range: string) =>
-    `<label class="font-preview-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${text[name]} <input type="range" class="ext-field-range" name="--fp-${name}" ${range}></label>`;
+    `<label class="font-preview-field font-preview-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${text[name]} <input type="range" name="--fp-${name}" ${range}></label>`;
   const editable = nojs ? "" : ` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`;
   const controls = `<div class="font-preview-controls">
-<span class="font-preview-toggles">${toggles.join("")}</span>
+${toggles.join("")}
 ${weights.length > 1 ? renderSelect(text.weight, "--fp-weight", options) : ""}
 ${slider("size", "px", 'min="12" max="96" value="32"')}
 ${slider("spacing", "%", 'min="-10" max="50" value="0"')}
