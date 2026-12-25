@@ -1,3 +1,4 @@
+import type { Term } from "./html.ts";
 import { getJson, wikipediaPageSummary, type HttpOptions } from "./http.ts";
 import { wikiCode } from "./locale.ts";
 import { sleep } from "./time.ts";
@@ -79,6 +80,9 @@ export const entities = async (ids: string[], params: Record<string, string>, op
 /** An item's label in `language`, else the one for every language ("mul", when asked for), else English, else "". */
 export const label = (entity: Entity | undefined, language: string) =>
   String(entity?.labels?.[language]?.value ?? entity?.labels?.mul?.value ?? entity?.labels?.en?.value ?? "").trim();
+
+/** An item's label, and whether it is the English one. */
+export const term = (entity: Entity | undefined, language: string): Term => ({ text: label(entity, language), english: !entity?.labels?.[language]?.value });
 
 /** How well known an item is: the number of wikis with a page about it. */
 export const fame = (item: Entity | undefined) => Object.keys(item?.sitelinks ?? {}).length;

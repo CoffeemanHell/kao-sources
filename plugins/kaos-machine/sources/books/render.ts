@@ -1,5 +1,5 @@
 import { accordion, card, labelled, signed } from "../../core/card.ts";
-import { esc } from "../../core/html.ts";
+import { esc, inEnglish, termList } from "../../core/html.ts";
 import { translator } from "../../core/locale.ts";
 import type { Ctx } from "../../core/types.ts";
 import { API, type Doc } from "./openlibrary.ts";
@@ -21,11 +21,11 @@ type Book = { doc: Doc; description: string; coverUrl: string; isbn: string | nu
 export function renderCard({ doc, description, coverUrl, isbn, more = "", facts = NO_FACTS }: Book, ctx: Ctx): string {
   const pages = doc.number_of_pages_median ? `${esc(doc.number_of_pages_median)} ${t("labels.pages")}` : "";
   // Open Library subjects are an English mixed bag; only shown when Wikidata has no genre.
-  const genres = facts.genres.length ? facts.genres.join(", ") : list(doc.subject, 3);
+  const genres = facts.genres.length ? termList(facts.genres) : inEnglish(esc(list(doc.subject, 3)));
   const isbnLine = [label("isbn", isbn ?? doc.isbn?.find((i) => i.length === 13) ?? doc.isbn?.[0]), label("editions", doc.edition_count)];
   return card({
     poster: signed(coverUrl, ctx),
-    meta: facts.description ? [pages, esc(facts.description)] : [esc(facts.year || doc.first_publish_year), pages, esc(genres)],
+    meta: facts.description ? [pages, esc(facts.description)] : [esc(facts.year || doc.first_publish_year), pages, genres],
     title: doc.title,
     href: `${API}${doc.key}`,
     lines: [

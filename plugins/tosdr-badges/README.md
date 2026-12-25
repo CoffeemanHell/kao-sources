@@ -1,12 +1,12 @@
 # ToS;DR badges
 
 Shows a site's [ToS;DR](https://tosdr.org/en) grade (A to E) next to its address in degoog's search results.
-Click the badge and it grows into a card with the most important points of the site's terms, worst first.
+Click the badge to open a card with the most important points of the site's terms, worst first.
 Or keep the results as they are and open the card from the site's icon: point at it, or tap it on a phone.
 
 - A site ToS;DR has not graded gets no badge. A subdomain without an entry of its own has its parent's grade,
   except where every name is somebody else's site (`gov.uk`, `github.io` and the like).
-- The card says when ToS;DR has not fully reviewed the site: that grade may still change.
+- A ring instead of a dot: ToS;DR has not fully reviewed the site, so that grade may still change. The card says so too.
 - Languages: the ones ToS;DR has, English, German, French, Spanish and Dutch. The first of these in the browser's
   language list is used, else English.
 - One setting, under Settings, Plugins: a badge at the right edge of each result (default), or the card behind the

@@ -1,6 +1,6 @@
 import { parseLocale, translator } from "../../core/locale.ts";
 import { accordion, card, tileStrip, titleLink } from "../../core/card.ts";
-import { esc } from "../../core/html.ts";
+import { esc, inEnglish } from "../../core/html.ts";
 import { lifeLine, today } from "../../core/life.ts";
 import { state } from "./state.ts";
 import type { TmdbCollection, TmdbCredit, TmdbCredits, TmdbDetails, TmdbItem, TmdbRating, TmdbTranslations } from "./types.ts";
@@ -158,7 +158,7 @@ const metaLine = (item: TmdbItem, details: TmdbDetails, mediaType: string, local
   const status = details?.status && details.status !== "Released" ? details.status : "";
   const genres = (details?.genres || []).map((g) => g.name).join(", ");
   const extra = state.opts.details
-    ? [esc(certification(details, mediaType, locale.region)), length(details, mediaType), esc(status), esc(description || genres)]
+    ? [esc(certification(details, mediaType, locale.region)), length(details, mediaType), inEnglish(esc(status)), esc(description || genres)]
     : [];
   return [description ? "" : esc(year(item) || year(details)), ...extra].filter(Boolean).join(" · ");
 };

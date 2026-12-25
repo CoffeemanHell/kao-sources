@@ -267,6 +267,28 @@ test("a book's meta line uses its Wikidata description in the page's language", 
   assert.doesNotMatch(tab.html, /Dystopia</);
 });
 
+test("a book's genres with no name in the page's language are marked as English", async () => {
+  const json = (d) => new Response(JSON.stringify(d));
+  const genreIds = ["Q1", "Q2"].map((id) => ({ mainsnak: { datavalue: { value: { id } } } }));
+  const metaWith = async (wikidata) => {
+    const fetch = async (url) => {
+      const { hostname, pathname, searchParams } = new URL(url);
+      if (pathname === "/search.json") return json({ docs: [{ key: "/works/OL2W", title: "Nineteen Eighty-Four", author_name: ["George Orwell"], subject: ["Dystopia", "Fiction"] }] });
+      if (hostname === "en.wikipedia.org") return json({ type: "standard", extract: "Nineteen Eighty-Four is a novel by George Orwell." });
+      if (hostname !== "www.wikidata.org" || !wikidata) return json({});
+      if (searchParams.get("list") === "search") return json({ query: { search: [{ title: "Q208460" }] } });
+      if (searchParams.get("props") === "sitelinks") return json({ entities: { Q208460: { sitelinks: { enwiki: { title: "Nineteen Eighty-Four" } } } } });
+      if (searchParams.get("props") === "labels") return json({ entities: { Q1: { labels: { tr: { value: "distopya" }, en: { value: "dystopia" } } }, Q2: { labels: { en: { value: "political fiction" } } } } });
+      return json({ entities: { Q208460: { claims: { P136: genreIds } } } });
+    };
+    books.init({});
+    const [tab] = await books.tabs({ raw: "9780451524935", isbn: "9780451524935", bookTitle: null }, { fetch, locale: "tr-TR" });
+    return /media-meta">(.*?)<\/div>/.exec(tab.html)[1];
+  };
+  assert.equal(await metaWith(true), 'distopya, <span lang="en">political fiction</span>');
+  assert.equal(await metaWith(false), '<span lang="en">Dystopia, Fiction</span>', "Open Library's subjects");
+});
+
 /* ---------- author card ---------- */
 
 const item = (id) => ({ mainsnak: { datavalue: { value: { id } } } });

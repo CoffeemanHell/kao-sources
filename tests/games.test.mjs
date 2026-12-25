@@ -1569,7 +1569,7 @@ test("a late games section keeps the facts and the bare series page", async () =
   const facts = await _internals.gameFacts("Q1", fetcher, "en", { until: Date.now() + 600 });
   assert.ok(Date.now() - started < 600, "back before the card's deadline");
   assert.equal(facts.series.url, "https://en.wikipedia.org/wiki/Drakengard_and_Nier");
-  assert.deepEqual(facts.genres, ["hack and slash"]);
+  assert.deepEqual(facts.genres.map(({ text }) => text), ["hack and slash"]);
 });
 
 test("of several series claims the numbered one wins; no number keeps the name", async () => {
@@ -1655,6 +1655,17 @@ test("every game card names its series and entry number", async () => {
   assertTranslatable(html);
 });
 
+test("the English words of a card's upper-case line say so: a Turkish page would write PLAYSTATİON", async () => {
+  const meta = async (query, locale = "tr-TR") => metaOf((await slot.execute(query, { ...context, locale })).html);
+  const facts = { ...GAME_FACTS, Q102: { labels: { en: "sports game", de: "Sportspiel" } } };
+  await seriesSetup({}, { wikidataFacts: facts });
+  const ps3 = await meta("BLUS30464", "de-DE");
+  assert.ok(ps3.startsWith('<span lang="en">{{ t:plugin-media.games.platform.ps3 }}</span> · '), ps3);
+  assert.ok(ps3.includes('· Sportspiel, <span lang="en">skateboarding game</span> ·'), `${ps3}: only the genre with no German name is English`);
+  assert.ok((await meta("hollow knight")).includes('<span lang="en">Metroidvania, Platformer, Souls-like</span>'), "Steam's tags");
+  assert.ok((await meta("fallout 2")).includes('<span lang="en">Role-playing, Turn-based</span>'), "GOG's genres");
+});
+
 test("the series line follows its toggles and costs nothing when off", async () => {
   await seriesSetup({ showSeries: "false" });
   assert.equal(seriesText((await run("hollow knight")).html), null);
@@ -1683,12 +1694,12 @@ test("the meta line uses the Wikidata description in the page's language, else s
   await seriesSetup();
   let meta = metaOf((await run("hollow knight")).html);
   assert.match(meta, /2017 metroidvania video game/);
-  assert.match(meta, /2017 metroidvania video game · Metroidvania, Platformer/, "the genres stay next to the description");
+  assert.match(meta, /2017 metroidvania video game · <span lang="en">Metroidvania, Platformer/, "the genres stay next to the description");
   assert.doesNotMatch(meta, /· 2017 ·/, "and the separate year");
   await seriesSetup();
   meta = metaOf((await slot.execute("hollow knight", { ...context, locale: "tr-TR" })).html);
   assert.doesNotMatch(meta, /metroidvania video game/, "no English description on a Turkish page");
-  assert.match(meta, /2017 · Metroidvania, Platformer/);
+  assert.match(meta, /2017 · <span lang="en">Metroidvania, Platformer/);
   await seriesSetup({ showDetails: "false" });
   meta = metaOf((await run("hollow knight")).html);
   assert.doesNotMatch(meta, /metroidvania video game|Metroidvania, Platformer/);

@@ -1,13 +1,13 @@
-import { shorten } from "../../core/html.ts";
+import { shorten, type Term } from "../../core/html.ts";
 import type { Fetch } from "../../core/types.ts";
 import {
-  articleSummary, claimIds, entities, isQid, label, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Claim, type Entity,
+  articleSummary, claimIds, entities, isQid, pagesOf, searchItems, siteFilter, term, wikidata, wikisFor, type Claim, type Entity,
 } from "../../core/wikidata.ts";
 import { BOOK_TIMEOUT_MS, env } from "./env.ts";
 import { confidentMatch, searchDocs, type Doc } from "./openlibrary.ts";
 
 export type Work = { text: string; qid: string };
-export type Facts = { genres: string[]; year: string; description: string };
+export type Facts = { genres: Term[]; year: string; description: string };
 
 export const NO_WORK: Work = Object.freeze({ text: "", qid: "" });
 export const NO_FACTS: Facts = Object.freeze({ genres: [], year: "", description: "" });
@@ -91,8 +91,7 @@ export async function workFacts(qid: string, lang: string, fetcher?: Fetch): Pro
     const ids = claimIds(work?.claims?.P136).slice(0, 4);
     if (!ids.length) return { genres: [], year, description };
     const items = await entities(ids, { props: "labels", languages: `${lang}|en` }, wdOptions(fetcher));
-    const genres = ids.map((id) => label(items[id], lang)).filter(Boolean);
-    return { genres, year, description };
+    return { genres: ids.map((id) => term(items[id], lang)).filter(({ text }) => text), year, description };
   }, NO_FACTS);
 }
 

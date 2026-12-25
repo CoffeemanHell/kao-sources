@@ -9,6 +9,14 @@ export const esc = (value: string | number | null | undefined): string =>
       .replaceAll("'", "&#39;")
       .replaceAll("{{", "&#123;&#123;");
 
+/** English on a page in any language: a Turkish page would upper-case "PlayStation" as "PLAYSTATİON". */
+export const inEnglish = (html: string) => (html ? `<span lang="en">${html}</span>` : "");
+
+/** A word to show; `english`: there is none in the page's language. */
+export type Term = { text: string; english: boolean };
+
+export const termList = (terms: Term[]) => terms.map(({ text, english }) => (english ? inEnglish(esc(text)) : esc(text))).join(", ");
+
 export const fill = (template: string, values: Record<string, string>): string =>
   template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? "");
 
