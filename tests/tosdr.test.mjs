@@ -1,7 +1,7 @@
 // Run: bun run test
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApi } from "../plugins/ToS;DR-Badges/tosdr-badges/api.ts";
@@ -369,4 +369,11 @@ test("ToS;DR down: the card still has grade and link, and the next click tries a
   });
   assert.equal(urls.length, 2);
   assert.equal(logged.length, 2);
+});
+
+test("the Store finds the picture: it looks under plugins/ for the last part of the plugin's path, whatever is before it", () => {
+  const root = new URL("../", import.meta.url);
+  const { path } = JSON.parse(readFileSync(new URL("package.json", root), "utf8")).plugins.find(({ name }) => name === "ToS;DR-Badges");
+  const picture = (folder) => readFileSync(new URL(`${folder}/screenshots/1.webp`, root));
+  assert.deepEqual(picture(`plugins/${path.split("/").pop()}`), picture(path));
 });
