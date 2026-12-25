@@ -79,7 +79,8 @@ const addBadge = (cite, site) => {
   document.body.append(card);
   badge.popoverTargetElement = card;
   cards.set(badge, card);
-  cite.after(badge);
+  // Before the address: the one place in the row that is the same for every result.
+  cite.before(badge);
 };
 
 const update = () => {
@@ -106,7 +107,7 @@ const update = () => {
   for (const { cite, host } of rows) {
     answers.get(host).then((found) => {
       const site = found.get(host);
-      if (site && cite.isConnected && !cite.nextElementSibling?.matches(".tosdr-badge")) addBadge(cite, site);
+      if (site && cite.isConnected && !cite.previousElementSibling?.matches(".tosdr-badge")) addBadge(cite, site);
     });
   }
 };
