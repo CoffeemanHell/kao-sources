@@ -1270,6 +1270,24 @@ test("a busy MusicBrainz: Wikidata names the album of that name too", async () =
   assert.deepEqual(await cards("abbey road", 10), [], "the threshold holds");
 });
 
+test("a busy MusicBrainz: an artist Wikidata has by that name, not by another name of theirs", async () => {
+  const [DOLLS, AMAZON, BEATLES] = ["1", "2", "3"].map((n) => `${n.repeat(8)}-0000-4000-8000-000000000000`);
+  const item = (mbid, name, links) => ({ claims: { P434: [claim(mbid)], P106: [claim({ id: "Q177220" })] }, labels: { en: { value: name } }, sitelinks: sitelinks(links) });
+  const wiki = (ids) => wikidataStub({
+    labels: { amazon: ids, beatles: ["Q3"] },
+    items: { Q1: item(DOLLS, "The Pussycat Dolls", 63), Q2: item(AMAZON, "Amazon", 2), Q3: item(BEATLES, "The Beatles", 247) },
+  });
+  const artist = async (text, ids = []) => {
+    freshMusic({ minListeners: "0" });
+    await musicState.disk.clear();
+    const fetcher = async (url) => (isWikidata(url) ? wiki(ids)(url) : new Response("busy", { status: 503 }));
+    return (await music.tabs(query(text), { fetch: fetcher, signProxyUrl: signed })).find((tab) => tab.ref.type === "artist")?.ref.id;
+  };
+  assert.equal(await artist("amazon", ["Q1"]), undefined, "\"Amazon\" is only another name of The Pussycat Dolls");
+  assert.equal(await artist("amazon", ["Q1", "Q2"]), AMAZON, "the artist of that name, though less known");
+  assert.equal(await artist("beatles"), BEATLES, "without its article");
+});
+
 test("a late MusicBrainz still counts when the album Wikidata names has too few listeners", async () => {
   const [OBSCURE, KNOWN] = ["9d3a4bb8-0000-4000-8000-000000000001", "9d3a4bb8-0000-4000-8000-000000000002"];
   const wiki = wikidataStub({

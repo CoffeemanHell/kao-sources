@@ -3,7 +3,7 @@
 import { signed } from "../../core/card.ts";
 import { optional } from "../../core/http.ts";
 import { debug } from "../../core/log.ts";
-import { sameWords, similarity, words } from "../../core/match.ts";
+import { sameName, sameWords, similarity, words } from "../../core/match.ts";
 import type { Ctx, Fetch, InitCtx, Query, SettingField, Settings, Source, Tab } from "../../core/types.ts";
 import { listeners, topRecordings } from "./listenbrainz.ts";
 import { findLyrics } from "./lyrics.ts";
@@ -56,11 +56,6 @@ export const bare = (title: string) => {
   // One trailing "(…)" or "[…]" at a time: a loop, not a backtracking regex.
   for (let match = /[([][^()[\]]*[)\]]$/.exec(text); match; match = /[([][^()[\]]*[)\]]$/.exec(text)) text = text.slice(0, match.index).trimEnd();
   return text || title;
-};
-/** The same name, with or without its "The": "beatles" is The Beatles. */
-const sameName = (a: string, b: string) => {
-  const [x, y] = [a, b].map((name) => name.trim().replace(/^the\s(?=\s*\S)/i, ""));
-  return sameWords(x, y);
 };
 const closeness = (title: string, name: string) => (sameName(title, name) ? 1 : similarity(title, name));
 const pick = <T>(owner: T | undefined, fallback: T) => (owner === undefined || owner === "" || (Array.isArray(owner) && !owner.length) ? fallback : owner);
@@ -189,7 +184,8 @@ const plainTabs = async (title: string, ctx: Ctx, ms: number): Promise<Tab[]> =>
   const [artistHits, foundAlbums, nd] = await Promise.all([
     find<Artist>(searchArtists(title, ctx?.fetch), async () => {
       const known = await wikiArtist(title, ctx?.fetch);
-      return known && { ...known, country: "", type: "", begin: "", end: "", genres: [] };
+      // Wikidata finds other names too: "amazon" is one of The Pussycat Dolls'.
+      return known && sameName(known.name, title) ? { ...known, country: "", type: "", begin: "", end: "", genres: [] } : null;
     }, (artist) => artist.name),
     find<Album>(searchAlbums(title, ctx?.fetch), async () => {
       const known = await wikiAlbumNamed(title, ctx?.fetch);

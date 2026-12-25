@@ -1,7 +1,7 @@
 import { cachedIn } from "../../core/cache.ts";
 import { shorten } from "../../core/html.ts";
 import type { Fetch } from "../../core/types.ts";
-import { sameWords, words } from "../../core/match.ts";
+import { sameName, sameWords, words } from "../../core/match.ts";
 import {
   articleSummary, claimIds, entities, fame, isQid, musicianBy, pagesOf, searchItems, siteFilter, wikidata, wikisFor, type Entity,
 } from "../../core/wikidata.ts";
@@ -99,7 +99,9 @@ const wikiNamed = (name: string, fetcher?: Fetch, timeoutMs?: number): Promise<N
     // A single has a release group (P436) too: it is a song.
     const best = items.find((item) => isSong(item) || ["P434", "P436"].some((property) => MBID.test(stringClaim(item, property))));
     if (!best) return null;
-    const artist = items.find((item) => MBID.test(stringClaim(item, "P434")));
+    // One by that name before one it is only another name of.
+    const artists = items.filter((item) => MBID.test(stringClaim(item, "P434")));
+    const artist = artists.find((item) => sameName(nameOf(item), name)) ?? artists[0];
     // By its title only, as on MusicBrainz: Metallica's "Metallica" is also labelled "The Black Album".
     const album = items.find((item) => MBID.test(stringClaim(item, "P436")) && !isSong(item) && sameWords(nameOf(item), name));
     // The item at hand answers what wikidataOf and isMusician would ask next.
