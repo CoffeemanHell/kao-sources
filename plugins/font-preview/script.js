@@ -2,7 +2,7 @@ const api = `${window.__DEGOOG_BASE_URL__ ?? ""}/api/plugin/${__PLUGIN_ID__}`;
 
 /** Puts the reader's own text into the samples. */
 const showText = (card) => {
-  const { value } = card.querySelector("[data-fp=text]");
+  const { value } = card.querySelector("[name=text]");
   for (const sample of card.querySelectorAll(".font-preview-sample")) {
     sample.dataset.text ??= sample.textContent;
     sample.textContent = value || sample.dataset.text;
@@ -14,7 +14,7 @@ const offline = () => null;
 
 /** Fonts of the chosen kind: a new list, or in place of the More button that asked for them. */
 const showFonts = async (card, page, button) => {
-  const kind = card.querySelector("[data-fp=kind]");
+  const kind = card.querySelector("[name=kind]");
   const { value } = kind;
   const res = await fetch(`${api}/browse?kind=${value}&page=${page}&lang=${card.dataset.lang}`);
   // The More button stays for another try; in place of a list comes the server's word that it has none.
@@ -31,12 +31,11 @@ const showFonts = async (card, page, button) => {
 document.addEventListener("input", ({ target }) => {
   const card = target.closest?.(".font-preview");
   if (!card) return;
-  const { fp } = target.dataset;
-  if (fp === "kind") showFonts(card, 1).catch(offline);
-  if (fp === "text") showText(card);
-  if (fp === "weight") card.style.setProperty("--fp-weight", target.value);
-  if (fp === "size") card.style.setProperty("--fp-size", `${target.value}px`);
-  if (fp === "style") card.style.setProperty("--fp-style", target.checked ? "italic" : "normal");
+  const { name, value } = target;
+  if (name === "kind") showFonts(card, 1).catch(offline);
+  if (name === "text") showText(card);
+  // The other controls are CSS alone; these are named after the variable they set.
+  if (name?.startsWith("--fp-")) card.style.setProperty(name, value);
 });
 
 document.addEventListener("click", ({ target }) => {
