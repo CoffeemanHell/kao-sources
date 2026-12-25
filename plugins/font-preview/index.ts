@@ -29,7 +29,7 @@ const FILE_TIMEOUT_MS = 60_000;
 const DAY_S = 24 * 60 * 60;
 /** Compared with folded text: "yazı tipi" is "yazi tipi" there. */
 const WORD = "(?:fonts?|fontu|typeface|yazi tip(?:i|leri))";
-const QUERY = new RegExp(`^(?:(.+)\\s${WORD}|${WORD}:?\\s(.+))$`, "u");
+const QUERY = new RegExp(String.raw`^(?:(.+)\s${WORD}|${WORD}:?\s(.+))$`, "u");
 /** The curators' mark from 0 to 100: below this a font only hints at the kind. */
 const MIN_MARK = 50;
 const PAGE = 12;
@@ -87,11 +87,12 @@ const loadKinds = () => load(TAGS, async (res): Promise<Record<string, string[]>
   const marks = Object.fromEntries(Object.keys(KINDS).map((id) => [id, new Map<string, number>()]));
   for (const line of (await res.text()).split("\n")) {
     // Family,axes,/Group/Tag,mark
-    const [family, , tag = "", mark] = line.split(",");
-    if (!(Number(mark) >= MIN_MARK)) continue;
+    const [family, , tag = "", given] = line.split(",");
+    const mark = Number(given) || 0;
+    if (mark < MIN_MARK) continue;
     const key = keyOf(family);
     for (const [id, { tags }] of Object.entries(KINDS)) {
-      if (tags.some((wanted) => (wanted.endsWith("/") ? tag.startsWith(wanted) : tag === wanted))) marks[id].set(key, Math.max(Number(mark), marks[id].get(key) ?? 0));
+      if (tags.some((wanted) => (wanted.endsWith("/") ? tag.startsWith(wanted) : tag === wanted))) marks[id].set(key, Math.max(mark, marks[id].get(key) ?? 0));
     }
   }
   return Object.fromEntries(Object.entries(marks).map(([id, fonts]) => [id, [...fonts].sort((a, b) => b[1] - a[1]).map(([key]) => key)]));
@@ -103,8 +104,11 @@ const findFont = async (name: string): Promise<Font | null> => {
   return Object.hasOwn(list, key) ? load(`${API}/${list[key].id}`, (res) => res.json() as Promise<Font>) : null;
 };
 
-const fontFace = (nojs: boolean, id: string, subset: string, weight: number | string, style: string, range?: string) =>
-  `@font-face{font-family:"fp-${id}";font-style:${style};font-weight:${weight};font-display:swap;src:url("${nojs ? "../" : ""}${plugin!.fileUrl}?font=${id}&name=${subset}-${weight}-${style}") format("woff2")${range ? `;unicode-range:${range}` : ""}}`;
+const fontFace = (nojs: boolean, id: string, subset: string, weight: number | string, style: string, range?: string) => {
+  const url = `${nojs ? "../" : ""}${plugin!.fileUrl}?font=${id}&name=${subset}-${weight}-${style}`;
+  const only = range ? `;unicode-range:${range}` : "";
+  return `@font-face{font-family:"fp-${id}";font-style:${style};font-weight:${weight};font-display:swap;src:url("${url}") format("woff2")${only}}`;
+};
 
 /** One rule per file; the browser downloads only those the text on the page needs. */
 const fontFaces = ({ id, variants, unicodeRange }: Font, nojs: boolean) =>
@@ -123,7 +127,7 @@ const renderFonts = async (kind: string, page: number, lang: Lang, nojs = false)
   const shown = fonts.slice((page - 1) * PAGE, page * PAGE);
   const faces = shown.flatMap(({ id, weight, style, subsets }) => subsets.map((subset) => fontFace(nojs, id, subset, weight, style, RANGES[subset])));
   const rows = shown.map(({ id, family, weight, style }) => `<div class="font-preview-row">
-<a class="font-preview-link" href="${searchUrl(`${family} font`)}">${esc(family)}</a>
+<a class="font-preview-link" href="${searchUrl(family + " font")}">${esc(family)}</a>
 <div class="font-preview-sample" style="font-family:'fp-${id}',sans-serif;font-weight:${weight};font-style:${style}">${TEXT[lang].sample}</div>
 </div>`);
   return { html: `<style>${nojs ? PLAIN_CSS : ""}${faces.join("")}</style>${rows.join("")}`, pages: Math.ceil(fonts.length / PAGE) };
@@ -141,10 +145,15 @@ const kindsByGroup = (lang: Lang) =>
     kinds: kinds.map(([id, { label }]) => ({ id, label: label[lang] })),
   }));
 
+const renderOption = (value: string | number, label: string | number, selected: boolean) =>
+  `<option value="${value}"${selected ? " selected" : ""}>${label}</option>`;
+
 const renderBrowse = async (kind: string, lang: Lang, note = "") => {
   const text = TEXT[lang];
-  const options = kindsByGroup(lang).map(({ group, kinds }) =>
-    `<optgroup label="${group}">${kinds.map(({ id, label }) => `<option value="${id}"${id === kind ? " selected" : ""}>${label}</option>`).join("")}</optgroup>`);
+  const options = kindsByGroup(lang).map(({ group, kinds }) => {
+    const ofGroup = kinds.map(({ id, label }) => renderOption(id, label, id === kind));
+    return `<optgroup label="${group}">${ofGroup.join("")}</optgroup>`;
+  });
   return `<div class="font-preview" data-lang="${lang}">${note}
 <div class="font-preview-controls">
 <label>${text.kind} <select data-fp="kind">${options.join("")}</select></label>
@@ -157,8 +166,10 @@ const renderBrowse = async (kind: string, lang: Lang, note = "") => {
 /** Without JavaScript: a link for each kind, and degoog's own links to the pages. */
 const renderPlain = async (kind: string, page: number, lang: Lang, note = "") => {
   const { html, pages } = await renderFonts(kind, page, lang, true);
-  const links = kindsByGroup(lang).map(({ group, kinds }) =>
-    `<p class="font-preview-kinds">${group}: ${kinds.map(({ id, label }) => (id === kind ? `<b>${label}</b>` : `<a href="${searchUrl(`!font ${id}`)}">${label}</a>`)).join(" · ")}</p>`);
+  const links = kindsByGroup(lang).map(({ group, kinds }) => {
+    const ofGroup = kinds.map(({ id, label }) => (id === kind ? `<b>${label}</b>` : `<a href="${searchUrl("!font " + id)}">${label}</a>`));
+    return `<p class="font-preview-kinds">${group}: ${ofGroup.join(" · ")}</p>`;
+  });
   return { html: `<div class="font-preview">${note}${links.join("")}${html}</div>`, totalPages: pages };
 };
 
@@ -168,17 +179,19 @@ const renderFont = (font: Font, lang: Lang, nojs = false) => {
   const start = weights.includes(400) ? 400 : weights[0];
   const sample = category === "icons" ? ICONS : (SAMPLES[defSubset] ?? text.sample);
   const [url, site] = type === "google" ? [`https://fonts.google.com/specimen/${encodeURIComponent(family).replaceAll("%20", "+")}`, "Google Fonts"] : [`https://fontsource.org/fonts/${id}`, "Fontsource"];
-  const weightChoice = weights.length > 1
-    ? `<label>${text.weight} <select data-fp="weight">${weights.map((weight) => `<option value="${weight}"${weight === start ? " selected" : ""}>${weight}</option>`).join("")}</select></label>` : "";
+  const options = weights.map((weight) => renderOption(weight, weight, weight === start)).join("");
+  const weightChoice = weights.length > 1 ? `<label>${text.weight} <select data-fp="weight">${options}</select></label>` : "";
+  const italicChoice = styles.length > 1 ? `<label><input type="checkbox" data-fp="style"> ${text.italic}</label>` : "";
+  const editable = nojs ? "" : ` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`;
   const controls = `<div class="font-preview-controls">
 ${weightChoice}
 <label>${text.size} <input type="range" data-fp="size" min="12" max="96" value="32"></label>
-${styles.length > 1 ? `<label><input type="checkbox" data-fp="style"> ${text.italic}</label>` : ""}
+${italicChoice}
 </div>`;
   return `<style>${nojs ? PLAIN_CSS : ""}${fontFaces(font, nojs)}</style>
 <div class="font-preview" style="--fp-family:'fp-${id}';--fp-weight:${start}">
 <p class="font-preview-name"${category === "icons" ? ' style="font-family:inherit"' : ""}>${esc(family)}</p>
-<div class="font-preview-text"${nojs ? "" : ` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`}>${sample}</div>
+<div class="font-preview-text"${editable}>${sample}</div>
 ${nojs ? "" : controls}
 <p class="font-preview-foot">${esc(category)} · ${esc(license)} · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${site} ↗</a> · <a href="${searchUrl("!font")}">${text.byKind}</a></p>
 </div>`;

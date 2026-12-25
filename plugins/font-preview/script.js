@@ -9,13 +9,16 @@ const showText = (card) => {
   }
 };
 
+/** The connection broke: the fonts on the page stay. */
+const offline = () => null;
+
 /** Fonts of the chosen kind: a new list, or in place of the More button that asked for them. */
 const showFonts = async (card, page, button) => {
   const kind = card.querySelector("[data-fp=kind]");
   const { value } = kind;
-  const res = await fetch(`${api}/browse?kind=${value}&page=${page}&lang=${card.dataset.lang}`).catch(() => null);
+  const res = await fetch(`${api}/browse?kind=${value}&page=${page}&lang=${card.dataset.lang}`);
   // The More button stays for another try; in place of a list comes the server's word that it has none.
-  if (!res || (button && !res.ok)) return;
+  if (button && !res.ok) return;
   const fonts = document.createRange().createContextualFragment(await res.text());
   // Another kind was chosen meanwhile.
   if (kind.value !== value) return;
@@ -29,7 +32,7 @@ document.addEventListener("input", ({ target }) => {
   const card = target.closest?.(".font-preview");
   if (!card) return;
   const { fp } = target.dataset;
-  if (fp === "kind") showFonts(card, 1);
+  if (fp === "kind") showFonts(card, 1).catch(offline);
   if (fp === "text") showText(card);
   if (fp === "weight") card.style.setProperty("--fp-weight", target.value);
   if (fp === "size") card.style.setProperty("--fp-size", `${target.value}px`);
@@ -38,5 +41,5 @@ document.addEventListener("input", ({ target }) => {
 
 document.addEventListener("click", ({ target }) => {
   const button = target.closest?.("[data-fp-page]");
-  if (button) showFonts(button.closest(".font-preview"), button.dataset.fpPage, button);
+  if (button) showFonts(button.closest(".font-preview"), button.dataset.fpPage, button).catch(offline);
 });
