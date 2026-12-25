@@ -101,7 +101,7 @@ export const routes = [
       const hosts = (await req.text()).split("\n", MAX_HOSTS);
       const found = hosts.flatMap((host) => {
         const site = list.find(host);
-        return isRated(site) ? [[host, { id: site.id, grade: site.grade, label: label(site, lang), lang }]] : [];
+        return isRated(site) ? [[host, { id: site.id, grade: site.grade, label: label(site, lang), reviewed: site.reviewed, lang }]] : [];
       });
       return Response.json(Object.fromEntries(found));
     },

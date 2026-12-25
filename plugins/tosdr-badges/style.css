@@ -62,6 +62,13 @@
     content: "";
 }
 
+/* A ring: this grade may still change. */
+.tosdr-unreviewed::before {
+    box-sizing: border-box;
+    border: 2px solid var(--tosdr-color);
+    background: none;
+}
+
 .tosdr-badge:hover {
     color: var(--text-primary);
 }

@@ -92,6 +92,8 @@ export const pickLanguage = (header: string | null): Lang => {
   return (wanted.find(({ lang }) => Object.hasOwn(TEXT, lang))?.lang ?? "en") as Lang;
 };
 
-/** "Reddit: ToS;DR grade D" */
-export const label = ({ name, grade }: Rated, lang: Lang): string =>
-  TEXT[lang].label.replace("{grade}", grade).replace("{name}", () => name);
+/** "Reddit: ToS;DR grade D", and that it may change while the site is not fully reviewed. */
+export const label = ({ name, grade, reviewed }: Rated, lang: Lang): string => {
+  const { label: text, unreviewed } = TEXT[lang];
+  return (reviewed ? text : `${text}. ${unreviewed}`).replace("{grade}", grade).replace("{name}", () => name);
+};

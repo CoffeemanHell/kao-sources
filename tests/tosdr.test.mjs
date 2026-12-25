@@ -8,7 +8,7 @@ import { createApi } from "../plugins/tosdr-badges/api.ts";
 import { esc, renderCard } from "../plugins/tosdr-badges/card.ts";
 import { toDetails } from "../plugins/tosdr-badges/details.ts";
 import { createList, findSite, toIndex } from "../plugins/tosdr-badges/list.ts";
-import { pickLanguage, TEXT } from "../plugins/tosdr-badges/text.ts";
+import { label, pickLanguage, TEXT } from "../plugins/tosdr-badges/text.ts";
 
 const raw = (id, name, rating, urls, extra = {}) =>
   ({ id, name, rating, urls, is_comprehensively_reviewed: true, updated_at: "2026-01-01T00:00:00", ...extra });
@@ -190,18 +190,18 @@ const fresh = () => import(`../plugins/tosdr-badges/index.ts?${++loaded}`);
 const SERVICES = [raw(194, "Reddit", "D", ["reddit.com"]), raw(495, "Google Fiber", "N/A", ["fiber.google.com"])];
 
 /** A started plugin: its list on disk unless `stored` is false, ToS;DR faked, every URL it asks for in `urls`. */
-const started = async ({ stored = true, detailStatus = 200, gate } = {}) => {
+const started = async ({ stored = true, services = SERVICES, detailStatus = 200, gate } = {}) => {
   const root = tempDir();
   const cacheDir = join(root, "cache", "tosdr-badges");
   if (stored) {
     mkdirSync(cacheDir, { recursive: true });
-    writeFileSync(join(cacheDir, "list.json"), JSON.stringify({ savedAt: Date.now(), services: SERVICES }));
+    writeFileSync(join(cacheDir, "list.json"), JSON.stringify({ savedAt: Date.now(), services }));
   }
   const urls = [];
   const fetch = async (url) => {
     urls.push(url);
     await gate;
-    if (url.includes("page=")) return json({ services: SERVICES, page: { end: 1 } });
+    if (url.includes("page=")) return json({ services, page: { end: 1 } });
     return json({ points: [point(320, "good")] }, detailStatus);
   };
   const entries = new Map();
@@ -240,10 +240,18 @@ test("a first start does not wait for the list; grades come once it is there", a
 test("grades answer only rated sites, in the visitor's language", async () => {
   const { mod, urls } = await started();
   assert.deepEqual(await grades(mod, "www.reddit.com\nunknown.example\nfiber.google.com\n__proto__\n", "de"), {
-    "www.reddit.com": { id: 194, grade: "D", label: "Reddit: ToS;DR-Note D", lang: "de" },
+    "www.reddit.com": { id: 194, grade: "D", label: "Reddit: ToS;DR-Note D", reviewed: true, lang: "de" },
   });
   assert.deepEqual(await grades(mod, `${"a.example\n".repeat(200)}reddit.com`), {});
   assert.deepEqual(urls, []);
+});
+
+test("a grade that is not final says so without opening the card", async () => {
+  const { mod } = await started({ services: [raw(1, "GitHub", "D", ["github.com"], { is_comprehensively_reviewed: false })] });
+  const site = (await grades(mod, "github.com", "de"))["github.com"];
+  assert.equal(site.reviewed, false);
+  assert.equal(site.label, "GitHub: ToS;DR-Note D. Noch nicht vollständig geprüft, die Note kann sich ändern.");
+  assert.equal(label({ id: 1, name: "GitHub", grade: "D", reviewed: true }, "de"), "GitHub: ToS;DR-Note D");
 });
 
 test("the page without JavaScript lists each graded site once; other pages get nothing", async () => {

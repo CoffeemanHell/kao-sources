@@ -5,7 +5,7 @@ const RETRY_MS = 60_000;
 // Ignores a mouse that only passes over an icon, and gives one time to cross the gap to the card.
 const HOVER_MS = 200;
 
-/** Host -> a promise of the answer it was asked in: a Map of host -> { id, grade, label, lang } without the unrated ones. */
+/** Host -> a promise of the answer it was asked in: a Map of host -> { id, grade, label, reviewed, lang } without the unrated ones. */
 const answers = new Map();
 /** Badge -> its card. */
 const cards = new Map();
@@ -92,6 +92,7 @@ const addBadge = (cite, site) => {
     openOnHover(badge, card);
   } else {
     badge.className = "tosdr-grade tosdr-badge";
+    badge.classList.toggle("tosdr-unreviewed", !site.reviewed);
     badge.dataset.grade = site.grade;
     badge.textContent = site.grade;
     badge.title = site.label;
