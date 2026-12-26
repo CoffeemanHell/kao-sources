@@ -54,10 +54,10 @@ const quietly = async (run) => {
 };
 const names = (html) => [...html.matchAll(/class="font-preview-link"[^>]*>([^<]*)</g)].map((match) => match[1]);
 
-test("only a search that says font starts the plugin", async () => {
+test("only a search that ends with font starts the plugin", async () => {
   const { slot } = await import("../plugins/font-preview/index.ts");
-  for (const query of ["inter font", "Font Inter", "inter typeface", "inter yazı tipi", "inter fontu", "INTER YAZI TİPİ"]) assert.ok(slot.trigger(query), query);
-  for (const query of ["inter", "font", "inter milan", "fontaine", "fontana di trevi", "fonts", "yazı tipleri", "!font", "!font pixel", "pixel !font"]) assert.ok(!slot.trigger(query), query);
+  for (const query of ["inter font", "Inter Font", "inter typeface", "inter yazı tipi", "inter fontu", "INTER YAZI TİPİ"]) assert.ok(slot.trigger(query), query);
+  for (const query of ["inter", "font", "inter milan", "fontaine", "fontana di trevi", "fonts", "yazı tipleri", "!font", "!font pixel", "pixel !font", "font inter", "Font: Inter", "yazı tipi inter"]) assert.ok(!slot.trigger(query), query);
 });
 
 test("the card shows the font from this server, with its weights", async () => {
@@ -75,7 +75,7 @@ test("the card shows the font from this server, with its weights", async () => {
 test("a font is found however its name is typed; one Fontsource lacks gives no card", async () => {
   const { card } = await started();
   assert.match(await card("jetbrainsmono font"), /JetBrains Mono/);
-  assert.match(await card("font: Jetbrains-Mono"), /JetBrains Mono/);
+  assert.match(await card("Jetbrains-Mono font"), /JetBrains Mono/);
   assert.equal(await card("comic sans font"), "");
   assert.equal(await card("best font"), "");
 });
@@ -147,11 +147,14 @@ test("the text to try is one the font has letters for", async () => {
 
 const controls = (html) => [...html.matchAll(/<(?:input|select)[^>]* name="([^"]+)"/g)].map((match) => match[1]);
 
-test("bold, italic, underline and weight share one cell: the sliders below each other line up", async () => {
+test("bold, italic and underline stand beside the name, the four with a value in the two columns", async () => {
   const { card } = await started();
   const html = await card("inter font");
-  const cell = /<div class="font-preview-controls font-preview-columns">\s*<div class="font-preview-cell">([\s\S]*?)<\/div>/.exec(html);
-  assert.deepEqual(controls(cell?.[1] ?? ""), ["b", "i", "u", "--fp-weight"]);
+  const [head, columns] = html.split('<div class="font-preview-controls font-preview-columns">');
+  assert.match(head, /<div class="font-preview-head">\s*<p class="font-preview-name">/);
+  assert.deepEqual(controls(head), ["b", "i", "u"]);
+  assert.deepEqual(controls(columns ?? ""), ["--fp-weight", "--fp-size", "--fp-spacing", "--fp-line"]);
+  assert.doesNotMatch(await card("inter font", "en", { nojs: true }), /type="checkbox"/);
 });
 
 test("the card's controls: bold, italic, underline, weight, size and spacing", async () => {
