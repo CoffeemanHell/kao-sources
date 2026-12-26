@@ -147,6 +147,13 @@ test("the text to try is one the font has letters for", async () => {
 
 const controls = (html) => [...html.matchAll(/<(?:input|select)[^>]* name="([^"]+)"/g)].map((match) => match[1]);
 
+test("bold, italic, underline and weight share one cell: the sliders below each other line up", async () => {
+  const { card } = await started();
+  const html = await card("inter font");
+  const cell = /<div class="font-preview-controls font-preview-columns">\s*<div class="font-preview-cell">([\s\S]*?)<\/div>/.exec(html);
+  assert.deepEqual(controls(cell?.[1] ?? ""), ["b", "i", "u", "--fp-weight"]);
+});
+
 test("the card's controls: bold, italic, underline, weight, size and spacing", async () => {
   const { card } = await started();
   assert.deepEqual(controls(await card("inter font")), ["b", "i", "u", "--fp-weight", "--fp-size", "--fp-spacing", "--fp-line"]);
