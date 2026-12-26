@@ -62,8 +62,17 @@ const nameIn = (query: string): string | null => {
   return QUERY.exec(fold(query.trim()))?.[1] ?? null;
 };
 
+/** What is being asked for now: searches at the same time share it. */
+const pending = new Map<string, Promise<unknown>>();
+
 /** What `read` makes of the answer, asked for once a day. */
-const load = async <T>(url: string, read: (res: Response) => Promise<T>): Promise<T> => {
+const load = <T>(url: string, read: (res: Response) => Promise<T>): Promise<T> => {
+  const task = pending.get(url) ?? ask(url, read).finally(() => pending.delete(url));
+  pending.set(url, task);
+  return task as Promise<T>;
+};
+
+const ask = async <T>(url: string, read: (res: Response) => Promise<T>): Promise<T> => {
   const { fetch, cache } = plugin!;
   const known = await cache.get(url);
   if (known != null) return known as T;
@@ -74,9 +83,13 @@ const load = async <T>(url: string, read: (res: Response) => Promise<T>): Promis
   return value;
 };
 
+/** What goes into styles and addresses as it came: anything but plain names and numbers would be markup of Fontsource's making. */
+const isPlain = ({ id, weights, styles }: Pick<Font, "id" | "weights" | "styles">) =>
+  /^[a-z0-9-]+$/.test(id) && weights.every(Number.isInteger) && styles.every((style) => style === "normal" || style === "italic");
+
 /** Fontsource's fonts under the key of their name. */
 const loadList = () => load(API, async (res): Promise<Record<string, Listed>> =>
-  Object.fromEntries(((await res.json()) as (Font & { subsets: string[] })[]).map(({ id, family, weights, styles, subsets }) => [keyOf(family), {
+  Object.fromEntries(((await res.json()) as (Font & { subsets: string[] })[]).filter(isPlain).map(({ id, family, weights, styles, subsets }) => [keyOf(family), {
     id, family, weight: weights.includes(400) ? 400 : weights[0], style: styles.includes("normal") ? "normal" : styles[0],
     subsets: subsets.filter((subset) => subset in RANGES),
   }])));
@@ -85,8 +98,9 @@ const loadList = () => load(API, async (res): Promise<Record<string, Listed>> =>
 const loadKinds = () => load(TAGS, async (res): Promise<Record<string, string[]>> => {
   const marks = Object.fromEntries(Object.keys(KINDS).map((id) => [id, new Map<string, number>()]));
   for (const line of (await res.text()).split("\n")) {
-    // Family,axes,/Group/Tag,mark
-    const [family, , tag = "", given] = line.split(",");
+    // Family,axes,/Group/Tag,mark: the axes can have commas of their own ("wdth,wght@75,400").
+    const fields = line.split(",");
+    const [family, tag, given] = [fields[0], fields.at(-2) ?? "", fields.at(-1)];
     const mark = Number(given) || 0;
     if (mark < MIN_MARK) continue;
     const key = keyOf(family);
@@ -100,10 +114,13 @@ const loadKinds = () => load(TAGS, async (res): Promise<Record<string, string[]>
 const findFont = async (name: string): Promise<Font | null> => {
   const list = await loadList();
   const key = keyOf(name);
-  return Object.hasOwn(list, key) ? load(`${API}/${list[key].id}`, (res) => res.json() as Promise<Font>) : null;
+  if (!Object.hasOwn(list, key)) return null;
+  const font = await load(`${API}/${list[key].id}`, (res) => res.json() as Promise<Font>);
+  return isPlain(font) ? font : null;
 };
 
 const fontFace = (nojs: boolean, id: string, subset: string, weight: number | string, style: string, range?: string) => {
+  if (!/^[a-z0-9-]+$/.test(`${subset}-${weight}-${style}`) || (range && !/^[U+0-9A-F?,\s-]+$/i.test(range))) return "";
   const url = `${nojs ? "../" : ""}${plugin!.fileUrl}?font=${id}&name=${subset}-${weight}-${style}`;
   const only = range ? `;unicode-range:${range}` : "";
   return `@font-face{font-family:"fp-${id}";font-style:${style};font-weight:${weight};font-display:swap;src:url("${url}") format("woff2")${only}}`;

@@ -32,7 +32,11 @@ document.addEventListener("input", ({ target }) => {
   const card = target.closest?.(".font-preview");
   if (!card) return;
   const { name, value } = target;
-  if (name === "kind") showFonts(card, 1).catch(offline);
+  if (name === "kind") {
+    // It would put the next fonts of the new kind under those of the old one.
+    card.querySelector("[data-fp-page]")?.remove();
+    showFonts(card, 1).catch(offline);
+  }
   if (name === "text") showText(card);
   // The other controls are CSS alone; these are named after the variable they set.
   if (name?.startsWith("--fp-")) card.style.setProperty(name, value);

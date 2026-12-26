@@ -20,16 +20,16 @@ const detail = (id, extra = {}) => ({
 });
 
 let loaded = 0;
-const started = async ({ down = false, details = {} } = {}) => {
+const started = async ({ down = false, details = {}, fonts = FONTS, tags = TAGS } = {}) => {
   const urls = [];
   const fetch = async (url) => {
     urls.push(url);
     if (down) throw new Error("offline");
     const { host, pathname } = new URL(url);
-    if (host === "raw.githubusercontent.com") return new Response(TAGS);
+    if (host === "raw.githubusercontent.com") return new Response(tags);
     if (host === "cdn.jsdelivr.net") return pathname.endsWith("/latin-400-normal.woff2") ? new Response("woff2") : new Response("", { status: 404 });
     const id = pathname.split("/")[3];
-    return Response.json(id ? detail(id, details) : FONTS);
+    return Response.json(id ? detail(id, details) : fonts);
   };
   const entries = new Map();
   const useCache = () => ({ get: async (key) => entries.get(key) ?? null, set: async (key, value) => void entries.set(key, value) });
@@ -184,6 +184,30 @@ test("!font with a kind lists the fonts Google Fonts' curators put there, the be
   assert.equal(html.match(/@font-face/g).length, 24, "one weight in two parts for each");
   for (const args of ["piksel", "PİKSEL", "bitmap", "Pixel fonts", "piksel yazı tipi"]) assert.deepEqual(names(await bang(args)), names(html), args);
   assert.equal(urls.length, 2, "both lists are asked for once");
+});
+
+test("a tag for one style of a font counts too: its axes are quoted and have commas", async () => {
+  const { bang } = await started({ tags: 'Inter,"wdth,wght@75,400",/Theme/Pixel,76\nRye,wght@700,/Theme/Pixel,60\nEwert,"wdth,wght@75,400",/Theme/Pixel,20' });
+  assert.deepEqual(names(await bang("pixel")), ["Inter", "Rye"]);
+});
+
+test("searches at the same time ask for a list once", async () => {
+  const { bang, urls } = await started();
+  await Promise.all([bang("pixel"), bang("western"), bang("inter")]);
+  assert.deepEqual(urls.map((url) => new URL(url).host).sort(), ["api.fontsource.org", "api.fontsource.org", "raw.githubusercontent.com"], "both lists and Inter");
+});
+
+test("what Fontsource sends cannot write into the page", async () => {
+  const bad = `x"></style><script>1</script>`;
+  const { bang } = await started({ fonts: [listed(bad, "Bad Id"), listed("w", "Bad Weight", { weights: [bad] }), listed("s", "Bad Style", { styles: [bad] }), listed("inter", "Inter")], tags: ["Bad Id", "Bad Weight", "Bad Style", "Inter"].map((family) => `${family},,/Theme/Pixel,90`).join("\n") });
+  const html = await bang("pixel");
+  assert.deepEqual(names(html), ["Inter"]);
+  assert.doesNotMatch(html, /<script>/);
+  const part = { [bad]: {}, latin: {} };
+  for (const details of [{ id: bad }, { weights: [400, bad] }, { styles: ["normal", bad] }, { unicodeRange: { latin: bad } }, { variants: { 400: { normal: part } } }, { variants: { 400: { [bad]: part } } }, { variants: { [bad]: { normal: part } } }]) {
+    const { card } = await started({ details });
+    assert.doesNotMatch(await card("inter font"), /<script>/, JSON.stringify(details));
+  }
 });
 
 test("a kind made of two tags counts a font once, with its best mark", async () => {
