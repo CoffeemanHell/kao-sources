@@ -29,7 +29,7 @@ const FILE_TIMEOUT_MS = 60_000;
 const DAY_S = 24 * 60 * 60;
 /** Compared with folded text: "yazı tipi" is "yazi tipi" there. */
 const WORD = "(?:fonts?|fontu|typeface|yazi tip(?:i|leri))";
-const QUERY = new RegExp(String.raw`^(?:(.+)\s${WORD}|${WORD}:?\s(.+))$`, "u");
+const QUERY = new RegExp(String.raw`^(.+)\s${WORD}$`, "u");
 /** The curators' mark from 0 to 100: below this a font only hints at the kind. */
 const MIN_MARK = 50;
 const PAGE = 12;
@@ -57,10 +57,9 @@ const init = (ctx: InitCtx) => {
 
 const esc = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
-/** The font a search names: "inter font", "font inter", "inter yazı tipi". */
+/** The font a search names: "inter font", "inter yazı tipi". The word comes last: "font inter" is an ordinary search. */
 const nameIn = (query: string): string | null => {
-  const match = QUERY.exec(fold(query.trim()));
-  return match && (match[1] ?? match[2]);
+  return QUERY.exec(fold(query.trim()))?.[1] ?? null;
 };
 
 /** What `read` makes of the answer, asked for once a day. */
@@ -190,17 +189,17 @@ const renderFont = (font: Font, lang: Lang, nojs = false) => {
     `<label class="font-preview-field font-preview-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${text[name]} <input type="range" name="--fp-${name}" ${range}></label>`;
   const editable = nojs ? "" : ` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`;
   const controls = `<div class="font-preview-controls font-preview-columns">
-<div class="font-preview-cell">
-${toggles.join("")}
 ${weights.length > 1 ? renderSelect(text.weight, "--fp-weight", options) : ""}
-</div>
 ${slider("size", "px", 'min="12" max="96" value="32"')}
 ${slider("spacing", "%", 'min="-10" max="50" value="0"')}
 ${slider("line", "%", 'min="80" max="250" value="130"')}
 </div>`;
   return `<style>${nojs ? PLAIN_CSS : ""}${fontFaces(font, nojs)}</style>
 <div class="font-preview" style="--fp-family:'fp-${id}';--fp-weight:${start}">
+<div class="font-preview-head">
 <p class="font-preview-name"${category === "icons" ? ' style="font-family:inherit"' : ""}>${esc(family)}</p>
+${nojs ? "" : `<div class="font-preview-toggles">${toggles.join("")}</div>`}
+</div>
 <div class="font-preview-text"${editable}>${sample}</div>
 ${nojs ? "" : controls}
 <p class="font-preview-foot">${esc(category)} · ${esc(license)} · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${site} ↗</a> · <a href="${searchUrl("!font")}">${text.byKind}</a></p>

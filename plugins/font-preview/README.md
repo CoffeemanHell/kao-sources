@@ -5,7 +5,7 @@ through them by kind with `!font`.
 
 | Search | What it shows |
 | --- | --- |
-| `inter font`, `font jetbrains mono`, `inter yazı tipi` | A card with the font above the results: type your own text, make it bold, italic or underlined, change its weight, size, letter spacing and line height |
+| `inter font`, `jetbrains mono font`, `inter yazı tipi` | A card with the font above the results: type your own text, make it bold, italic or underlined, change its weight, size, letter spacing and line height |
 | `!font` | Fonts by kind, each in its own letters, with a box for your own text |
 | `!font pixel`, `!font western`, `!font el yazısı` | One kind |
 | `!font inter` | The font's card |
