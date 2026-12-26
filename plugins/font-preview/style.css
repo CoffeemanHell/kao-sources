@@ -1,0 +1,240 @@
+.font-preview {
+    --fp-field: var(--bg-light);
+    --fp-size: 32;
+    --fp-spacing: 0;
+    --fp-line: 130;
+}
+
+.degoog-panel .font-preview {
+    --fp-field: var(--bg);
+}
+
+.font-preview:has([name="b"]:checked) {
+    --fp-bolder: 300;
+}
+
+.font-preview:has([name="i"]:checked) {
+    --fp-style: italic;
+}
+
+.font-preview:has([name="u"]:checked) {
+    --fp-decoration: underline;
+}
+
+.font-preview-name,
+.font-preview-text {
+    font-family: var(--fp-family), sans-serif;
+    font-style: var(--fp-style, normal);
+    font-synthesis: none;
+    font-weight: calc(var(--fp-weight) + var(--fp-bolder, 0));
+}
+
+.font-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0 0 0.5rem;
+}
+
+.font-preview-name {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 1.125rem;
+}
+
+.font-preview-text {
+    overflow-wrap: anywhere;
+    max-height: 20rem;
+    padding: 0.5rem 0.75rem;
+    overflow-y: auto;
+    border-radius: 0.5rem;
+    background: var(--fp-field);
+    color: var(--text-primary);
+    font-size: calc(var(--fp-size) * 1px);
+    letter-spacing: calc(var(--fp-spacing) * 0.01em);
+    line-height: calc(var(--fp-line) * 1%);
+    text-decoration: var(--fp-decoration, none);
+}
+
+.font-preview-toggles {
+    display: flex;
+    flex: none;
+    gap: 0.25rem;
+}
+
+.font-preview-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.5rem 0 0.75rem;
+}
+
+/* Two equal columns, one where it is narrow: the label at the start, the value at the end. */
+.font-preview-columns {
+    display: grid;
+    column-gap: 1.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(16rem, 40%)), 1fr));
+}
+
+/* The look of degoog's own fields under Filter, on the same page; only those for text are filled. */
+.font-preview-field {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    min-width: 2.25rem;
+    height: 2rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.8125rem;
+}
+
+/* These have no fill: they start and end where the text box does. */
+.font-preview-columns .font-preview-field {
+    padding: 0;
+    outline-offset: 0.25rem;
+}
+
+.font-preview-columns select {
+    margin-inline-start: auto;
+}
+
+.font-preview-text:focus-visible,
+.font-preview-field:focus-visible,
+.font-preview-field:has(:focus-visible) {
+    outline: 2px solid var(--primary);
+}
+
+.font-preview-field:has([type="checkbox"]:checked) {
+    background: var(--primary);
+    color: var(--white);
+}
+
+button.font-preview-field,
+input.font-preview-field {
+    background: var(--fp-field);
+    color: var(--text-primary);
+}
+
+input.font-preview-field {
+    flex: 1 1 8rem;
+    cursor: text;
+}
+
+.font-preview-field select {
+    field-sizing: content;
+    padding: 0 1.25rem 0 0;
+    border: 0;
+    outline: none;
+    appearance: none;
+    background: none;
+    color: var(--text-primary);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 500;
+}
+
+/* Else the open list has the browser's own background, white in a dark theme. */
+.font-preview-field :is(option, optgroup) {
+    background: var(--bg-light);
+}
+
+/* On a touch screen degoog makes every select 1rem: the labels go with it. */
+@media (pointer: coarse) {
+    .font-preview-field {
+        font-size: 1rem;
+    }
+}
+
+/* degoog's arrow, laid over the end of the select. */
+.font-preview-field:has(select)::after {
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-inline-start: -1.25rem;
+    background: currentcolor;
+    content: "";
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    pointer-events: none;
+}
+
+.font-preview-slider {
+    display: grid;
+    grid-template-columns: 8em 1fr 5ch;
+}
+
+/* The slider's number, without a script. */
+.font-preview-slider::after {
+    color: var(--text-primary);
+    content: counter(fp) attr(data-unit);
+    counter-reset: fp var(--fp);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    text-align: end;
+}
+
+/* The browser's own track is white in a dark theme. */
+.font-preview-slider input {
+    min-width: 0;
+    height: 0.25rem;
+    margin: 0;
+    border-radius: 0.25rem;
+    outline: none;
+    appearance: none;
+    background: var(--border);
+    cursor: pointer;
+}
+
+.font-preview-slider input::-webkit-slider-thumb {
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    appearance: none;
+    background: var(--primary);
+}
+
+.font-preview-slider input::-moz-range-thumb {
+    width: 1rem;
+    height: 1rem;
+    border: 0;
+    border-radius: 50%;
+    background: var(--primary);
+}
+
+.font-preview-foot {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    text-align: end;
+}
+
+.font-preview-row {
+    padding: 0.5rem 0;
+    border-top: 1px solid var(--border);
+}
+
+.font-preview-link {
+    font-size: 0.8125rem;
+}
+
+.font-preview-sample {
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: 1.625rem;
+    line-height: 1.5;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.font-preview-note,
+.font-preview-kinds {
+    margin: 0 0 0.75rem;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}

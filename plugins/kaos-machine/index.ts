@@ -33,6 +33,8 @@ const NOJS_STYLE = '<link rel="stylesheet" href="/api/plugins/styles.css">';
 const EXTRA_WAIT_MS = 3000;
 // What a source told to answer by the deadline keeps for putting its card together.
 const RENDER_MS = 500;
+/** "inter font", "inter yazı tipi": a search for a font. Every source would look for a title of that name, and the page waits. */
+const FONT_SEARCH = /\s(?:fonts?|fontu|typeface|yaz[ıi] ti\u0307?p(?:i\u0307?|leri\u0307?))$/u;
 const EMPTY = Object.freeze({ title: "", html: "" });
 
 let template = "{{content}}";
@@ -222,6 +224,7 @@ export const slot = {
 
   trigger(query: string) {
     if (query.length > MAX_QUERY_LENGTH) return false;
+    if (FONT_SEARCH.test(query.trim().toLowerCase())) return false;
     const q = toQuery(query.trim());
     return active.some((s) => s.wants(q));
   },

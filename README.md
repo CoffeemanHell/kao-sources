@@ -6,6 +6,7 @@ A [repository for the Degoog Community Extensions Store](https://degoog-org.gith
 | --- | --- |
 | [kaos-Machine](plugins/kaos-machine/README.md) | Movie, TV, book and game cards in one slot: TMDB with the source novel as a tab, books for ISBNs and queries like `1984 book`, PC games from Steam (GOG for the rest) and console games (PS1–PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known |
 | [ToS;DR-Badges](plugins/ToS;DR-Badges/README.md) | A site's [ToS;DR](https://tosdr.org/en) grade next to its search results; click the badge for the most important points of its terms |
+| [ffont](plugins/font-preview/README.md) | `inter font` shows the font with your own text; `!font` lists fonts by kind, such as pixel, western or handwritten |
 | [kaosearch](themes/kaosearch) | kaosearch name and logo on the home and results pages; click the home logo three times for a kaomoji (kept for 12 hours) |
 
 kaos-Machine replaces the former Open Library, EmuCompat and local TMDb (forked from fccview's official extension) extensions.
@@ -34,6 +35,8 @@ The games source (`plugins/kaos-machine/sources/games/`) is substantially inspir
 The Media plugin's TMDB card (`plugins/kaos-machine/sources/tmdb/`, `style.css`, `template.html`) is based on the official degoog [TMDB extension](https://github.com/degoog-org/official-extensions/tree/main/plugins/tmdb-slot) by [fccview](https://github.com/fccview).
 
 ToS;DR-Badges shows [ToS;DR](https://tosdr.org/en)'s data and follows its [browser extension](https://github.com/tosdr/browser-extensions) (AGPL-3.0); see the [plugin's credits](plugins/ToS;DR-Badges/README.md#credits).
+
+ffont shows [Fontsource](https://fontsource.org)'s fonts by the tags of [google/fonts](https://github.com/google/fonts); see the [plugin's credits](plugins/font-preview/README.md#credits).
 
 ## License
 

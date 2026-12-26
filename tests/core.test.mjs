@@ -53,6 +53,12 @@ test("a name typed without its marks is the same name", () => {
   for (const [a, b] of [["", ""], ["'", "'"], ["&", "&"], ["and", "&"], ["war", "war and peace"]]) assert.ok(!sameWords(a, b), `${a} / ${b}`);
 });
 
+test("a search for a font starts no source", () => {
+  slot.configure({});
+  for (const query of ["inter font", "Lobster FONTS", "inter yazı tipi", "INTER YAZI TİPİ"]) assert.equal(slot.trigger(query), false, `${query}: a font, not a title`);
+  for (const query of ["font", "font inter", "fontaine"]) assert.ok(slot.trigger(query), query);
+});
+
 test("a very long search is refused before any pattern reads it", () => {
   slot.configure({});
   assert.ok(slot.trigger("elden ring"));

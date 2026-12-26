@@ -1,0 +1,32 @@
+# ffont
+
+Shows fonts in [degoog](https://degoog-org.github.io/docs/index.html): search for one to try it with your own text, or look
+through them by kind with `!font`.
+
+| Search | What it shows |
+| --- | --- |
+| `inter font`, `jetbrains mono font`, `inter yazı tipi` | A card with the font above the results: type your own text, make it bold, italic or underlined, change its weight, size, letter spacing and line height |
+| `!font` | Fonts by kind, each in its own letters, with a box for your own text |
+| `!font pixel`, `!font western`, `!font el yazısı` | One kind |
+| `!font inter` | The font's card |
+
+- No key and no settings. The search card and the `!font` command can be turned off separately under Settings, Plugins.
+- The 2,300 or so fonts are [Fontsource](https://fontsource.org)'s, most of them from Google Fonts. A font it lacks,
+  such as Comic Sans, gets no card.
+- The 27 kinds come from Google Fonts' own tags. A font without a tag is found by its name only.
+- Bold and italic are there only where the font has them: the card does not thicken or slant the letters itself.
+- A letter the font does not have shows in another font.
+- Labels are in English, or in Turkish for a Turkish browser.
+- Without JavaScript: degoog's `/nojs` page (off by default in degoog) shows the kinds as links, and the card without
+  the controls.
+
+## What leaves your server
+
+- Once a day at most it downloads Fontsource's list (0.6 MB) and, for `!font`, Google Fonts' tags (1.4 MB).
+- A font's card asks Fontsource for that font. Its files come from jsDelivr through your server, so neither sees the visitor.
+
+## Credits
+
+Fonts and their data come from [Fontsource](https://fontsource.org), each under its own licence, which the card names.
+The kinds come from the tags in [google/fonts](https://github.com/google/fonts/tree/main/tags); their names follow
+[dafont.com](https://www.dafont.com).
