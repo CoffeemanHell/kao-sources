@@ -202,11 +202,11 @@ test("what Fontsource sends cannot write into the page", async () => {
   const { bang } = await started({ fonts: [listed(bad, "Bad Id"), listed("w", "Bad Weight", { weights: [bad] }), listed("s", "Bad Style", { styles: [bad] }), listed("inter", "Inter")], tags: ["Bad Id", "Bad Weight", "Bad Style", "Inter"].map((family) => `${family},,/Theme/Pixel,90`).join("\n") });
   const html = await bang("pixel");
   assert.deepEqual(names(html), ["Inter"]);
-  assert.doesNotMatch(html, /<script>/);
+  assert.ok(!html.includes(bad));
   const part = { [bad]: {}, latin: {} };
   for (const details of [{ id: bad }, { weights: [400, bad] }, { styles: ["normal", bad] }, { unicodeRange: { latin: bad } }, { variants: { 400: { normal: part } } }, { variants: { 400: { [bad]: part } } }, { variants: { [bad]: { normal: part } } }]) {
     const { card } = await started({ details });
-    assert.doesNotMatch(await card("inter font"), /<script>/, JSON.stringify(details));
+    assert.ok(!(await card("inter font")).includes(bad), JSON.stringify(details));
   }
 });
 
