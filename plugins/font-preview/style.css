@@ -49,11 +49,21 @@
     text-decoration: var(--fp-decoration, none);
 }
 
-.font-preview-controls {
+.font-preview-controls,
+.font-preview-cell {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+}
+
+.font-preview-controls {
     margin: 0.5rem 0 0.75rem;
+}
+
+/* Two equal columns, one where it is narrow: the sliders below each other line up. */
+.font-preview-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(16rem, 40%)), 1fr));
 }
 
 /* The look of degoog's own fields under Filter, on the same page; only those for text are filled. */
@@ -135,7 +145,6 @@ input.font-preview-field {
 
 .font-preview-slider {
     display: grid;
-    flex: 1 1 16rem;
     grid-template-columns: 8em 1fr 5ch;
 }
 

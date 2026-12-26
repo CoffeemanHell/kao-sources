@@ -189,9 +189,11 @@ const renderFont = (font: Font, lang: Lang, nojs = false) => {
   const slider = (name: "size" | "spacing" | "line", unit: string, range: string) =>
     `<label class="font-preview-field font-preview-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${text[name]} <input type="range" name="--fp-${name}" ${range}></label>`;
   const editable = nojs ? "" : ` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`;
-  const controls = `<div class="font-preview-controls">
+  const controls = `<div class="font-preview-controls font-preview-columns">
+<div class="font-preview-cell">
 ${toggles.join("")}
 ${weights.length > 1 ? renderSelect(text.weight, "--fp-weight", options) : ""}
+</div>
 ${slider("size", "px", 'min="12" max="96" value="32"')}
 ${slider("spacing", "%", 'min="-10" max="50" value="0"')}
 ${slider("line", "%", 'min="80" max="250" value="130"')}
@@ -206,7 +208,7 @@ ${nojs ? "" : controls}
 };
 
 export const slot = {
-  name: "Font Preview",
+  name: "ffont",
   description: "\"inter font\" shows the font on the page: type your own text, make it bold or italic, change its weight, size and spacing. From Fontsource, no key.",
   position: "above-results",
   slotPositions: ["above-results", "above-sidebar"],
@@ -229,7 +231,7 @@ export const slot = {
 };
 
 export const command = {
-  name: "Font Preview",
+  name: "ffont",
   description: "Fonts by kind: !font opens the list, !font pixel one kind, !font inter one font. From Google Fonts and Fontsource, no key.",
   trigger: "font",
   aliases: ["fonts"],

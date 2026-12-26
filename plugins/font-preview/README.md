@@ -1,4 +1,4 @@
-# Font Preview
+# ffont
 
 Shows fonts in [degoog](https://degoog-org.github.io/docs/index.html): search for one to try it with your own text, or look
 through them by kind with `!font`.
