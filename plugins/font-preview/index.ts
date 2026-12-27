@@ -18,7 +18,7 @@ type Font = {
   variants: Record<string, Record<string, Record<string, unknown>>>;
 };
 /** A font in Fontsource's list: what a sample of it takes. */
-type Listed = { id: string; family: string; weight: number; style: string; subsets: string[] };
+type Listed = { id: string; family: string; weight: number; style: string; subsets: string[]; category: string };
 
 const API = "https://api.fontsource.org/v1/fonts";
 const TAGS = "https://raw.githubusercontent.com/google/fonts/main/tags/all/families.csv";
@@ -49,7 +49,8 @@ let plugin: { fetch: Fetch; cache: Cache; fileUrl: string } | null = null;
 const init = (ctx: InitCtx) => {
   plugin = {
     fetch: ctx.fetch ?? ((url, init) => fetch(url, init)),
-    cache: ctx.useCache("ext:font-preview", DAY_S * 1000),
+    // The number goes up with KINDS or Listed: what an older version left has no fonts for a new kind.
+    cache: ctx.useCache("ext:font-preview:2", DAY_S * 1000),
     // Relative, for a degoog under a base path; so are the links ("?q="), which stay on /search or /nojs/search.
     fileUrl: ctx.routeUrl("file").replace(/^\//, ""),
   };
@@ -89,8 +90,8 @@ const isPlain = ({ id, weights, styles }: Pick<Font, "id" | "weights" | "styles"
 
 /** Fontsource's fonts under the key of their name. */
 const loadList = () => load(API, async (res): Promise<Record<string, Listed>> =>
-  Object.fromEntries(((await res.json()) as (Font & { subsets: string[] })[]).filter(isPlain).map(({ id, family, weights, styles, subsets }) => [keyOf(family), {
-    id, family, weight: weights.includes(400) ? 400 : weights[0], style: styles.includes("normal") ? "normal" : styles[0],
+  Object.fromEntries(((await res.json()) as (Font & { subsets: string[] })[]).filter(isPlain).map(({ id, family, weights, styles, subsets, category }) => [keyOf(family), {
+    id, family, category, weight: weights.includes(400) ? 400 : weights[0], style: styles.includes("normal") ? "normal" : styles[0],
     subsets: subsets.filter((subset) => subset in RANGES),
   }])));
 
@@ -139,7 +140,9 @@ const searchUrl = (query: string) => `?q=${encodeURIComponent(query)}`;
 /** One page of a kind's fonts, each in its own letters. */
 const renderFonts = async (kind: string, page: number, lang: Lang, nojs = false) => {
   const [list, kinds] = await Promise.all([loadList(), loadKinds()]);
-  const fonts = kinds[kind].filter((key) => Object.hasOwn(list, key) && list[key].subsets.length > 0).map((key) => list[key]);
+  // Google Fonts has no tags for a third of them: those come after, by Fontsource's category.
+  const untagged = Object.keys(list).filter((key) => KINDS[kind].tags.includes(list[key].category));
+  const fonts = [...new Set([...kinds[kind], ...untagged])].filter((key) => Object.hasOwn(list, key) && list[key].subsets.length > 0).map((key) => list[key]);
   const shown = fonts.slice((page - 1) * PAGE, page * PAGE);
   const faces = shown.flatMap(({ id, weight, style, subsets }) => subsets.map((subset) => fontFace(nojs, id, subset, weight, style, RANGES[subset])));
   const rows = shown.map(({ id, family, weight, style }) => `<div class="font-preview-row">

@@ -233,6 +233,24 @@ test("!font alone opens the filter, with a font's name its card, else it says th
   assert.match(await card("inter font"), /href="\?q=!font"/, "a font's own card leads there");
 });
 
+test("a basic kind also lists what only Fontsource calls so, after the marked fonts and once", async () => {
+  const { bang } = await started({
+    fonts: [listed("a", "Aa Mono", { category: "monospace" }), listed("b", "Bb Mono", { category: "monospace" }), listed("c", "Cc", { category: "serif" }), listed("d", "Dd", { category: "display" })],
+    tags: "Bb Mono,,/Monospace/Monospace,80\nCc,,/Monospace/Monospace,60",
+  });
+  assert.deepEqual(names(await bang("mono")), ["Bb Mono", "Cc", "Aa Mono"]);
+  assert.deepEqual(names(await bang("serif")), ["Cc"]);
+  assert.deepEqual(names(await bang("display")), ["Dd"]);
+  assert.deepEqual(names(await bang("pixel")), []);
+});
+
+test("Google's tags for a mood and a season are kinds too", async () => {
+  const { bang } = await started({ tags: "Inter,,/Expressive/Calm,90\nRye,,/Seasonal/Diwali,90\nEwert,,/Quality/Drawing,99" });
+  for (const args of ["calm", "sakin", "SAKİN"]) assert.deepEqual(names(await bang(args)), ["Inter"], args);
+  assert.deepEqual(names(await bang("diwali")), ["Rye"]);
+  assert.match(await bang("calm", "tr-TR"), /<optgroup label="Hava">/);
+});
+
 test("no word opens two kinds", async () => {
   const { KINDS, keyOf } = await import("../plugins/font-preview/kinds.ts");
   const words = Object.entries(KINDS).flatMap(([id, kind]) => [...new Set([id, ...kind.words].map(keyOf))]);

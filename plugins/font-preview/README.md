@@ -13,7 +13,8 @@ through them by kind with `!font`.
 - No key and no settings. The search card and the `!font` command can be turned off separately under Settings, Plugins.
 - The 2,300 or so fonts are [Fontsource](https://fontsource.org)'s, most of them from Google Fonts. A font it lacks,
   such as Comic Sans, gets no card.
-- The 27 kinds come from Google Fonts' own tags. A font without a tag is found by its name only.
+- The 55 kinds come from Google Fonts' own tags. Sans serif, serif, fixed width, handwritten and display also list the
+  fonts that only Fontsource puts there, after the others. A font in none of them is found by its name only.
 - Bold and italic are there only where the font has them: the card does not thicken or slant the letters itself.
 - A letter the font does not have shows in another font.
 - Labels are in English, or in Turkish for a Turkish browser.
