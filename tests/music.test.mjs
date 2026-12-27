@@ -248,7 +248,7 @@ test("navidrome: token auth, quiet failures, and the owner's credentials never l
   const { fetcher, log } = navidromeStub();
   const found = await ndSearch("radiohead", "plain", fetcher);
   assert.equal(found.artists[0].mbid, RADIOHEAD);
-  assert.deepEqual(found.albums[0], { id: "al-1", title: "OK Computer", artist: "Radiohead", mbid: "", year: "1997", genres: ["Art Rock"], songCount: 12, coverArt: "al-1" });
+  assert.deepEqual(found.albums[0], { id: "al-1", title: "OK Computer", artist: "Radiohead", mbid: "", year: "1997", genres: ["Art Rock"], coverArt: "al-1" });
   const query = new URL(log[0]).searchParams;
   assert.equal(new URL(log[0]).origin + new URL(log[0]).pathname, "https://nd.example.test/rest/search3");
   assert.equal(query.get("u"), "owner");

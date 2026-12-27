@@ -1,3 +1,4 @@
+import { pcMatchKey } from "../pc/steam.ts";
 import { normalizeName } from "../util/url.ts";
 import type { Console, Region, Row } from "../types.ts";
 
@@ -49,17 +50,30 @@ export const regionOf = (platform: Console, id: string, rawRegion = ""): Region 
   return null;
 };
 
-type Named = { row: Row; normalized: string };
+type Named = { row: Row; normalized: string; matchKey: string };
 
-/** Normalized names, built once per loaded database instead of on every search. */
+const { compare } = new Intl.Collator();
+
+/** The rows by name with their normalized names, built once per loaded database instead of on every search. */
 const nameIndex = new WeakMap<object, Named[]>();
 
-/** The games of `db` whose name holds `key`; `toRows` lists them all, and runs once per loaded database. */
+/**
+ * The games of `db` whose name holds `key`: first those named exactly that ("last guy" is "The Last Guy" too), then
+ * those that start with it. `toRows` lists them all, and runs once per loaded database.
+ */
 export const rowsNamed = <D extends object>(db: D, key: string, toRows: (db: D) => Row[]): Row[] => {
   let index = nameIndex.get(db);
   if (!index) {
-    index = toRows(db).map((row) => ({ row, normalized: normalizeName(row.name) }));
+    index = toRows(db)
+      .sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id))
+      .map((row) => ({ row, normalized: normalizeName(row.name), matchKey: pcMatchKey(row.name) }));
     nameIndex.set(db, index);
   }
-  return index.filter(({ normalized }) => normalized.includes(key)).map(({ row }) => row);
+  const ranked: [Row[], Row[], Row[]] = [[], [], []];
+  for (const { row, normalized, matchKey } of index) {
+    if (!normalized.includes(key)) continue;
+    if (normalized === key || matchKey === key) ranked[0].push(row);
+    else ranked[normalized.startsWith(key) ? 1 : 2].push(row);
+  }
+  return ranked.flat();
 };

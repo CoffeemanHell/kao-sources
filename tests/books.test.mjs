@@ -1,7 +1,7 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { authors, isBookQuery, parseIsbn, parseKeywordTitle, confidentMatch, earliestYear, spell, books } from "../plugins/kaos-machine/sources/books/index.ts";
+import { authors, parseIsbn, parseKeywordTitle, confidentMatch, earliestYear, spell, books } from "../plugins/kaos-machine/sources/books/index.ts";
 import { similarity as titleSimilarity } from "../plugins/kaos-machine/core/match.ts";
 import { resetMusicbrainzGate } from "../plugins/kaos-machine/core/http.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
@@ -39,7 +39,7 @@ test("books: parsing, title match, locales, caching", async () => {
   assert.equal(parseIsbn("9780451524936"), null); // bad checksum
   assert.equal(parseIsbn("1984"), null);
   assert.equal(parseIsbn("sefiller"), null);
-  assert.equal(isBookQuery("hello world"), false);
+  assert.equal(parseKeywordTitle("hello world"), null);
   assert.equal(parseKeywordTitle("kitap sefiller"), "sefiller");
   assert.equal(parseKeywordTitle("KİTAP Sefiller"), "sefiller");
   assert.equal(parseKeywordTitle("suç ve ceza kitabı"), "suç ve ceza");

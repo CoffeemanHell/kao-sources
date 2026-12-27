@@ -11,7 +11,13 @@ import { renderTabs } from "../plugins/kaos-machine/core/tabs.ts";
 import { sameWords, similarity } from "../plugins/kaos-machine/core/match.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
 import { createCache } from "../plugins/kaos-machine/core/cache.ts";
+import { VERSION } from "../plugins/kaos-machine/core/version.ts";
 import { forgetHostFailures, getJson, MUSICBRAINZ_GAP_MS, resetMusicbrainzGate, USER_AGENT } from "../plugins/kaos-machine/core/http.ts";
+
+test("the plugin's version is the one the Store shows, so an update starts with empty caches", async () => {
+  const { plugins } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(VERSION, plugins.find(({ path }) => path === "plugins/kaos-machine").version);
+});
 
 test("esc escapes markup and template braces", () => {
   assert.equal(esc('<a href="x">{{t}}</a>\''), "&lt;a href=&quot;x&quot;&gt;&#123;&#123;t}}&lt;/a&gt;&#39;");
