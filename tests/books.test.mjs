@@ -295,7 +295,7 @@ test("a book's genres with no name in the page's language are marked as English"
 
 const work = (names, pages, more = {}) => ({
   labels: Object.fromEntries(Object.entries(names).map(([lang, value]) => [lang, { value }])),
-  sitelinks: Object.fromEntries(Object.entries(pages).map(([wiki, title]) => [`${wiki}wiki`, { title }])),
+  sitelinks: Object.fromEntries(Object.entries(pages).map(([wiki, title]) => [wiki.endsWith("wikiquote") ? wiki : `${wiki}wiki`, { title }])),
   claims: { P50: [{ mainsnak: { datavalue: { value: { id: "Q9" } } } }], P648: [{ mainsnak: { datavalue: { value: "OL14948354W" } } }] },
   ...more,
 });
@@ -326,12 +326,38 @@ test("a plain search of exactly a book's title gives its card", async () => {
   assert.deepEqual(await plainBook("king of the castle", castle, seen), [], "part of a title is not the title");
   assert.ok(!seen.some((u) => u.hostname === "openlibrary.org"), "Open Library is asked only for a book that was found");
   assert.deepEqual(await plainBook("clean code", work({ en: "Clean Code" }, {})), [], "no Wikipedia page: not known enough");
+  assert.deepEqual(await plainBook("clean code", work({ en: "Clean Code" }, { enwikiquote: "Clean Code", commons: "Clean Code" })), [], "a page elsewhere is no Wikipedia page");
   assert.deepEqual(await plainBook("docker compose", null), []);
 });
 
 test("a single word is a book only when Wikipedia's page of that name is the book", async () => {
   assert.equal((await plainBook("tutunamayanlar", work({ tr: "Tutunamayanlar", en: "The Disconnected" }, { tr: "Tutunamayanlar", en: "The Disconnected" }))).length, 1);
   assert.deepEqual(await plainBook("react", work({ en: "React" }, { en: "React (book)" })), []);
+  assert.deepEqual(await plainBook("afterlife", work({ en: "After Life" }, { en: "After Life" })), [], "two words are not that one");
+  assert.deepEqual(await plainBook("react", work({ en: "React" }, { en: "React (book)", enwikiquote: "React" })), [], "nor is a page elsewhere");
+});
+
+test("a book Open Library knows only by title needs its author in the Wikipedia summary", async () => {
+  const unlinked = (author) => async (url) => {
+    const { hostname, pathname, searchParams } = new URL(url);
+    if (hostname === "openlibrary.org" && pathname === "/search.json") return new Response(JSON.stringify({ docs: searchParams.get("title") ? [{ key: "/works/OL5W", title: "The Castle Game", author_name: [author] }] : [] }));
+    return titleFetch({ ...work({ en: "The Castle Game" }, { en: "The Castle Game" }), claims: { P50: [{}] } })(url);
+  };
+  const find = (author) => (books.init({}), books.tabs({ raw: "the castle game", isbn: null, bookTitle: null }, { fetch: unlinked(author), locale: "en-US" }));
+  assert.equal((await find("Susan Hill"))[0]?.ref.id, "/works/OL5W");
+  assert.deepEqual(await find("Somebody Else"), [], "another book of that title");
+});
+
+test("a plain title is answered within the time given, and a late one is there for the next search", async () => {
+  const castle = titleFetch(work({ en: "I'm the King of the Castle" }, { en: "I'm the King of the Castle" }));
+  const slow = async (url) => (await Bun.sleep(new URL(url).searchParams.get("list") === "search" ? 150 : 0), castle(url));
+  const ask = (ms) => books.tabs({ raw: "I'm the King of the Castle", isbn: null, bookTitle: null }, { fetch: slow, locale: "en-US" }, undefined, ms);
+  books.init({});
+  const started = Date.now();
+  assert.deepEqual(await ask(20), []);
+  assert.ok(Date.now() - started < 120, `${Date.now() - started} ms`);
+  await Bun.sleep(250);
+  assert.equal((await ask(100)).length, 1);
 });
 
 test("questions, commands and very long texts are not looked up as titles", () => {
@@ -340,27 +366,36 @@ test("questions, commands and very long texts are not looked up as titles", () =
   for (const raw of ["how to fix a door", "!w castle", "it", "ps2", "x".repeat(81)]) assert.equal(wants(raw), false, raw);
 });
 
-test("slot: a plain title is looked up while the slow sources are still busy, and only without a film", async () => {
+test("slot: a plain title is looked up while the slow sources are still busy, and gives way to any other card", async () => {
   const { tmdb } = await import("../plugins/kaos-machine/sources/tmdb/index.ts");
   const { music } = await import("../plugins/kaos-machine/sources/music/index.ts");
   const kept = [tmdb.wants, tmdb.tabs, music.tabs, books.tabs];
   slot.init({ template: "{{content}}" });
-  slot.configure({ showGames: "false" });
+  slot.configure({ showGames: "false", showMusic: "true" });
   const film = { label: "Film", html: "film", score: 1 };
   let films = [];
   let asked = 0;
+  let songs = [];
   let musicDone = false;
   tmdb.wants = () => true;
   tmdb.tabs = async () => films;
-  music.tabs = async () => (await Bun.sleep(150), (musicDone = true), []);
+  music.tabs = async () => (await Bun.sleep(150), (musicDone = true), songs);
   books.tabs = async () => (asked++, assert.equal(musicDone, false, "asked beside the music"), [{ label: "Book", html: "book card", score: 1 }]);
   try {
     const ctx = { fetch: async () => new Response("{}") };
-    assert.match((await slot.execute("I'm the King of the Castle", ctx)).html, /book card/);
+    assert.match((await slot.execute("the secret history", ctx)).html, /book card/);
+    assert.equal(musicDone, true, "the music was asked too");
+    songs = [{ label: "Artist", html: "music card", score: 1 }];
+    musicDone = false;
+    const { html } = await slot.execute("the secret history", ctx);
+    assert.match(html, /music card/);
+    assert.doesNotMatch(html, /book card/, "another source's card replaces the book");
+    asked = 0;
+    songs = [];
     films = [film];
     musicDone = false;
-    assert.doesNotMatch((await slot.execute("I'm the King of the Castle", ctx)).html, /book card/);
-    assert.equal(asked, 1, "a film's search asks for no book");
+    assert.doesNotMatch((await slot.execute("the secret history", ctx)).html, /book card/);
+    assert.equal(asked, 0, "a film's search asks for no book");
   } finally {
     [tmdb.wants, tmdb.tabs, music.tabs, books.tabs] = kept;
     slot.configure({});

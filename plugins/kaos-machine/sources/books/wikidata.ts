@@ -111,7 +111,7 @@ const TMDB_PROP: Record<string, string> = { movie: "P4947", tv: "P4983" };
  * The book a TMDB title is based on: TMDB id → Wikidata item → "based on" (P144) → a written work
  * (P50) → its Open Library doc. Linked by ids, so a film that only shares a book's name gets no book.
  */
-export async function sourceBook(mediaType: string, tmdbId: string, fetcher?: Fetch): Promise<{ doc: Doc; qid: string } | null> {
+export async function sourceBook(mediaType: string, tmdbId: string, fetcher?: Fetch): Promise<LinkedBook | null> {
   const prop = TMDB_PROP[mediaType];
   if (!prop || !/^\d+$/.test(tmdbId)) return null;
   return env.cached(`based-on:${prop}:${tmdbId}`, async () => {
@@ -122,42 +122,58 @@ export async function sourceBook(mediaType: string, tmdbId: string, fetcher?: Fe
     const items = await entities(basedOn, { props: "labels|claims", languages: "en" }, wdOptions(fetcher));
     for (const qid of basedOn) {
       // A comic or game may have no author (P50); a film never has one.
-      const doc = items[qid]?.claims?.P50 ? await openLibraryDocOf(items[qid], fetcher) : null;
+      const doc = items[qid]?.claims?.P50 ? (await docById(items[qid], fetcher)) ?? (await docByTitle(items[qid], fetcher)) : null;
       if (doc) return { doc, qid };
     }
     return null;
   }, null);
 }
 
-/** Whether a search is exactly this work's title. A single word is mostly something else ("react"): Wikipedia's page of that name must be the book. */
+/** Wikimedia sites named like a Wikipedia ("commonswiki"); "enwikiquote" and its like do not end in "wiki". */
+const NOT_WIKIPEDIA = new Set(["commonswiki", "specieswiki", "metawiki", "wikidatawiki", "mediawikiwiki", "sourceswiki"]);
+
+/** The titles of a work's Wikipedia pages, in any language. */
+const wikipediaTitles = (work: Entity | undefined) =>
+  Object.entries(work?.sitelinks ?? {}).filter(([site]) => site.endsWith("wiki") && !NOT_WIKIPEDIA.has(site)).map(([, link]) => link?.title ?? "");
+
+/** Whether a search is exactly the title of this work, one with a Wikipedia page. A single word is mostly something else ("react"): the page of that name must be the book. */
 const isTitled = (work: Entity | undefined, typed: string) => {
-  const pages = Object.values(work?.sitelinks ?? {}).map((link) => link?.title);
-  const names = [...Object.values(work?.labels ?? {}), ...Object.values(work?.aliases ?? {}).flat()].map((name) => name?.value);
-  return (words(typed).length > 1 ? names : pages).some((name) => sameWords(name ?? "", typed));
+  const pages = wikipediaTitles(work);
+  // "afterlife" is not "After Life".
+  if (words(typed).length === 1) return pages.some((page) => words(page).length === 1 && sameWords(page, typed));
+  const names = [...Object.values(work?.labels ?? {}), ...Object.values(work?.aliases ?? {}).flat()];
+  return pages.length > 0 && names.some((name) => sameWords(name?.value ?? "", typed));
 };
 
-/** The best known book of exactly this title, or null; one without a Wikipedia page does not count. */
-export const titledBook = (typed: string, fetcher?: Fetch): Promise<{ doc: Doc; qid: string } | null> =>
+/** A Wikidata work and its Open Library doc; `guess`: found by title only, so it can be another book of that title. */
+export type LinkedBook = { doc: Doc; qid: string; guess?: boolean };
+
+/** The best known book of exactly this title, or null. */
+export const titledBook = (typed: string, fetcher?: Fetch): Promise<LinkedBook | null> =>
   env.cached(`titled:${words(typed).join(" ")}`, async () => {
     const ids = await searchItems(`${BOOKS} haswbstatement:P50 ${typed}`, 5, wdOptions(fetcher));
     if (!ids.length) return null;
     const items = await entities(ids, { props: "labels|aliases|claims|sitelinks" }, wdOptions(fetcher));
-    const [qid] = ids.filter((id) => fame(items[id]) > 0 && isTitled(items[id], typed)).toSorted((a, b) => fame(items[b]) - fame(items[a]));
-    const doc = qid ? await openLibraryDocOf(items[qid], fetcher) : null;
-    return doc && { doc, qid };
+    const [qid] = ids.filter((id) => isTitled(items[id], typed)).toSorted((a, b) => fame(items[b]) - fame(items[a]));
+    if (!qid) return null;
+    const linked = await docById(items[qid], fetcher);
+    const doc = linked ?? (await docByTitle(items[qid], fetcher));
+    return doc && { doc, qid, guess: !linked };
   }, null);
 
-/**
- * Open Library doc of a Wikidata work: by its Open Library id (P648), else an exact English-title search.
- * An Open Library failure throws: sourceBook's cache then keeps it as an error for minutes, not as "no book".
- */
-async function openLibraryDocOf(entity: Entity, fetcher?: Fetch): Promise<Doc | null> {
-  const first = async (params: Record<string, string>) => (await searchDocs({ ...params, limit: "1" }, fetcher)).find((d) => d?.key && d?.title);
+// An Open Library failure throws: the callers' cache then keeps it as an error for minutes, not as "no book".
+const firstDoc = async (params: Record<string, string>, fetcher?: Fetch) => (await searchDocs({ ...params, limit: "1" }, fetcher)).find((d) => d?.key && d?.title) ?? null;
+
+/** Open Library doc of a Wikidata work by its Open Library id (P648), or null. */
+async function docById(entity: Entity, fetcher?: Fetch): Promise<Doc | null> {
   const olid = (entity.claims?.P648 ?? []).map((c) => c?.mainsnak?.datavalue?.value).find((v): v is string => typeof v === "string" && /^OL\d+[MW]$/.test(v));
-  const byId = olid ? await first({ q: olid.endsWith("W") ? `key:/works/${olid}` : `edition_key:${olid}` }) : null;
-  if (byId) return byId;
+  return olid ? firstDoc({ q: olid.endsWith("W") ? `key:/works/${olid}` : `edition_key:${olid}` }, fetcher) : null;
+}
+
+/** Open Library doc of a Wikidata work by an exact search of its English title, or null. */
+async function docByTitle(entity: Entity, fetcher?: Fetch): Promise<Doc | null> {
   const label = entity.labels?.en?.value;
   if (!label) return null;
-  const byTitle = await first({ title: label });
+  const byTitle = await firstDoc({ title: label }, fetcher);
   return byTitle && confidentMatch(label, byTitle, null) ? byTitle : null;
 }

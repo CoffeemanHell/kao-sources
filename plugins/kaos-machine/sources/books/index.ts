@@ -6,7 +6,7 @@ import {
   BOOK_WEIGHTS, COVER, confidentMatch, fetchDescription, fetchInventaireCover, parseIsbn, search, type Doc,
 } from "./openlibrary.ts";
 import { bookLabel, renderCard, renderMore } from "./render.ts";
-import { NO_FACTS, NO_WORK, sourceBook, titledBook, wikipediaSummary, workFacts, workSummary, type Work } from "./wikidata.ts";
+import { NO_FACTS, NO_WORK, sourceBook, titledBook, wikipediaSummary, workFacts, workSummary, type LinkedBook, type Work } from "./wikidata.ts";
 import { contentLanguage } from "../../core/locale.ts";
 
 export { confidentMatch, parseIsbn, parseKeywordTitle } from "./openlibrary.ts";
@@ -66,12 +66,13 @@ async function lookup(query: string, ctx: Ctx, until: number, strict: boolean): 
   }
 }
 
-/** Book card for a work found on Wikidata, or null. */
-async function cardOf(work: Promise<{ doc: Doc; qid: string } | null>, ctx: Ctx, until: number): Promise<Found | null> {
+/** Book card for a work found on Wikidata, or null. A guessed doc needs a Wikipedia summary that names its author. */
+async function cardOf(work: Promise<LinkedBook | null>, ctx: Ctx, until: number): Promise<Found | null> {
   try {
     const source = await work;
     if (!source) return null;
-    const found = await extras(source.doc, ctx, until, { qid: source.qid });
+    const found = await extras(source.doc, ctx, until, { qid: source.qid, confirms: source.guess });
+    if (source.guess && !found.work.qid) return null;
     const html = await render(source.doc, { ...found, work: { ...found.work, qid: source.qid } }, ctx, until, null);
     return { doc: source.doc, html };
   } catch (error) {
@@ -95,7 +96,7 @@ export const books: Source = {
     // The search itself is not cut at `until`: there is no card without it, and a late one still makes a bare card.
     const until = Date.now() + ms;
     if (q.isbn === null && q.bookTitle === null) {
-      const titled = await cardOf(titledBook(q.raw.trim(), ctx?.fetch), ctx, until);
+      const titled = await cardOf(optional(titledBook(q.raw.trim(), ctx?.fetch), until), ctx, until);
       return titled ? [toTab(titled, 1)] : [];
     }
     // "The Jungle Book" is a title, not "the jungle" + book: the whole query wins when a book has exactly that name.
