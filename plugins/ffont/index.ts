@@ -350,10 +350,16 @@ const renderToggles = ({ weights, styles }: Font, reach: Reach | null, text: Lab
 const renderSlider = (label: string, name: string, unit: string, [min, max]: [number, number], value: number) =>
   `<label class="ffont-field ffont-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${label} <input type="range" name="--fp-${name}" min="${min}" max="${max}" value="${value}"></label>`;
 
+/** The names of the weights, as Google Fonts and most fonts have them; the same in every language. */
+const WEIGHTS: Readonly<Record<number, string | undefined>> = {
+  100: "Thin", 200: "ExtraLight", 300: "Light", 400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold", 800: "ExtraBold", 900: "Black",
+};
+const nameOfWeight = (weight: number) => [WEIGHTS[weight], weight].filter(Boolean).join(" ");
+
 const renderWeight = (weights: number[], reach: Reach | null, text: Labels) => {
   const start = startOf(weights);
   if (reach) return renderSlider(text.weight, "weight", "", reach.weight, start);
-  return weights.length > 1 ? renderSelect(text.weight, "--fp-weight", weights.map((weight) => renderOption(weight, weight, weight === start))) : "";
+  return weights.length > 1 ? renderSelect(text.weight, "--fp-weight", weights.map((weight) => renderOption(weight, nameOfWeight(weight), weight === start))) : "";
 };
 
 /** Upright, or as near as the font gets. */
@@ -376,7 +382,7 @@ const renderActions = (id: string, text: Labels) => `<div class="ffont-controls"
 /** The browser gets a weight's files once its row shows. */
 const renderWeights = (weights: number[], sample: string, text: Labels) => {
   if (weights.length < 2) return "";
-  const rows = weights.map((weight) => `<div class="ffont-row"><span class="ffont-weight">${weight}</span><div class="ffont-sample" style="font-family:var(--fp-family),sans-serif;font-style:var(--fp-style,normal);font-weight:${weight}">${sample}</div></div>`);
+  const rows = weights.map((weight) => `<div class="ffont-row"><span class="ffont-weight">${nameOfWeight(weight)}</span><div class="ffont-sample" style="font-family:var(--fp-family),sans-serif;font-style:var(--fp-style,normal);font-weight:${weight}">${sample}</div></div>`);
   return `<details class="ffont-more ffont-weights"><summary>${text.weights}</summary>${rows.join("")}</details>`;
 };
 

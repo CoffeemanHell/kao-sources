@@ -489,3 +489,13 @@ test("one row in the settings: the command is in the help only, and goes off and
   assert.match(await offAtStart("pixel"), /turned off/);
   assert.deepEqual(urls, []);
 });
+
+test("weights have their names, only those the font has", async () => {
+  const { card } = await started({ details: { weights: [100, 200, 300, 400, 500, 600, 700] } });
+  const html = await card("inter font");
+  const names = ["Thin 100", "ExtraLight 200", "Light 300", "Regular 400", "Medium 500", "SemiBold 600", "Bold 700"];
+  assert.deepEqual([...html.matchAll(/<option value="(\d+)"[^>]*>([^<]*)/g)].map(([, value, label]) => [value, label]), names.map((name) => [name.split(" ")[1], name]));
+  assert.deepEqual([...html.matchAll(/ffont-weight">([^<]*)/g)].map(([, label]) => label), names);
+  const { card: odd } = await started({ details: { weights: [450, 800, 900] } });
+  assert.deepEqual([...(await odd("inter font")).matchAll(/<option[^>]*>([^<]*)/g)].map(([, label]) => label), ["450", "ExtraBold 800", "Black 900"]);
+});
