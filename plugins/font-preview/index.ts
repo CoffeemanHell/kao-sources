@@ -333,54 +333,79 @@ const renderPlain = async (kind: string, page: number, lang: Lang, note = "") =>
   return { html: `<div class="font-preview">${note}${links.join("")}${html}</div>`, totalPages: pages };
 };
 
-const renderFont = async (font: Font, lang: Lang, nojs = false) => {
-  const reach = await reachOf(font);
-  const { id, family, weights, styles, defSubset, category, license, type } = font;
-  const text = TEXT[lang];
-  const start = startOf(weights);
-  const sample = category === "icons" ? ICONS : (SAMPLES[defSubset] ?? text.sample);
-  const [url, site] = type === "google" ? [`https://fonts.google.com/specimen/${encodeURIComponent(family).replaceAll("%20", "+")}`, "Google Fonts"] : [`https://fontsource.org/fonts/${id}`, "Fontsource"];
-  // Bold and italic only where the font has them: a slanted or thickened copy is not the font. A slider says how much instead.
-  const has = { b: !reach && Math.max(...weights) > start, i: !reach?.slant && styles.length > 1, u: true };
+type Labels = (typeof TEXT)[Lang];
+
+/** Bold and italic only where the font has them: a slanted or thickened copy is not the font. A slider says how much instead. */
+const renderToggles = ({ weights, styles }: Font, reach: Reach | null, text: Labels) => {
+  const has = { b: !reach && Math.max(...weights) > startOf(weights), i: !reach?.slant && styles.length > 1, u: true };
   const toggles = (["b", "i", "u"] as const).filter((tag) => has[tag]).map((tag) =>
     `<label class="degoog-checkbox-wrap font-preview-field" title="${text[tag]}"><input type="checkbox" name="${tag}" aria-label="${text[tag]}"><${tag}>${tag.toUpperCase()}</${tag}></label>`);
-  const options = weights.map((weight) => renderOption(weight, weight, weight === start));
-  const slider = (name: "weight" | "slant" | "size" | "spacing" | "line", unit: string, range: string) =>
-    `<label class="font-preview-field font-preview-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${name === "slant" ? text.i : text[name]} <input type="range" name="--fp-${name}" ${range}></label>`;
-  const editable = nojs ? "" : ` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`;
-  const fixedWeight = weights.length > 1 ? renderSelect(text.weight, "--fp-weight", options) : "";
-  const slant = reach?.slant;
-  // Upright, or as near as the font gets.
-  const upright = slant ? Math.min(Math.max(0, slant[0]), slant[1]) : 0;
-  const controls = `<div class="font-preview-controls font-preview-columns">
-${reach ? slider("weight", "", `min="${reach.weight[0]}" max="${reach.weight[1]}" value="${start}"`) : fixedWeight}
-${slant ? slider("slant", "°", `min="${slant[0]}" max="${slant[1]}" value="${upright}"`) : ""}
-${slider("size", "px", 'min="12" max="96" value="32"')}
-${slider("spacing", "%", 'min="-10" max="50" value="0"')}
-${slider("line", "%", 'min="80" max="250" value="130"')}
+  return `<div class="font-preview-toggles">${toggles.join("")}</div>`;
+};
+
+const renderSlider = (label: string, name: string, unit: string, [min, max]: [number, number], value: number) =>
+  `<label class="font-preview-field font-preview-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${label} <input type="range" name="--fp-${name}" min="${min}" max="${max}" value="${value}"></label>`;
+
+const renderWeight = (weights: number[], reach: Reach | null, text: Labels) => {
+  const start = startOf(weights);
+  if (reach) return renderSlider(text.weight, "weight", "", reach.weight, start);
+  return weights.length > 1 ? renderSelect(text.weight, "--fp-weight", weights.map((weight) => renderOption(weight, weight, weight === start))) : "";
+};
+
+/** Upright, or as near as the font gets. */
+const uprightOf = ([min, max]: [number, number]) => Math.min(Math.max(0, min), max);
+
+const renderControls = (weights: number[], reach: Reach | null, text: Labels) => `<div class="font-preview-controls font-preview-columns">
+${renderWeight(weights, reach, text)}
+${reach?.slant ? renderSlider(text.i, "slant", "°", reach.slant, uprightOf(reach.slant)) : ""}
+${renderSlider(text.size, "size", "px", [12, 96], 32)}
+${renderSlider(text.spacing, "spacing", "%", [-10, 50], 0)}
+${renderSlider(text.line, "line", "%", [80, 250], 130)}
 </div>`;
-  const axis = reach ? ` data-axis="${slant ? "slnt" : "wght"}"` : "";
-  const lean = slant ? `;--fp-slant:${upright};--fp-style:oblique calc(var(--fp-slant) * 1deg)` : "";
-  // The script waits for the download to be ready; a plain link could show Fontsource's "not yet" instead.
-  const actions = nojs ? "" : `<div class="font-preview-controls">
+
+/** The script waits for the download to be ready; a plain link could show Fontsource's "not yet" instead. */
+const renderActions = (id: string, text: Labels) => `<div class="font-preview-controls">
 <button type="button" class="font-preview-field" data-fp-copy data-done="${text.copied}">${text.copy}</button>
 <a class="font-preview-field font-preview-download" href="${DOWNLOAD}/${id}" data-wait="${text.preparing}">${text.download}</a>
 </div>`;
+
+/** The browser gets a weight's files once its row shows. */
+const renderWeights = (weights: number[], sample: string, text: Labels) => {
+  if (weights.length < 2) return "";
   const rows = weights.map((weight) => `<div class="font-preview-row"><span class="font-preview-weight">${weight}</span><div class="font-preview-sample" style="font-family:var(--fp-family),sans-serif;font-style:var(--fp-style,normal);font-weight:${weight}">${sample}</div></div>`);
-  // The browser gets a weight's files once its row shows; the script asks for the other two when they open.
-  const all = weights.length > 1 ? `<details class="font-preview-more font-preview-weights"><summary>${text.weights}</summary>${rows.join("")}</details>` : "";
-  const later = nojs ? "" : (["letters", "similar"] as const).map((part) => `<details class="font-preview-more" data-fp-load="${part}"><summary>${text[part]}</summary><div></div></details>`).join("");
+  return `<details class="font-preview-more font-preview-weights"><summary>${text.weights}</summary>${rows.join("")}</details>`;
+};
+
+/** The script asks for these when they open. */
+const renderLater = (text: Labels) =>
+  (["letters", "similar"] as const).map((part) => `<details class="font-preview-more" data-fp-load="${part}"><summary>${text[part]}</summary><div></div></details>`).join("");
+
+/** What the script and the styles need to know of a variable font. */
+const reachAttributes = (id: string, start: number, reach: Reach | null) => {
+  const look = `--fp-family:'fp-${id}';--fp-weight:${start}`;
+  if (!reach) return ` style="${look}"`;
+  if (!reach.slant) return ` data-axis="wght" style="${look}"`;
+  return ` data-axis="slnt" style="${look};--fp-slant:${uprightOf(reach.slant)};--fp-style:oblique calc(var(--fp-slant) * 1deg)"`;
+};
+
+const renderFont = async (font: Font, lang: Lang, nojs = false) => {
+  const reach = await reachOf(font);
+  const { id, family, weights, defSubset, category, license, type } = font;
+  const text = TEXT[lang];
+  const sample = category === "icons" ? ICONS : (SAMPLES[defSubset] ?? text.sample);
+  const [url, site] = type === "google" ? [`https://fonts.google.com/specimen/${encodeURIComponent(family).replaceAll("%20", "+")}`, "Google Fonts"] : [`https://fontsource.org/fonts/${id}`, "Fontsource"];
+  const withScript = (html: string) => (nojs ? "" : html);
   return `<style>${nojs ? PLAIN_CSS : ""}${reach ? variableFaces(font, reach, nojs) : fontFaces(font, nojs)}</style>
-<div class="font-preview" data-font="${id}" data-lang="${lang}"${axis} style="--fp-family:'fp-${id}';--fp-weight:${start}${lean}">
+<div class="font-preview" data-font="${id}" data-lang="${lang}"${reachAttributes(id, startOf(weights), reach)}>
 <div class="font-preview-head">
 <p class="font-preview-name"${category === "icons" ? ' style="font-family:inherit"' : ""}>${esc(family)}</p>
-${nojs ? "" : `<div class="font-preview-toggles">${toggles.join("")}</div>`}
+${withScript(renderToggles(font, reach, text))}
 </div>
-<div class="font-preview-text"${editable}>${sample}</div>
-${nojs ? "" : `<p class="font-preview-missing" role="status" data-one="${text.missing}" data-many="${text.missingMany}"></p>`}
-${nojs ? "" : controls}
-${actions}
-${all}${later}
+<div class="font-preview-text"${withScript(` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`)}>${sample}</div>
+${withScript(`<p class="font-preview-missing" role="status" data-one="${text.missing}" data-many="${text.missingMany}"></p>`)}
+${withScript(renderControls(weights, reach, text))}
+${withScript(renderActions(id, text))}
+${renderWeights(weights, sample, text)}${withScript(renderLater(text))}
 <p class="font-preview-foot">${esc(category)} · ${esc(license)} · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${site} ↗</a> · <a href="${searchUrl("!font")}">${text.byKind}</a></p>
 </div>`;
 };
