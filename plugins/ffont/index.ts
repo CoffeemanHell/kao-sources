@@ -454,7 +454,7 @@ export const command = {
   init,
   // Keeps the command out of the settings, where it would be a second ffont. It runs all the same, but !help leaves it out too.
   hideWhenUnconfigured: true,
-  isConfigured: async () => false,
+  isConfigured: () => Promise.resolve(false),
 
   async execute(args: string, { locale = "", nojs, page = 1 }: RunCtx = {}) {
     const lang = langOf(locale);
