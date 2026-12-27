@@ -1,10 +1,10 @@
 // Run: bun run test:live  (Fontsource's list, one font and one file, and Google Fonts' tags)
 import assert from "node:assert/strict";
-import { command, routes } from "../plugins/font-preview/index.ts";
-import { KINDS } from "../plugins/font-preview/kinds.ts";
+import { command, routes } from "../plugins/ffont/index.ts";
+import { KINDS } from "../plugins/ffont/kinds.ts";
 
 command.init({
-  routeUrl: (path) => `/api/plugin/font-preview/${path}`,
+  routeUrl: (path) => `/api/plugin/ffont/${path}`,
   fetch,
   useCache: () => new Map(),
 });
@@ -12,7 +12,7 @@ const get = (path) => routes.find((route) => route.path === path.split("?")[0]).
 
 for (const kind of Object.keys(KINDS)) {
   const html = await (await get(`/browse?kind=${kind}`)).text();
-  assert.ok(html.match(/class="font-preview-link"/g)?.length >= 5, `${kind} has fonts`);
+  assert.ok(html.match(/class="ffont-link"/g)?.length >= 5, `${kind} has fonts`);
 }
 
 const { html } = await command.execute("noto sans jp");
@@ -29,4 +29,4 @@ for (const [card, file] of [[html, "/file?font=noto-sans-jp&name=latin-wght-norm
 const runs = await (await get("/coverage?font=short-stack")).json();
 assert.ok(runs.some(([first, last]) => first <= 71 && 71 <= last) && !runs.some(([first, last]) => first <= 286 && 286 <= last));
 
-console.log("font-preview selftest: ok");
+console.log("ffont selftest: ok");

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { brotliCompressSync } from "node:zlib";
-import { lettersIn } from "../plugins/font-preview/letters.ts";
+import { lettersIn } from "../plugins/ffont/letters.ts";
 
 const listed = (id, family, extra = {}) => ({ id, family, weights: [400, 700], styles: ["normal"], subsets: ["latin", "latin-ext"], ...extra });
 const PIXELS = Array.from({ length: 20 }, (_, i) => listed(`pixel-${i}`, `Pixel ${i}`));
@@ -39,8 +39,8 @@ const started = async ({ down = false, details = {}, fonts = FONTS, tags = TAGS,
   };
   const entries = new Map();
   const useCache = () => ({ get: async (key) => entries.get(key) ?? null, set: async (key, value) => void entries.set(key, value) });
-  const mod = await import(`../plugins/font-preview/index.ts?${++loaded}`);
-  mod.command.init({ routeUrl: (path) => `/api/plugin/my-font-preview/${path}`, fetch, useCache });
+  const mod = await import(`../plugins/ffont/index.ts?${++loaded}`);
+  mod.command.init({ routeUrl: (path) => `/api/plugin/my-ffont/${path}`, fetch, useCache });
   return {
     mod, urls,
     card: async (query, locale = "en-US", more = {}) => (await mod.slot.execute(query, { locale, ...more })).html,
@@ -58,10 +58,10 @@ const quietly = async (run) => {
     console.warn = warn;
   }
 };
-const names = (html) => [...html.matchAll(/class="font-preview-link"[^>]*>([^<]*)</g)].map((match) => match[1]);
+const names = (html) => [...html.matchAll(/class="ffont-link"[^>]*>([^<]*)</g)].map((match) => match[1]);
 
 test("only a search that ends with font starts the plugin", async () => {
-  const { slot } = await import("../plugins/font-preview/index.ts");
+  const { slot } = await import("../plugins/ffont/index.ts");
   for (const query of ["inter font", "Inter Font", "inter typeface", "inter yazı tipi", "inter fontu", "INTER YAZI TİPİ"]) assert.ok(slot.trigger(query), query);
   for (const query of ["inter", "font", "inter milan", "fontaine", "fontana di trevi", "fonts", "yazı tipleri", "!font", "!font pixel", "pixel !font", "font inter", "Font: Inter", "yazı tipi inter"]) assert.ok(!slot.trigger(query), query);
 });
@@ -69,7 +69,7 @@ test("only a search that ends with font starts the plugin", async () => {
 test("the card shows the font from this server, with its weights", async () => {
   const { card, urls } = await started();
   const html = await card("inter font");
-  assert.match(html, /@font-face\{font-family:"fp-inter";font-style:italic;font-weight:700;[^}]*url\("api\/plugin\/my-font-preview\/file\?font=inter&name=latin-ext-700-italic"\)[^}]*unicode-range:U\+0100-02BA\}/);
+  assert.match(html, /@font-face\{font-family:"fp-inter";font-style:italic;font-weight:700;[^}]*url\("api\/plugin\/my-ffont\/file\?font=inter&name=latin-ext-700-italic"\)[^}]*unicode-range:U\+0100-02BA\}/);
   assert.equal(html.match(/@font-face/g).length, 8, "the numbered parts of Japanese or Korean fonts are left out");
   assert.ok(!html.includes("jsdelivr"));
   assert.match(html, /<option value="400" selected>/);
@@ -141,8 +141,8 @@ test("the one file with a whole Japanese font is for its own letters, so that La
 });
 
 test("an icon font's name is not written in icons", async () => {
-  assert.match(await (await started({ details: { category: "icons" } })).card("inter font"), /class="font-preview-name" style="font-family:inherit"/);
-  assert.match(await (await started()).card("inter font"), /class="font-preview-name">/);
+  assert.match(await (await started({ details: { category: "icons" } })).card("inter font"), /class="ffont-name" style="font-family:inherit"/);
+  assert.match(await (await started()).card("inter font"), /class="ffont-name">/);
 });
 
 test("the text to try is one the font has letters for", async () => {
@@ -156,8 +156,8 @@ const controls = (html) => [...html.matchAll(/<(?:input|select)[^>]* name="([^"]
 test("bold, italic and underline stand beside the name, the four with a value in the two columns", async () => {
   const { card } = await started();
   const html = await card("inter font");
-  const [head, columns] = html.split('<div class="font-preview-controls font-preview-columns">');
-  assert.match(head, /<div class="font-preview-head">\s*<p class="font-preview-name">/);
+  const [head, columns] = html.split('<div class="ffont-controls ffont-columns">');
+  assert.match(head, /<div class="ffont-head">\s*<p class="ffont-name">/);
   assert.deepEqual(controls(head), ["b", "i", "u"]);
   assert.deepEqual(controls(columns ?? ""), ["--fp-weight", "--fp-size", "--fp-spacing", "--fp-line"]);
   assert.doesNotMatch(await card("inter font", "en", { nojs: true }), /type="checkbox"/);
@@ -232,7 +232,7 @@ test("a font without Latin letters is not listed: its sample would show another 
 test("!font alone opens the filter, with a font's name its card, else it says there is none", async () => {
   const { bang, card } = await started();
   assert.match(await bang(""), /<select[^>]* name="kind"/);
-  assert.match(await bang("Jetbrains-Mono"), /class="font-preview-name">JetBrains Mono/);
+  assert.match(await bang("Jetbrains-Mono"), /class="ffont-name">JetBrains Mono/);
   const none = await bang("<i>nope");
   assert.match(none, /No font or kind is called “&lt;i&gt;nope”/);
   assert.match(none, /<select[^>]* name="kind"/);
@@ -371,13 +371,13 @@ test("the card has every weight, a download and what the script needs", async ()
   const { card } = await started();
   const html = await card("inter font", "tr-TR");
   assert.match(html, /data-font="inter" data-lang="tr"/);
-  assert.deepEqual([...html.matchAll(/font-preview-sample" style="[^"]*font-weight:(\d+)/g)].map(([, weight]) => weight), ["400", "700"]);
+  assert.deepEqual([...html.matchAll(/ffont-sample" style="[^"]*font-weight:(\d+)/g)].map(([, weight]) => weight), ["400", "700"]);
   assert.match(html, /href="https:\/\/api\.fontsource\.org\/v1\/download\/inter"/);
   for (const part of ["letters", "similar"]) assert.ok(html.includes(`data-fp-load="${part}"`), part);
   const plain = await card("inter font", "en-US", { nojs: true });
   assert.ok(!plain.includes("data-fp-load") && !plain.includes("data-fp-copy") && !plain.includes("/download/"), "nothing that takes a script");
   const { card: single } = await started({ details: { weights: [400] } });
-  assert.ok(!(await single("inter font")).includes("font-preview-weights"));
+  assert.ok(!(await single("inter font")).includes("ffont-weights"));
 });
 
 test("in Turkish the fonts sure to have its letters come first, each group in its order", async () => {
@@ -411,7 +411,7 @@ test("Google's tags for a mood and a season are kinds too", async () => {
 });
 
 test("no word opens two kinds", async () => {
-  const { KINDS, keyOf } = await import("../plugins/font-preview/kinds.ts");
+  const { KINDS, keyOf } = await import("../plugins/ffont/kinds.ts");
   const words = Object.entries(KINDS).flatMap(([id, kind]) => [...new Set([id, ...kind.words].map(keyOf))]);
   assert.deepEqual(words.filter((word, i) => words.indexOf(word) !== i), []);
 });
@@ -437,7 +437,7 @@ test("without JavaScript: links for the kinds, degoog's own pages, and no contro
   const plain = await card("inter font", "en", { nojs: true });
   assert.doesNotMatch(plain, /<select|<input|contenteditable/);
   for (const page of [html, plain]) assert.match(page, /url\("\.\.\/api\//, "that page is /nojs/search, one folder deeper");
-  for (const page of [html, plain]) assert.match(page, /<style>[^<]*font-preview-text\{/, "and it does not load style.css");
+  for (const page of [html, plain]) assert.match(page, /<style>[^<]*ffont-text\{/, "and it does not load style.css");
 });
 
 test("the page asks for another kind, and for more of one", async () => {
