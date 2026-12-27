@@ -16,13 +16,16 @@ type Font = {
   category: string;
   license: string;
   type: string;
-  unicodeRange: Record<string, string>;
+  variable?: boolean;
+  unicodeRange: Record<string, string | undefined>;
   variants: Record<string, Record<string, Record<string, unknown>>>;
 };
 /** A font in Fontsource's list: what a sample of it takes. */
 type Listed = { id: string; family: string; weight: number; style: string; subsets: string[]; category: string };
 
 const API = "https://api.fontsource.org/v1/fonts";
+const DOWNLOAD = "https://api.fontsource.org/v1/download";
+const AXES = "https://api.fontsource.org/v1/variable";
 const TAGS = "https://raw.githubusercontent.com/google/fonts/main/tags/all/families.csv";
 const CDN = "https://cdn.jsdelivr.net/fontsource/fonts";
 const TIMEOUT_MS = 8000;
@@ -49,7 +52,7 @@ const rangesOf = (subsets: string[]): Record<string, string | undefined> => (sub
 /** Japanese, Chinese and Korean letters. */
 const EAST_ASIAN = "U+1100-11FF,U+2E80-FE0F,U+FE30-FEFE,U+FF00-FFEF,U+20000-3FFFF";
 /** degoog's page without JavaScript does not load style.css. */
-const PLAIN_CSS = ".font-preview-sample,.font-preview-text{font-size:1.625rem;line-height:1.5}.font-preview-name,.font-preview-text{font-family:var(--fp-family),sans-serif;font-weight:var(--fp-weight)}";
+const PLAIN_CSS = ".ffont-sample,.ffont-text{font-size:1.625rem;line-height:1.5}.ffont-name,.ffont-text{font-family:var(--fp-family),sans-serif;font-weight:var(--fp-weight)}";
 
 let plugin: { fetch: Fetch; cache: Cache; fileUrl: string } | null = null;
 
@@ -58,7 +61,7 @@ const init = (ctx: InitCtx) => {
   plugin = {
     fetch: ctx.fetch ?? ((url, init) => fetch(url, init)),
     // The number goes up with KINDS or Listed: what an older version left has no fonts for a new kind.
-    cache: ctx.useCache("ext:font-preview:3", DAY_S * 1000),
+    cache: ctx.useCache("ext:ffont:3", DAY_S * 1000),
     // Relative, for a degoog under a base path; so are the links ("?q="), which stay on /search or /nojs/search.
     fileUrl: ctx.routeUrl("file").replace(/^\//, ""),
   };
@@ -132,10 +135,10 @@ const loadFont = async (id: string): Promise<Font | null> => {
   // Most fonts from outside Google Fonts come with no variants, and icons with a wrong one: their files are there under the usual names.
   if (category === "icons" || Object.keys(font.variants).length === 0) return { ...font, variants: everyVariant(weights, styles, subsets) };
   if (!subsets.includes("extra") || subsets.includes("latin-ext")) return font;
-  // The variants do not name the extra file, which has the letters past Latin.
+  // The variants do not name the extra file. It has the letters past Latin and some signs of the Latin range: the browser looks in both.
   const variants = Object.fromEntries(Object.entries(font.variants).map(([weight, byStyle]) =>
     [weight, Object.fromEntries(Object.entries(byStyle).map(([style, files]) => [style, { ...files, extra: {} }]))]));
-  return { ...font, variants, unicodeRange: { extra: RANGES["latin-ext"], ...font.unicodeRange } };
+  return { ...font, variants, unicodeRange: { ...font.unicodeRange, latin: undefined } };
 };
 
 const findFont = async (name: string): Promise<Font | null> => {
@@ -145,20 +148,60 @@ const findFont = async (name: string): Promise<Font | null> => {
   return loadFont(list[key].id);
 };
 
-const fontFace = (nojs: boolean, id: string, subset: string, weight: number | string, style: string, range?: string, family = `fp-${id}`) => {
+type Face = { id: string; subset: string; weight: number | string; style: string; range?: string; family?: string; css?: { weight: string; style: string } };
+
+/** `css` where the file's name does not say what it has: a variable font's covers a range. */
+const fontFace = (nojs: boolean, { id, subset, weight, style, range, family = `fp-${id}`, css = { weight: `${weight}`, style } }: Face) => {
   if (!/^[a-z0-9-]+$/.test(`${subset}-${weight}-${style}`) || (range && !/^[U+0-9A-F?,\s-]+$/i.test(range))) return "";
   const url = `${nojs ? "../" : ""}${plugin!.fileUrl}?font=${id}&name=${subset}-${weight}-${style}`;
   const only = range ? `;unicode-range:${range}` : "";
-  return `@font-face{font-family:"${family}";font-style:${style};font-weight:${weight};font-display:swap;src:url("${url}") format("woff2")${only}}`;
+  return `@font-face{font-family:"${family}";font-style:${css.style};font-weight:${css.weight};font-display:swap;src:url("${url}") format("woff2")${only}}`;
 };
+
+/** The lightest and boldest weight of a variable font, and how far it leans in degrees where that is not fixed either. */
+type Reach = { weight: [number, number]; slant?: [number, number] };
+
+const loadAxes = () => load(AXES, async (res) => (await res.json()) as Record<string, { axes: Record<string, { min: string; max: string }> }>);
+
+/** Whole numbers inside an axis; none if it is no range. */
+const within = (axis?: { min: string; max: string }): [number, number] | undefined => {
+  const [min, max] = [Math.ceil(Number(axis?.min)), Math.floor(Number(axis?.max))];
+  return min < max ? [min, max] : undefined;
+};
+
+const reachOf = async ({ id, variable }: Font): Promise<Reach | null> => {
+  if (!variable) return null;
+  try {
+    const axes = (await loadAxes())[id]?.axes;
+    const [weight, lean] = [within(axes?.wght), within(axes?.slnt)];
+    // The axis counts against the clock, CSS with it.
+    return weight ? { weight, slant: lean && [0 - lean[1], 0 - lean[0]] } : null;
+  } catch (error) {
+    console.warn("[ffont]", error);
+    return null;
+  }
+};
+
+/** The files of a variable font: one for every weight, and for every lean. */
+const variableFaces = ({ id, variants, unicodeRange }: Font, { weight, slant }: Reach, nojs: boolean) => {
+  const styles = Object.entries(Object.values(variants)[0] ?? {}).filter(([style]) => !slant || style === "normal");
+  return styles.flatMap(([style, subsets]) => wholeSubsets(subsets).map((subset) => fontFace(nojs, {
+    id, subset, style, weight: slant ? "slnt" : "wght", range: rangeOf(subset, subsets, unicodeRange),
+    css: { weight: weight.join(" "), style: slant ? `oblique ${slant[0]}deg ${slant[1]}deg` : style },
+  }))).join("");
+};
+
+/** The numbered parts of Japanese, Chinese and Korean fonts, a hundred per weight, are also there as one file of about a megabyte. */
+const wholeSubsets = (subsets: Record<string, unknown>) => Object.keys(subsets).filter((subset) => !/^\d+$/.test(subset));
+
+/** Fontsource gives no range for that one file: with one, Latin text leaves it alone. */
+const rangeOf = (subset: string, subsets: Record<string, unknown>, ranges: Font["unicodeRange"]) =>
+  ranges[subset] ?? ("latin" in subsets && /^(?:japanese|korean|chinese-)/.test(subset) ? EAST_ASIAN : undefined);
 
 /** One rule per file; the browser downloads only those the text on the page needs. */
 const fontFaces = ({ id, variants, unicodeRange }: Font, nojs: boolean) =>
   Object.entries(variants).flatMap(([weight, styles]) => Object.entries(styles).flatMap(([style, subsets]) =>
-    // The numbered parts of Japanese, Chinese and Korean fonts, a hundred per weight, are also there as one file of
-    // about a megabyte. Fontsource gives no range for it: with one, Latin text leaves it alone.
-    Object.keys(subsets).filter((subset) => !/^\d+$/.test(subset)).map((subset) =>
-      fontFace(nojs, id, subset, weight, style, unicodeRange[subset] ?? ("latin" in subsets && /^(?:japanese|korean|chinese-)/.test(subset) ? EAST_ASIAN : undefined))))).join("");
+    wholeSubsets(subsets).map((subset) => fontFace(nojs, { id, subset, weight, style, range: rangeOf(subset, subsets, unicodeRange) })))).join("");
 
 const searchUrl = (query: string) => `?q=${encodeURIComponent(query)}`;
 
@@ -173,10 +216,10 @@ const fontsOf = (kind: string, list: Record<string, Listed>, kinds: Record<strin
 
 /** The fonts one under the other, each in its own letters. */
 const renderRows = (fonts: Listed[], lang: Lang, nojs = false) => {
-  const faces = fonts.flatMap(({ id, weight, style, subsets }) => subsets.map((subset) => fontFace(nojs, id, subset, weight, style, rangesOf(subsets)[subset])));
-  const rows = fonts.map(({ id, family, weight, style }) => `<div class="font-preview-row">
-<a class="font-preview-link" href="${searchUrl(family + " font")}">${esc(family)}</a>
-<div class="font-preview-sample" style="font-family:'fp-${id}',sans-serif;font-weight:${weight};font-style:${style}">${TEXT[lang].sample}</div>
+  const faces = fonts.flatMap(({ id, weight, style, subsets }) => subsets.map((subset) => fontFace(nojs, { id, subset, weight, style, range: rangesOf(subsets)[subset] })));
+  const rows = fonts.map(({ id, family, weight, style }) => `<div class="ffont-row">
+<a class="ffont-link" href="${searchUrl(family + " font")}">${esc(family)}</a>
+<div class="ffont-sample" style="font-family:'fp-${id}',sans-serif;font-weight:${weight};font-style:${style}">${TEXT[lang].sample}</div>
 </div>`);
   return `<style>${nojs ? PLAIN_CSS : ""}${faces.join("")}</style>${rows.join("")}`;
 };
@@ -194,11 +237,11 @@ const renderSimilar = async (id: string, lang: Lang): Promise<string | null> => 
   }
   // From its own place on: fonts that only share a category are all alike, and would be the same six under every font.
   const similar = [...all.slice(own + 1), ...all.slice(0, own)].filter((font) => shared.has(font)).sort((a, b) => shared.get(b)! - shared.get(a)!).slice(0, SIMILAR);
-  return similar.length > 0 ? renderRows(similar, lang) : `<p class="font-preview-note">${TEXT[lang].alone}</p>`;
+  return similar.length > 0 ? renderRows(similar, lang) : `<p class="ffont-note">${TEXT[lang].alone}</p>`;
 };
 
 /** Every letter the font draws, read from its files: Fontsource's ranges also name letters a font lacks. */
-const renderLetters = async (id: string, lang: Lang): Promise<string | null> => {
+const readLetters = async (id: string) => {
   const font = await loadFont(id);
   if (!font) return null;
   const weight = startOf(font.weights);
@@ -209,13 +252,33 @@ const renderLetters = async (id: string, lang: Lang): Promise<string | null> => 
     load(`${CDN}/${id}@latest/${subset}-${weight}-${style}.woff2`, async (res) => lettersIn(Buffer.from(await res.arrayBuffer()))));
   const read = (await Promise.allSettled(files)).flatMap((file) => (file.status === "fulfilled" ? [file.value] : []));
   if (read.length === 0) throw new Error(`${id}: no file to read`);
-  const letters = [...new Set(read.flat())].sort((a, b) => a - b).filter((code) => /[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Co}]/u.test(String.fromCodePoint(code)));
+  return { weight, style, names, codes: [...new Set(read.flat())].sort((a, b) => a - b) };
+};
+
+/** The letters as runs, [first, last]: the script tells the reader which of theirs are not there. */
+const renderCoverage = async (id: string): Promise<string | null> => {
+  const font = await readLetters(id);
+  if (!font) return null;
+  const runs: [number, number][] = [];
+  for (const code of font.codes) {
+    const last = runs.at(-1);
+    if (last?.[1] === code - 1) last[1] = code;
+    else runs.push([code, code]);
+  }
+  return JSON.stringify(runs);
+};
+
+const renderLetters = async (id: string, lang: Lang): Promise<string | null> => {
+  const font = await readLetters(id);
+  if (!font) return null;
+  const { weight, style, names, codes } = font;
+  const letters = codes.filter((code) => /[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Co}]/u.test(String.fromCodePoint(code)));
   const number = (value: number) => value.toLocaleString(lang);
   const note = letters.length > MAX_LETTERS ? TEXT[lang].first.replace("{}", number(MAX_LETTERS)).replace("{}", number(letters.length)) : TEXT[lang].count.replace("{}", number(letters.length));
   const cells = letters.slice(0, MAX_LETTERS).map((code) => `<span title="U+${code.toString(16).toUpperCase().padStart(4, "0")}">${esc(String.fromCodePoint(code))}</span>`);
   // Without ranges: some files have letters that Fontsource's ranges leave out.
-  const faces = names.map((subset) => fontFace(false, id, subset, weight, style, undefined, "fp-letters"));
-  return `<style>${faces.join("")}</style><p class="font-preview-note">${note}</p><div class="font-preview-letters">${cells.join("")}</div>`;
+  const faces = names.map((subset) => fontFace(false, { id, subset, weight, style, family: "fp-letters" }));
+  return `<style>${faces.join("")}</style><p class="ffont-note">${note}</p><div class="ffont-letters">${cells.join("")}</div>`;
 };
 
 /** One page of a kind's fonts. */
@@ -230,7 +293,7 @@ const renderFonts = async (kind: string, page: number, lang: Lang, nojs = false)
 /** renderFonts() and a button for the next page. */
 const renderMore = async (kind: string, page: number, lang: Lang) => {
   const { html, pages } = await renderFonts(kind, page, lang);
-  return page < pages ? `${html}<button type="button" class="font-preview-field" data-fp-page="${page + 1}">${TEXT[lang].more}</button>` : html;
+  return page < pages ? `${html}<button type="button" class="ffont-field" data-fp-page="${page + 1}">${TEXT[lang].more}</button>` : html;
 };
 
 const kindsByGroup = (lang: Lang) =>
@@ -243,7 +306,7 @@ const renderOption = (value: string | number, label: string | number, selected: 
   `<option value="${value}"${selected ? " selected" : ""}>${label}</option>`;
 
 const renderSelect = (label: string, name: string, options: string[]) =>
-  `<label class="font-preview-field">${label} <select name="${name}">${options.join("")}</select></label>`;
+  `<label class="ffont-field">${label} <select name="${name}">${options.join("")}</select></label>`;
 
 const renderBrowse = async (kind: string, lang: Lang, note = "") => {
   const text = TEXT[lang];
@@ -251,12 +314,12 @@ const renderBrowse = async (kind: string, lang: Lang, note = "") => {
     const ofGroup = kinds.map(({ id, label }) => renderOption(id, label, id === kind));
     return `<optgroup label="${group}">${ofGroup.join("")}</optgroup>`;
   });
-  return `<div class="font-preview" data-lang="${lang}">${note}
-<div class="font-preview-controls">
+  return `<div class="ffont" data-lang="${lang}">${note}
+<div class="ffont-controls">
 ${renderSelect(text.kind, "kind", options)}
-<input type="text" class="font-preview-field" name="text" placeholder="${text.ownText}" aria-label="${text.ownText}" autocomplete="off" spellcheck="false">
+<input type="text" class="ffont-field" name="text" placeholder="${text.ownText}" aria-label="${text.ownText}" autocomplete="off" spellcheck="false">
 </div>
-<div class="font-preview-list">${await renderMore(kind, 1, lang)}</div>
+<div class="ffont-list">${await renderMore(kind, 1, lang)}</div>
 </div>`;
 };
 
@@ -265,50 +328,85 @@ const renderPlain = async (kind: string, page: number, lang: Lang, note = "") =>
   const { html, pages } = await renderFonts(kind, page, lang, true);
   const links = kindsByGroup(lang).map(({ group, kinds }) => {
     const ofGroup = kinds.map(({ id, label }) => (id === kind ? `<b>${label}</b>` : `<a href="${searchUrl("!font " + id)}">${label}</a>`));
-    return `<p class="font-preview-kinds">${group}: ${ofGroup.join(" · ")}</p>`;
+    return `<p class="ffont-kinds">${group}: ${ofGroup.join(" · ")}</p>`;
   });
-  return { html: `<div class="font-preview">${note}${links.join("")}${html}</div>`, totalPages: pages };
+  return { html: `<div class="ffont">${note}${links.join("")}${html}</div>`, totalPages: pages };
 };
 
-const renderFont = (font: Font, lang: Lang, nojs = false) => {
-  const { id, family, weights, styles, defSubset, category, license, type } = font;
-  const text = TEXT[lang];
+type Labels = (typeof TEXT)[Lang];
+
+/** Bold and italic only where the font has them: a slanted or thickened copy is not the font. A slider says how much instead. */
+const renderToggles = ({ weights, styles }: Font, reach: Reach | null, text: Labels) => {
+  const has = { b: !reach && Math.max(...weights) > startOf(weights), i: !reach?.slant && styles.length > 1, u: true };
+  const toggles = (["b", "i", "u"] as const).filter((tag) => has[tag]).map((tag) =>
+    `<label class="degoog-checkbox-wrap ffont-field" title="${text[tag]}"><input type="checkbox" name="${tag}" aria-label="${text[tag]}"><${tag}>${tag.toUpperCase()}</${tag}></label>`);
+  return `<div class="ffont-toggles">${toggles.join("")}</div>`;
+};
+
+const renderSlider = (label: string, name: string, unit: string, [min, max]: [number, number], value: number) =>
+  `<label class="ffont-field ffont-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${label} <input type="range" name="--fp-${name}" min="${min}" max="${max}" value="${value}"></label>`;
+
+const renderWeight = (weights: number[], reach: Reach | null, text: Labels) => {
   const start = startOf(weights);
+  if (reach) return renderSlider(text.weight, "weight", "", reach.weight, start);
+  return weights.length > 1 ? renderSelect(text.weight, "--fp-weight", weights.map((weight) => renderOption(weight, weight, weight === start))) : "";
+};
+
+/** Upright, or as near as the font gets. */
+const uprightOf = ([min, max]: [number, number]) => Math.min(Math.max(0, min), max);
+
+const renderControls = (weights: number[], reach: Reach | null, text: Labels) => `<div class="ffont-controls ffont-columns">
+${renderWeight(weights, reach, text)}
+${reach?.slant ? renderSlider(text.i, "slant", "°", reach.slant, uprightOf(reach.slant)) : ""}
+${renderSlider(text.size, "size", "px", [12, 96], 32)}
+${renderSlider(text.spacing, "spacing", "%", [-10, 50], 0)}
+${renderSlider(text.line, "line", "%", [80, 250], 130)}
+</div>`;
+
+/** The script waits for the download to be ready; a plain link could show Fontsource's "not yet" instead. */
+const renderActions = (id: string, text: Labels) => `<div class="ffont-controls">
+<button type="button" class="ffont-field" data-fp-copy data-done="${text.copied}">${text.copy}</button>
+<a class="ffont-field ffont-download" href="${DOWNLOAD}/${id}" data-wait="${text.preparing}">${text.download}</a>
+</div>`;
+
+/** The browser gets a weight's files once its row shows. */
+const renderWeights = (weights: number[], sample: string, text: Labels) => {
+  if (weights.length < 2) return "";
+  const rows = weights.map((weight) => `<div class="ffont-row"><span class="ffont-weight">${weight}</span><div class="ffont-sample" style="font-family:var(--fp-family),sans-serif;font-style:var(--fp-style,normal);font-weight:${weight}">${sample}</div></div>`);
+  return `<details class="ffont-more ffont-weights"><summary>${text.weights}</summary>${rows.join("")}</details>`;
+};
+
+/** The script asks for these when they open. */
+const renderLater = (text: Labels) =>
+  (["letters", "similar"] as const).map((part) => `<details class="ffont-more" data-fp-load="${part}"><summary>${text[part]}</summary><div></div></details>`).join("");
+
+/** What the script and the styles need to know of a variable font. */
+const reachAttributes = (id: string, start: number, reach: Reach | null) => {
+  const look = `--fp-family:'fp-${id}';--fp-weight:${start}`;
+  if (!reach) return ` style="${look}"`;
+  if (!reach.slant) return ` data-axis="wght" style="${look}"`;
+  return ` data-axis="slnt" style="${look};--fp-slant:${uprightOf(reach.slant)};--fp-style:oblique calc(var(--fp-slant) * 1deg)"`;
+};
+
+const renderFont = async (font: Font, lang: Lang, nojs = false) => {
+  const reach = await reachOf(font);
+  const { id, family, weights, defSubset, category, license, type } = font;
+  const text = TEXT[lang];
   const sample = category === "icons" ? ICONS : (SAMPLES[defSubset] ?? text.sample);
   const [url, site] = type === "google" ? [`https://fonts.google.com/specimen/${encodeURIComponent(family).replaceAll("%20", "+")}`, "Google Fonts"] : [`https://fontsource.org/fonts/${id}`, "Fontsource"];
-  // Bold and italic only where the font has them: a slanted or thickened copy is not the font.
-  const toggles = (["b", "i", "u"] as const).filter((tag) => tag === "u" || (tag === "i" ? styles.length > 1 : Math.max(...weights) > start)).map((tag) =>
-    `<label class="degoog-checkbox-wrap font-preview-field" title="${text[tag]}"><input type="checkbox" name="${tag}" aria-label="${text[tag]}"><${tag}>${tag.toUpperCase()}</${tag}></label>`);
-  const options = weights.map((weight) => renderOption(weight, weight, weight === start));
-  const slider = (name: "size" | "spacing" | "line", unit: string, range: string) =>
-    `<label class="font-preview-field font-preview-slider" style="--fp:var(--fp-${name})" data-unit="${unit}">${text[name]} <input type="range" name="--fp-${name}" ${range}></label>`;
-  const editable = nojs ? "" : ` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`;
-  const controls = `<div class="font-preview-controls font-preview-columns">
-${weights.length > 1 ? renderSelect(text.weight, "--fp-weight", options) : ""}
-${slider("size", "px", 'min="12" max="96" value="32"')}
-${slider("spacing", "%", 'min="-10" max="50" value="0"')}
-${slider("line", "%", 'min="80" max="250" value="130"')}
-</div>`;
-  // The script waits for the download to be ready; a plain link could show Fontsource's "not yet" instead.
-  const actions = nojs ? "" : `<div class="font-preview-controls">
-<button type="button" class="font-preview-field" data-fp-copy data-done="${text.copied}">${text.copy}</button>
-<a class="font-preview-field font-preview-download" href="${API.replace(/fonts$/, "download")}/${id}" data-wait="${text.preparing}">${text.download}</a>
-</div>`;
-  const rows = weights.map((weight) => `<div class="font-preview-row"><span class="font-preview-weight">${weight}</span><div class="font-preview-sample" style="font-family:var(--fp-family),sans-serif;font-style:var(--fp-style,normal);font-weight:${weight}">${sample}</div></div>`);
-  // The browser gets a weight's files once its row shows; the script asks for the other two when they open.
-  const all = weights.length > 1 ? `<details class="font-preview-more font-preview-weights"><summary>${text.weights}</summary>${rows.join("")}</details>` : "";
-  const later = nojs ? "" : (["letters", "similar"] as const).map((part) => `<details class="font-preview-more" data-fp-load="${part}"><summary>${text[part]}</summary><div></div></details>`).join("");
-  return `<style>${nojs ? PLAIN_CSS : ""}${fontFaces(font, nojs)}</style>
-<div class="font-preview" data-font="${id}" data-lang="${lang}" style="--fp-family:'fp-${id}';--fp-weight:${start}">
-<div class="font-preview-head">
-<p class="font-preview-name"${category === "icons" ? ' style="font-family:inherit"' : ""}>${esc(family)}</p>
-${nojs ? "" : `<div class="font-preview-toggles">${toggles.join("")}</div>`}
+  const withScript = (html: string) => (nojs ? "" : html);
+  return `<style>${nojs ? PLAIN_CSS : ""}${reach ? variableFaces(font, reach, nojs) : fontFaces(font, nojs)}</style>
+<div class="ffont" data-font="${id}" data-lang="${lang}"${reachAttributes(id, startOf(weights), reach)}>
+<div class="ffont-head">
+<p class="ffont-name"${category === "icons" ? ' style="font-family:inherit"' : ""}>${esc(family)}</p>
+${withScript(renderToggles(font, reach, text))}
 </div>
-<div class="font-preview-text"${editable}>${sample}</div>
-${nojs ? "" : controls}
-${actions}
-${all}${later}
-<p class="font-preview-foot">${esc(category)} · ${esc(license)} · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${site} ↗</a> · <a href="${searchUrl("!font")}">${text.byKind}</a></p>
+<div class="ffont-text"${withScript(` contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="${text.ownText}" spellcheck="false"`)}>${sample}</div>
+${withScript(`<p class="ffont-missing" role="status" data-one="${text.missing}" data-many="${text.missingMany}"></p>`)}
+${withScript(renderControls(weights, reach, text))}
+${withScript(renderActions(id, text))}
+${renderWeights(weights, sample, text)}${withScript(renderLater(text))}
+<p class="ffont-foot">${esc(category)} · ${esc(license)} · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${site} ↗</a> · <a href="${searchUrl("!font")}">${text.byKind}</a></p>
 </div>`;
 };
 
@@ -327,9 +425,9 @@ export const slot = {
     if (name === null || !plugin) return { html: "" };
     try {
       const font = await findFont(name);
-      return { html: font ? renderFont(font, langOf(locale), nojs) : "" };
+      return { html: font ? await renderFont(font, langOf(locale), nojs) : "" };
     } catch (error) {
-      console.warn("[font-preview]", error);
+      console.warn("[ffont]", error);
       return { html: "" };
     }
   },
@@ -350,32 +448,32 @@ export const command = {
     const kind = name ? kindNamed(name) : Object.keys(KINDS)[0];
     try {
       const font = kind ? null : await findFont(name);
-      if (font) return { title: font.family, html: renderFont(font, lang, nojs) };
-      const note = kind ? "" : `<p class="font-preview-note">${text.none.replace("{}", () => esc(name))}</p>`;
+      if (font) return { title: font.family, html: await renderFont(font, lang, nojs) };
+      const note = kind ? "" : `<p class="ffont-note">${text.none.replace("{}", () => esc(name))}</p>`;
       const shown = kind ?? Object.keys(KINDS)[0];
       return { title: text.title, ...(nojs ? await renderPlain(shown, page, lang, note) : { html: await renderBrowse(shown, lang, note) }) };
     } catch (error) {
-      console.warn("[font-preview]", error);
-      return { title: text.title, html: `<p class="font-preview-note">${text.down}</p>` };
+      console.warn("[ffont]", error);
+      return { title: text.title, html: `<p class="ffont-note">${text.down}</p>` };
     }
   },
 };
 
 /** A part of a font's card that is asked for when it opens. */
-const partOfCard = (path: string, render: (id: string, lang: Lang) => Promise<string | null>) => ({
+const partOfCard = (path: string, render: (id: string, lang: Lang) => Promise<string | null>, type = "text/html") => ({
   method: "get",
   path,
   async handler(req: Request) {
     const { searchParams } = new URL(req.url);
     const [id, lang] = [searchParams.get("font") ?? "", langOf(searchParams.get("lang") ?? "")];
     if (!plugin || !/^[a-z0-9-]{1,80}$/.test(id)) return new Response(null, { status: 400 });
-    const headers = { "Content-Type": "text/html; charset=utf-8" };
+    const headers = { "Content-Type": `${type}; charset=utf-8` };
     try {
       const html = await render(id, lang);
       return new Response(html, { status: html === null ? 404 : 200, headers });
     } catch (error) {
-      console.warn("[font-preview]", error);
-      return new Response(`<p class="font-preview-note">${TEXT[lang].down}</p>`, { status: 503, headers });
+      console.warn("[ffont]", error);
+      return new Response(`<p class="ffont-note">${TEXT[lang].down}</p>`, { status: 503, headers });
     }
   },
 });
@@ -383,6 +481,23 @@ const partOfCard = (path: string, render: (id: string, lang: Lang) => Promise<st
 export const routes = [
   partOfCard("/letters", renderLetters),
   partOfCard("/similar", renderSimilar),
+  partOfCard("/coverage", renderCoverage, "application/json"),
+  {
+    // Fontsource packs a font when it is first asked for: 202 until then. degoog keeps the page from asking it.
+    method: "get",
+    path: "/packed",
+    async handler(req: Request) {
+      const id = new URL(req.url).searchParams.get("font") ?? "";
+      if (!plugin || !/^[a-z0-9-]{1,80}$/.test(id)) return new Response(null, { status: 400 });
+      try {
+        const { status } = await plugin.fetch(`${DOWNLOAD}/${id}`, { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
+        return new Response(null, { status: status === 200 || status === 202 ? status : 502 });
+      } catch (error) {
+        console.warn("[ffont]", error);
+        return new Response(null, { status: 502 });
+      }
+    },
+  },
   {
     method: "get",
     path: "/browse",
@@ -394,8 +509,8 @@ export const routes = [
       try {
         return new Response(await renderMore(kind, Number(page), lang), { headers });
       } catch (error) {
-        console.warn("[font-preview]", error);
-        return new Response(`<p class="font-preview-note">${TEXT[lang].down}</p>`, { status: 503, headers });
+        console.warn("[ffont]", error);
+        return new Response(`<p class="ffont-note">${TEXT[lang].down}</p>`, { status: 503, headers });
       }
     },
   },
@@ -406,13 +521,14 @@ export const routes = [
     async handler(req: Request) {
       const { searchParams } = new URL(req.url);
       const [font, name] = [searchParams.get("font") ?? "", searchParams.get("name") ?? ""];
-      if (!plugin || !/^[a-z0-9-]{1,80}$/.test(font) || !/^[a-z0-9-]{1,40}-\d{1,4}-(?:normal|italic)$/.test(name)) return new Response(null, { status: 400 });
+      if (!plugin || !/^[a-z0-9-]{1,80}$/.test(font) || !/^[a-z0-9-]{1,40}-(?:\d{1,4}|wght|slnt)-(?:normal|italic)$/.test(name)) return new Response(null, { status: 400 });
       try {
-        const res = await plugin.fetch(`${CDN}/${font}@latest/${name}.woff2`, { signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
+        const variable = /-(?:wght|slnt)-[a-z]+$/.test(name) ? ":vf" : "";
+        const res = await plugin.fetch(`${CDN}/${font}${variable}@latest/${name}.woff2`, { signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
         if (!res.ok) return new Response(null, { status: res.status === 404 ? 404 : 502 });
         return new Response(res.body, { headers: { "Content-Type": "font/woff2", "Cache-Control": `public, max-age=${30 * DAY_S}` } });
       } catch (error) {
-        console.warn("[font-preview]", error);
+        console.warn("[ffont]", error);
         return new Response(null, { status: 502 });
       }
     },
