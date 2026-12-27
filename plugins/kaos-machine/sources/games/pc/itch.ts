@@ -27,17 +27,14 @@ export type ItchGame = {
   url: string;
   author: string;
   ratings: number;
-  /** Average rating out of 5, two decimals; 0 when unknown. */
-  rating: number;
-  price: string;
   platforms: string[];
   genre: string;
   cover: string;
   text: string;
 };
 
-/** One game as stored: [title, page, author, ratings, rating×100, price, platform bits, genre, cover, text]. */
-type Row = [string, string, string, number, number, string, number, string, string, string];
+/** One game as stored: [title, page, author, ratings, platform bits, genre, cover, text]. */
+type Row = [string, string, string, number, number, string, string, string];
 
 // itch.io writes the cell's attributes in either order.
 const CELL_START = /(?=<div[^>]*\sclass="game_cell[\s"])/;
@@ -61,8 +58,6 @@ const toRow = (cell: string): Row | null => {
     page ? `${page[1]}/${page[2]}` : url,
     first(cell, /class="game_author"><a[^>]*>([^<]*)</),
     ratings,
-    Math.round(Number(/data-tooltip="([\d.]+) average rating/.exec(cell)?.[1] ?? 0) * 100),
-    first(cell, /class="price_value">([^<]*)</),
     platforms,
     first(cell, /class="game_genre">([^<]*)</),
     cover.startsWith(COVER_HOST) ? cover.slice(COVER_HOST.length) : "",
@@ -77,13 +72,11 @@ export const parseItchPage = (html: string): Row[] =>
     .map(toRow)
     .filter((row): row is Row => row !== null);
 
-const fromRow = ([title, page, author, ratings, rating, price, bits, genre, cover, text]: Row): ItchGame => ({
+const fromRow = ([title, page, author, ratings, bits, genre, cover, text]: Row): ItchGame => ({
   title,
   url: page.startsWith("https://") ? page : `https://${page.replace("/", ".itch.io/")}`,
   author,
   ratings,
-  rating: rating / 100,
-  price,
   platforms: PLATFORMS.filter((_, i) => bits & (1 << i)),
   genre,
   cover: cover ? COVER_HOST + cover : "",
@@ -130,7 +123,12 @@ const list = createList<Index>({
     const rows = [...new Map((await readList(LIST, fetcher)).map((row) => [row[1], row])).values()];
     return rows.length ? { text: JSON.stringify(rows), value: toIndex(rows) } : null;
   },
-  parse: (text) => toIndex(JSON.parse(text) as Row[]),
+  parse: (text) => {
+    const rows = JSON.parse(text) as Row[];
+    // 1.19.5 and before stored ten columns: that list is downloaded again.
+    if (rows.some((row) => row.length !== 8)) throw new Error("rows of another version");
+    return toIndex(rows);
+  },
   retryMs: RETRY_MS,
 });
 

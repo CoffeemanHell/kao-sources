@@ -2,17 +2,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { itchDownloaded, itchGames, itchIndex, itchPageOf, parseItchPage, resetItch, sameMaker } from "../plugins/kaos-machine/sources/games/pc/itch.ts";
-import { clearStored, readStored } from "../plugins/kaos-machine/core/disk-store.ts";
+import { clearStored, readStored, writeStored } from "../plugins/kaos-machine/core/disk-store.ts";
 import { cell, itchFetch } from "./itch-fixtures.mjs";
 
-const CELESTE = { id: 2, title: "Celeste", author: "Maddy Makes Games", url: "https://maddymakesgamesinc.itch.io/celeste", ratings: 2713, price: "$19.99", text: "Help Madeline &amp; climb &#039;the mountain&#039;" };
+const CELESTE = { id: 2, title: "Celeste", author: "Maddy Makes Games", url: "https://maddymakesgamesinc.itch.io/celeste", ratings: 2713, text: "Help Madeline &amp; climb &#039;the mountain&#039;" };
 const FAN = { id: 3, title: "Celeste", author: "A Fan", url: "https://fan.itch.io/celeste", ratings: 29, windows: false, web: true };
 
-test("a browse page becomes small rows: name, page, maker, ratings, price, platforms", () => {
+test("a browse page becomes small rows: name, page, maker, ratings, platforms", () => {
   const rows = parseItchPage(cell(CELESTE) + cell(FAN) + cell({ id: 4, title: "Tiny", author: "B", url: "https://b.itch.io/tiny", ratings: 9 }));
   assert.equal(rows.length, 2, "fewer than ten ratings is not kept");
-  assert.deepEqual(rows[0], ["Celeste", "maddymakesgamesinc/celeste", "Maddy Makes Games", 2713, 450, "$19.99", 1, "Platformer", "aW1n2/315x250%23c/x.png", "Help Madeline & climb 'the mountain'"]);
-  assert.equal(rows[1][6], 16, "web only");
+  assert.deepEqual(rows[0], ["Celeste", "maddymakesgamesinc/celeste", "Maddy Makes Games", 2713, 1, "Platformer", "aW1n2/315x250%23c/x.png", "Help Madeline & climb 'the mountain'"]);
+  assert.equal(rows[1][4], 16, "web only");
   assert.deepEqual(parseItchPage(cell({ ...CELESTE, url: "https://evil.example/celeste" })), [], "only itch.io pages");
   const reordered = cell(CELESTE).replace('<div class="game_cell has_cover lazy_images" dir="auto"', '<div dir="auto" class="game_cell has_cover"');
   assert.equal(parseItchPage(reordered + reordered.replace("data-game_id=\"2\"", "data-game_id=\"5\"").replaceAll("maddymakesgamesinc", "other")).length, 2, "attributes in any order");
@@ -40,6 +40,16 @@ test("the lists are read once, kept on disk with zstd, and a restart does not re
   assert.equal((await itchGames("Celeste", second.fetch)).length, 2, "read back from disk");
   await itchDownloaded();
   assert.equal(second.calls.length, 0, "a day-old list is not downloaded again");
+});
+
+test("a list an older version stored is downloaded again, not misread", async () => {
+  resetItch();
+  await clearStored();
+  await writeStored("itch-games", JSON.stringify([["Celeste", "old/celeste", "Old", 2713, 450, "$19.99", 1, "Platformer", "x.png", "text"]]));
+  const { fetch } = itchFetch({ "top-rated": [cell(CELESTE)] });
+  assert.equal(await itchIndex(fetch), null);
+  await itchDownloaded();
+  assert.equal((await itchGames("celeste", fetch))[0].genre, "Platformer");
 });
 
 test("a failed download keeps the list that was there", async () => {

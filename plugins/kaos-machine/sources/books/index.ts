@@ -3,7 +3,7 @@ import type { Ctx, InitCtx, Query, Source, Tab } from "../../core/types.ts";
 import { optional } from "../../core/http.ts";
 import { BOOK_TIMEOUT_MS, debug, setupEnv } from "./env.ts";
 import {
-  BOOK_WEIGHTS, COVER, confidentMatch, fetchDescription, fetchInventaireCover, parseIsbn, parseKeywordTitle, search, type Doc,
+  BOOK_WEIGHTS, COVER, confidentMatch, fetchDescription, fetchInventaireCover, parseIsbn, search, type Doc,
 } from "./openlibrary.ts";
 import { bookLabel, renderCard, renderMore } from "./render.ts";
 import { NO_FACTS, NO_WORK, sourceBook, wikipediaSummary, workFacts, workSummary, type Work } from "./wikidata.ts";
@@ -13,8 +13,6 @@ export { confidentMatch, parseIsbn, parseKeywordTitle } from "./openlibrary.ts";
 export { authors } from "./authors.ts";
 export { earliestYear, spell } from "./wikidata.ts";
 export { wikiLanguage } from "../../core/locale.ts";
-
-export const isBookQuery = (query: string) => parseIsbn(query) !== null || parseKeywordTitle(query) !== null;
 
 const MAX_RESULTS = 6;
 // The slot waits three seconds for the book beside a film.
