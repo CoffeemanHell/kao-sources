@@ -56,7 +56,9 @@ const PLAIN_CSS = ".ffont-sample,.ffont-text{font-size:1.625rem;line-height:1.5}
 
 let plugin: { fetch: Fetch; cache: Cache; fileUrl: string } | null = null;
 
-// The slot and the command can each be turned off: whichever is on starts the plugin.
+/** Whether the card is on. Its switch is the plugin's only one. */
+let on = false;
+
 const init = (ctx: InitCtx) => {
   plugin = {
     fetch: ctx.fetch ?? ((url, init) => fetch(url, init)),
@@ -412,11 +414,21 @@ ${renderWeights(weights, sample, text)}${withScript(renderLater(text))}
 
 export const slot = {
   name: "ffont",
-  description: "\"inter font\" shows the font on the page: type your own text, make it bold or italic, change its weight, size and spacing. From Fontsource, no key.",
+  description: "\"inter font\" shows the font on the page: type your own text, make it bold or italic, change its weight, size and spacing. !font lists fonts by kind, !font pixel one kind. From Google Fonts and Fontsource, no key.",
   position: "above-results",
   slotPositions: ["above-results", "above-sidebar"],
   supportsNojs: true,
-  init,
+
+  // degoog starts a slot only when it is on.
+  init(ctx: InitCtx) {
+    init(ctx);
+    on = true;
+  },
+
+  // Called at every change in the settings, the switch included.
+  configure({ disabled }: { disabled?: unknown }) {
+    on = String(disabled) !== "true";
+  },
 
   trigger: (query: string) => nameIn(query) !== null,
 
@@ -440,10 +452,14 @@ export const command = {
   aliases: ["fonts"],
   supportsNojs: true,
   init,
+  // Keeps the command out of the settings, where it would be a second ffont. It runs all the same, but !help leaves it out too.
+  hideWhenUnconfigured: true,
+  isConfigured: async () => false,
 
   async execute(args: string, { locale = "", nojs, page = 1 }: RunCtx = {}) {
     const lang = langOf(locale);
     const text = TEXT[lang];
+    if (!on) return { title: text.title, html: `<p class="ffont-note">${text.off}</p>` };
     const name = nameIn(args) ?? args.trim();
     const kind = name ? kindNamed(name) : Object.keys(KINDS)[0];
     try {

@@ -22,7 +22,7 @@ const detail = (id, extra = {}) => ({
 });
 
 let loaded = 0;
-const started = async ({ down = false, details = {}, fonts = FONTS, tags = TAGS, file, packing, axes } = {}) => {
+const started = async ({ down = false, details = {}, fonts = FONTS, tags = TAGS, file, packing, axes, off = false } = {}) => {
   const urls = [];
   const fetch = async (url) => {
     urls.push(url);
@@ -40,7 +40,10 @@ const started = async ({ down = false, details = {}, fonts = FONTS, tags = TAGS,
   const entries = new Map();
   const useCache = () => ({ get: async (key) => entries.get(key) ?? null, set: async (key, value) => void entries.set(key, value) });
   const mod = await import(`../plugins/ffont/index.ts?${++loaded}`);
-  mod.command.init({ routeUrl: (path) => `/api/plugin/my-ffont/${path}`, fetch, useCache });
+  const ctx = { routeUrl: (path) => `/api/plugin/my-ffont/${path}`, fetch, useCache };
+  mod.command.init(ctx);
+  // degoog does not start a slot that is off.
+  if (!off) mod.slot.init(ctx);
   return {
     mod, urls,
     card: async (query, locale = "en-US", more = {}) => (await mod.slot.execute(query, { locale, ...more })).html,
@@ -458,4 +461,21 @@ test("!font and the page say it when the lists cannot be had", async () => {
     assert.equal(res.status, 503);
     assert.match(await res.text(), /cannot be reached/);
   });
+});
+
+test("one row in the settings: the command is not listed, and goes off and on with the card", async () => {
+  const { mod, bang } = await started();
+  assert.ok(mod.command.hideWhenUnconfigured && !(await mod.command.isConfigured()), "degoog lists it otherwise");
+  assert.match(mod.slot.description, /!font/);
+  assert.equal(names(await bang("pixel")).length, 12);
+  mod.slot.configure({ disabled: "true" });
+  assert.match(await bang("pixel"), /turned off/);
+  assert.match(await bang("inter", "tr"), /kapalı/);
+  mod.slot.configure({ disabled: "false", priority: "29" });
+  assert.equal(names(await bang("pixel")).length, 12);
+  mod.slot.configure({ priority: "29" });
+  assert.equal(names(await bang("pixel")).length, 12);
+  const { bang: offAtStart, urls } = await started({ off: true });
+  assert.match(await offAtStart("pixel"), /turned off/);
+  assert.deepEqual(urls, []);
 });

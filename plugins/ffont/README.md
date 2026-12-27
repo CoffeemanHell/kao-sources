@@ -10,7 +10,8 @@ through them by kind with `!font`.
 | `!font pixel`, `!font western`, `!font el yazısı` | One kind |
 | `!font inter` | The font's card |
 
-- No key and no settings. The search card and the `!font` command can be turned off separately under Settings, Plugins.
+- No key. Under Settings, Plugins it is one row: its switch turns the card and `!font` on and off together. degoog's
+  `!help` does not list `!font`, because it lists only commands that have a row of their own.
 - The 2,300 or so fonts are [Fontsource](https://fontsource.org)'s, most of them from Google Fonts. A font it lacks,
   such as Comic Sans, gets no card.
 - The 55 kinds come from Google Fonts' own tags. Sans serif, serif, fixed width, handwritten and display also list the

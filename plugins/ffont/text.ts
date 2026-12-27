@@ -18,6 +18,7 @@ const LABELS = {
   byKind: ["Fonts by kind", "Türe göre yazı tipleri"],
   none: ["No font or kind is called “{}”.", "“{}” adında bir yazı tipi ya da tür yok."],
   down: ["The font lists cannot be reached right now. Try again later.", "Yazı tipi listelerine şu anda ulaşılamıyor. Daha sonra yeniden deneyin."],
+  off: ["ffont is turned off in the settings.", "ffont ayarlarda kapalı."],
   copy: ["Copy CSS", "CSS'i kopyala"],
   copied: ["Copied", "Kopyalandı"],
   download: ["Download", "İndir"],
