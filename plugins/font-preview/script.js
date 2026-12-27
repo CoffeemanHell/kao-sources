@@ -27,10 +27,86 @@ const showFonts = async (card, page, button) => {
   showText(card);
 };
 
+/** The font as the card shows it, as CSS for a page. */
+const cssOf = (card) => {
+  const value = (name) => card.querySelector(`[name="${name}"]`).value;
+  const checked = (name) => card.querySelector(`[name="${name}"]`)?.checked;
+  const start = Number(card.style.getPropertyValue("--fp-weight"));
+  const weights = [...card.querySelectorAll('[name="--fp-weight"] option')].map((option) => Number(option.value));
+  const wanted = start + (checked("b") ? 300 : 0);
+  const weight = weights.find((one) => one >= wanted) ?? weights.at(-1) ?? start;
+  const family = JSON.stringify(card.querySelector(".font-preview-name").textContent);
+  return [
+    `@import url("https://cdn.jsdelivr.net/fontsource/css/${card.dataset.font}@latest/${weight}${checked("i") ? "-italic" : ""}.css");`,
+    "",
+    ".text {",
+    `  font-family: ${family}, sans-serif;`,
+    `  font-size: ${value("--fp-size")}px;`,
+    checked("i") && "  font-style: italic;",
+    `  font-weight: ${weight};`,
+    value("--fp-spacing") !== "0" && `  letter-spacing: ${value("--fp-spacing") / 100}em;`,
+    `  line-height: ${value("--fp-line") / 100};`,
+    checked("u") && "  text-decoration: underline;",
+    "}",
+    "",
+  ].filter((line) => typeof line === "string").join("\n");
+};
+
+const copy = async (text) => {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Without https a page has no clipboard, only this.
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+};
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Another label for as long as the work takes. */
+const relabel = async (target, label, work) => {
+  const { textContent } = target;
+  target.textContent = label;
+  await work;
+  target.textContent = textContent;
+};
+
+/** Fontsource packs a font when it is first asked for: until then its answer is 202 and no file. */
+const packed = async (url) => {
+  for (let tries = 0; tries < 20; tries++) {
+    const { status } = await fetch(url, { method: "HEAD" });
+    if (status !== 202) return;
+    await pause(1500);
+  }
+};
+
+const download = async (link) => {
+  if (link.dataset.busy) return;
+  link.dataset.busy = "1";
+  await relabel(link, link.dataset.wait, packed(link.href).catch(offline));
+  delete link.dataset.busy;
+  location.assign(link.href);
+};
+
+/** What a part of the card holds comes when it first opens; after an error, when it opens again. */
+const openPart = async (part) => {
+  const { fpLoad } = part.dataset;
+  const { font, lang } = part.closest(".font-preview").dataset;
+  const res = await fetch(`${api}/${fpLoad}?font=${font}&lang=${lang}`);
+  part.querySelector("div").replaceChildren(document.createRange().createContextualFragment(await res.text()));
+  if (res.ok) delete part.dataset.fpLoad;
+};
+
 // The card comes after the page: its controls are heard from the document.
 document.addEventListener("input", ({ target }) => {
   const card = target.closest?.(".font-preview");
   if (!card) return;
+  if (target.matches(".font-preview-text")) for (const sample of card.querySelectorAll(".font-preview-weights .font-preview-sample")) sample.textContent = target.textContent;
   const { name, value } = target;
   if (name === "kind") {
     // It would put the next fonts of the new kind under those of the old one.
@@ -42,7 +118,23 @@ document.addEventListener("input", ({ target }) => {
   if (name?.startsWith("--fp-")) card.style.setProperty(name, value);
 });
 
-document.addEventListener("click", ({ target }) => {
+// This event does not bubble.
+document.addEventListener("toggle", ({ target }) => {
+  if (target.open && target.matches?.("[data-fp-load]")) openPart(target).catch(offline);
+}, true);
+
+document.addEventListener("click", (event) => {
+  const { target } = event;
+  const copier = target.closest?.("[data-fp-copy]");
+  if (copier && !copier.dataset.busy) {
+    copier.dataset.busy = "1";
+    copy(cssOf(copier.closest(".font-preview"))).then(() => relabel(copier, copier.dataset.done, pause(1500))).finally(() => delete copier.dataset.busy);
+  }
+  const link = target.closest?.(".font-preview-download");
+  if (link) {
+    event.preventDefault();
+    download(link);
+  }
   const button = target.closest?.("[data-fp-page]");
   if (button) showFonts(button.closest(".font-preview"), button.dataset.fpPage, button).catch(offline);
 });

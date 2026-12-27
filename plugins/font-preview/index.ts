@@ -1,4 +1,5 @@
 import { fold, GROUPS, keyOf, kindNamed, KINDS } from "./kinds.ts";
+import { lettersIn } from "./letters.ts";
 import { ICONS, type Lang, langOf, SAMPLES, TEXT } from "./text.ts";
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -10,6 +11,7 @@ type Font = {
   family: string;
   weights: number[];
   styles: string[];
+  subsets: string[];
   defSubset: string;
   category: string;
   license: string;
@@ -33,11 +35,17 @@ const QUERY = new RegExp(String.raw`^(.+)\s${WORD}$`, "u");
 /** The curators' mark from 0 to 100: below this a font only hints at the kind. */
 const MIN_MARK = 50;
 const PAGE = 12;
+const SIMILAR = 6;
+/** A Chinese font has tens of thousands. */
+const MAX_LETTERS = 2000;
 /** What the samples need. The list has no ranges; these are the same for every family from Google Fonts. */
-const RANGES: Readonly<Record<string, string>> = {
+const RANGES = {
   latin: "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
   "latin-ext": "U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20AB,U+20AD-20C0",
 };
+/** A font without latin-ext can have those letters in its extra file or in the Latin one: the browser looks in both. */
+const RANGES_NO_EXT = { latin: undefined, extra: RANGES["latin-ext"] };
+const rangesOf = (subsets: string[]): Record<string, string | undefined> => (subsets.includes("latin-ext") ? RANGES : RANGES_NO_EXT);
 /** Japanese, Chinese and Korean letters. */
 const EAST_ASIAN = "U+1100-11FF,U+2E80-FE0F,U+FE30-FEFE,U+FF00-FFEF,U+20000-3FFFF";
 /** degoog's page without JavaScript does not load style.css. */
@@ -50,7 +58,7 @@ const init = (ctx: InitCtx) => {
   plugin = {
     fetch: ctx.fetch ?? ((url, init) => fetch(url, init)),
     // The number goes up with KINDS or Listed: what an older version left has no fonts for a new kind.
-    cache: ctx.useCache("ext:font-preview:2", DAY_S * 1000),
+    cache: ctx.useCache("ext:font-preview:3", DAY_S * 1000),
     // Relative, for a degoog under a base path; so are the links ("?q="), which stay on /search or /nojs/search.
     fileUrl: ctx.routeUrl("file").replace(/^\//, ""),
   };
@@ -90,9 +98,9 @@ const isPlain = ({ id, weights, styles }: Pick<Font, "id" | "weights" | "styles"
 
 /** Fontsource's fonts under the key of their name. */
 const loadList = () => load(API, async (res): Promise<Record<string, Listed>> =>
-  Object.fromEntries(((await res.json()) as (Font & { subsets: string[] })[]).filter(isPlain).map(({ id, family, weights, styles, subsets, category }) => [keyOf(family), {
+  Object.fromEntries(((await res.json()) as Font[]).filter(isPlain).map(({ id, family, weights, styles, subsets, category }) => [keyOf(family), {
     id, family, category, weight: weights.includes(400) ? 400 : weights[0], style: styles.includes("normal") ? "normal" : styles[0],
-    subsets: subsets.filter((subset) => subset in RANGES),
+    subsets: subsets.includes("latin") ? subsets.filter((subset) => subset in rangesOf(subsets)) : [],
   }])));
 
 /** For each kind the keys of its fonts, best first. */
@@ -112,19 +120,36 @@ const loadKinds = () => load(TAGS, async (res): Promise<Record<string, string[]>
   return Object.fromEntries(Object.entries(marks).map(([id, fonts]) => [id, [...fonts].sort((a, b) => b[1] - a[1]).map(([key]) => key)]));
 });
 
+const everyVariant = (weights: number[], styles: string[], subsets: string[]): Font["variants"] => {
+  const files = Object.fromEntries(subsets.map((subset) => [subset, {}]));
+  return Object.fromEntries(weights.map((weight) => [weight, Object.fromEntries(styles.map((style) => [style, files]))]));
+};
+
+const loadFont = async (id: string): Promise<Font | null> => {
+  const font = await load(`${API}/${id}`, (res) => res.json() as Promise<Font>);
+  if (!isPlain(font)) return null;
+  const { weights, styles, subsets, category } = font;
+  // Most fonts from outside Google Fonts come with no variants, and icons with a wrong one: their files are there under the usual names.
+  if (category === "icons" || Object.keys(font.variants).length === 0) return { ...font, variants: everyVariant(weights, styles, subsets) };
+  if (!subsets.includes("extra") || subsets.includes("latin-ext")) return font;
+  // The variants do not name the extra file, which has the letters past Latin.
+  const variants = Object.fromEntries(Object.entries(font.variants).map(([weight, byStyle]) =>
+    [weight, Object.fromEntries(Object.entries(byStyle).map(([style, files]) => [style, { ...files, extra: {} }]))]));
+  return { ...font, variants, unicodeRange: { extra: RANGES["latin-ext"], ...font.unicodeRange } };
+};
+
 const findFont = async (name: string): Promise<Font | null> => {
   const list = await loadList();
   const key = keyOf(name);
   if (!Object.hasOwn(list, key)) return null;
-  const font = await load(`${API}/${list[key].id}`, (res) => res.json() as Promise<Font>);
-  return isPlain(font) ? font : null;
+  return loadFont(list[key].id);
 };
 
-const fontFace = (nojs: boolean, id: string, subset: string, weight: number | string, style: string, range?: string) => {
+const fontFace = (nojs: boolean, id: string, subset: string, weight: number | string, style: string, range?: string, family = `fp-${id}`) => {
   if (!/^[a-z0-9-]+$/.test(`${subset}-${weight}-${style}`) || (range && !/^[U+0-9A-F?,\s-]+$/i.test(range))) return "";
   const url = `${nojs ? "../" : ""}${plugin!.fileUrl}?font=${id}&name=${subset}-${weight}-${style}`;
   const only = range ? `;unicode-range:${range}` : "";
-  return `@font-face{font-family:"fp-${id}";font-style:${style};font-weight:${weight};font-display:swap;src:url("${url}") format("woff2")${only}}`;
+  return `@font-face{font-family:"${family}";font-style:${style};font-weight:${weight};font-display:swap;src:url("${url}") format("woff2")${only}}`;
 };
 
 /** One rule per file; the browser downloads only those the text on the page needs. */
@@ -137,19 +162,69 @@ const fontFaces = ({ id, variants, unicodeRange }: Font, nojs: boolean) =>
 
 const searchUrl = (query: string) => `?q=${encodeURIComponent(query)}`;
 
-/** One page of a kind's fonts, each in its own letters. */
-const renderFonts = async (kind: string, page: number, lang: Lang, nojs = false) => {
-  const [list, kinds] = await Promise.all([loadList(), loadKinds()]);
+const startOf = (weights: number[]) => (weights.includes(400) ? 400 : weights[0]);
+
+/** The fonts of a kind that have Latin letters. */
+const fontsOf = (kind: string, list: Record<string, Listed>, kinds: Record<string, string[]>): Listed[] => {
   // Google Fonts has no tags for a third of them: those come after, by Fontsource's category.
   const untagged = Object.keys(list).filter((key) => KINDS[kind].tags.includes(list[key].category));
-  const fonts = [...new Set([...kinds[kind], ...untagged])].filter((key) => Object.hasOwn(list, key) && list[key].subsets.length > 0).map((key) => list[key]);
-  const shown = fonts.slice((page - 1) * PAGE, page * PAGE);
-  const faces = shown.flatMap(({ id, weight, style, subsets }) => subsets.map((subset) => fontFace(nojs, id, subset, weight, style, RANGES[subset])));
-  const rows = shown.map(({ id, family, weight, style }) => `<div class="font-preview-row">
+  return [...new Set([...kinds[kind], ...untagged])].filter((key) => Object.hasOwn(list, key) && list[key].subsets.length > 0).map((key) => list[key]);
+};
+
+/** The fonts one under the other, each in its own letters. */
+const renderRows = (fonts: Listed[], lang: Lang, nojs = false) => {
+  const faces = fonts.flatMap(({ id, weight, style, subsets }) => subsets.map((subset) => fontFace(nojs, id, subset, weight, style, rangesOf(subsets)[subset])));
+  const rows = fonts.map(({ id, family, weight, style }) => `<div class="font-preview-row">
 <a class="font-preview-link" href="${searchUrl(family + " font")}">${esc(family)}</a>
 <div class="font-preview-sample" style="font-family:'fp-${id}',sans-serif;font-weight:${weight};font-style:${style}">${TEXT[lang].sample}</div>
 </div>`);
-  return { html: `<style>${nojs ? PLAIN_CSS : ""}${faces.join("")}</style>${rows.join("")}`, pages: Math.ceil(fonts.length / PAGE) };
+  return `<style>${nojs ? PLAIN_CSS : ""}${faces.join("")}</style>${rows.join("")}`;
+};
+
+/** The fonts that share the most kinds with this one; a kind counts for more the fewer fonts it has. */
+const renderSimilar = async (id: string, lang: Lang): Promise<string | null> => {
+  const [list, kinds] = await Promise.all([loadList(), loadKinds()]);
+  const all = Object.values(list);
+  const own = all.findIndex((font) => font.id === id);
+  if (own < 0) return null;
+  const shared = new Map<Listed, number>();
+  for (const kind of Object.keys(KINDS)) {
+    const fonts = fontsOf(kind, list, kinds);
+    if (fonts.includes(all[own])) for (const font of fonts) shared.set(font, (shared.get(font) ?? 0) + 1 / fonts.length);
+  }
+  // From its own place on: fonts that only share a category are all alike, and would be the same six under every font.
+  const similar = [...all.slice(own + 1), ...all.slice(0, own)].filter((font) => shared.has(font)).sort((a, b) => shared.get(b)! - shared.get(a)!).slice(0, SIMILAR);
+  return similar.length > 0 ? renderRows(similar, lang) : `<p class="font-preview-note">${TEXT[lang].alone}</p>`;
+};
+
+/** Every letter the font draws, read from its files: Fontsource's ranges also name letters a font lacks. */
+const renderLetters = async (id: string, lang: Lang): Promise<string | null> => {
+  const font = await loadFont(id);
+  if (!font) return null;
+  const weight = startOf(font.weights);
+  const styles = font.variants[weight] ?? {};
+  const [style, subsets] = Object.entries(styles).find(([name]) => name === "normal") ?? Object.entries(styles)[0] ?? ["", {}];
+  const names = Object.keys(subsets).filter((subset) => /^[a-z][a-z0-9-]*$/.test(subset));
+  const files = names.map((subset) =>
+    load(`${CDN}/${id}@latest/${subset}-${weight}-${style}.woff2`, async (res) => lettersIn(Buffer.from(await res.arrayBuffer()))));
+  const read = (await Promise.allSettled(files)).flatMap((file) => (file.status === "fulfilled" ? [file.value] : []));
+  if (read.length === 0) throw new Error(`${id}: no file to read`);
+  const letters = [...new Set(read.flat())].sort((a, b) => a - b).filter((code) => /[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Co}]/u.test(String.fromCodePoint(code)));
+  const number = (value: number) => value.toLocaleString(lang);
+  const note = letters.length > MAX_LETTERS ? TEXT[lang].first.replace("{}", number(MAX_LETTERS)).replace("{}", number(letters.length)) : TEXT[lang].count.replace("{}", number(letters.length));
+  const cells = letters.slice(0, MAX_LETTERS).map((code) => `<span title="U+${code.toString(16).toUpperCase().padStart(4, "0")}">${esc(String.fromCodePoint(code))}</span>`);
+  // Without ranges: some files have letters that Fontsource's ranges leave out.
+  const faces = names.map((subset) => fontFace(false, id, subset, weight, style, undefined, "fp-letters"));
+  return `<style>${faces.join("")}</style><p class="font-preview-note">${note}</p><div class="font-preview-letters">${cells.join("")}</div>`;
+};
+
+/** One page of a kind's fonts. */
+const renderFonts = async (kind: string, page: number, lang: Lang, nojs = false) => {
+  const [list, kinds] = await Promise.all([loadList(), loadKinds()]);
+  const fonts = fontsOf(kind, list, kinds);
+  // Without latin-ext most have no ğ and ş; the list does not say which do.
+  if (lang === "tr") fonts.sort((a, b) => Number(b.subsets.includes("latin-ext")) - Number(a.subsets.includes("latin-ext")));
+  return { html: renderRows(fonts.slice((page - 1) * PAGE, page * PAGE), lang, nojs), pages: Math.ceil(fonts.length / PAGE) };
 };
 
 /** renderFonts() and a button for the next page. */
@@ -198,7 +273,7 @@ const renderPlain = async (kind: string, page: number, lang: Lang, note = "") =>
 const renderFont = (font: Font, lang: Lang, nojs = false) => {
   const { id, family, weights, styles, defSubset, category, license, type } = font;
   const text = TEXT[lang];
-  const start = weights.includes(400) ? 400 : weights[0];
+  const start = startOf(weights);
   const sample = category === "icons" ? ICONS : (SAMPLES[defSubset] ?? text.sample);
   const [url, site] = type === "google" ? [`https://fonts.google.com/specimen/${encodeURIComponent(family).replaceAll("%20", "+")}`, "Google Fonts"] : [`https://fontsource.org/fonts/${id}`, "Fontsource"];
   // Bold and italic only where the font has them: a slanted or thickened copy is not the font.
@@ -214,14 +289,25 @@ ${slider("size", "px", 'min="12" max="96" value="32"')}
 ${slider("spacing", "%", 'min="-10" max="50" value="0"')}
 ${slider("line", "%", 'min="80" max="250" value="130"')}
 </div>`;
+  // The script waits for the download to be ready; a plain link could show Fontsource's "not yet" instead.
+  const actions = nojs ? "" : `<div class="font-preview-controls">
+<button type="button" class="font-preview-field" data-fp-copy data-done="${text.copied}">${text.copy}</button>
+<a class="font-preview-field font-preview-download" href="${API.replace(/fonts$/, "download")}/${id}" data-wait="${text.preparing}">${text.download}</a>
+</div>`;
+  const rows = weights.map((weight) => `<div class="font-preview-row"><span class="font-preview-weight">${weight}</span><div class="font-preview-sample" style="font-family:var(--fp-family),sans-serif;font-style:var(--fp-style,normal);font-weight:${weight}">${sample}</div></div>`);
+  // The browser gets a weight's files once its row shows; the script asks for the other two when they open.
+  const all = weights.length > 1 ? `<details class="font-preview-more font-preview-weights"><summary>${text.weights}</summary>${rows.join("")}</details>` : "";
+  const later = nojs ? "" : (["letters", "similar"] as const).map((part) => `<details class="font-preview-more" data-fp-load="${part}"><summary>${text[part]}</summary><div></div></details>`).join("");
   return `<style>${nojs ? PLAIN_CSS : ""}${fontFaces(font, nojs)}</style>
-<div class="font-preview" style="--fp-family:'fp-${id}';--fp-weight:${start}">
+<div class="font-preview" data-font="${id}" data-lang="${lang}" style="--fp-family:'fp-${id}';--fp-weight:${start}">
 <div class="font-preview-head">
 <p class="font-preview-name"${category === "icons" ? ' style="font-family:inherit"' : ""}>${esc(family)}</p>
 ${nojs ? "" : `<div class="font-preview-toggles">${toggles.join("")}</div>`}
 </div>
 <div class="font-preview-text"${editable}>${sample}</div>
 ${nojs ? "" : controls}
+${actions}
+${all}${later}
 <p class="font-preview-foot">${esc(category)} · ${esc(license)} · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${site} ↗</a> · <a href="${searchUrl("!font")}">${text.byKind}</a></p>
 </div>`;
 };
@@ -275,7 +361,28 @@ export const command = {
   },
 };
 
+/** A part of a font's card that is asked for when it opens. */
+const partOfCard = (path: string, render: (id: string, lang: Lang) => Promise<string | null>) => ({
+  method: "get",
+  path,
+  async handler(req: Request) {
+    const { searchParams } = new URL(req.url);
+    const [id, lang] = [searchParams.get("font") ?? "", langOf(searchParams.get("lang") ?? "")];
+    if (!plugin || !/^[a-z0-9-]{1,80}$/.test(id)) return new Response(null, { status: 400 });
+    const headers = { "Content-Type": "text/html; charset=utf-8" };
+    try {
+      const html = await render(id, lang);
+      return new Response(html, { status: html === null ? 404 : 200, headers });
+    } catch (error) {
+      console.warn("[font-preview]", error);
+      return new Response(`<p class="font-preview-note">${TEXT[lang].down}</p>`, { status: 503, headers });
+    }
+  },
+});
+
 export const routes = [
+  partOfCard("/letters", renderLetters),
+  partOfCard("/similar", renderSimilar),
   {
     method: "get",
     path: "/browse",

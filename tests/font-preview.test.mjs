@@ -1,6 +1,8 @@
 // Run: bun run test  (Fontsource faked; no network)
 import assert from "node:assert/strict";
 import test from "node:test";
+import { brotliCompressSync } from "node:zlib";
+import { lettersIn } from "../plugins/font-preview/letters.ts";
 
 const listed = (id, family, extra = {}) => ({ id, family, weights: [400, 700], styles: ["normal"], subsets: ["latin", "latin-ext"], ...extra });
 const PIXELS = Array.from({ length: 20 }, (_, i) => listed(`pixel-${i}`, `Pixel ${i}`));
@@ -13,20 +15,22 @@ const TAGS = [
   "Inter,,/Theme/Pixel,20", "Not At Fontsource,,/Theme/Pixel,100", "Rye,,/Theme/Tuscan,60", "Ewert,,/Theme/Tuscan,90", "Rye,,/Theme/Woodtype,95", "<b>Odd,,/Theme/Stencil,80", "Mochi,,/Theme/Stencil,99",
 ].join("\n");
 const detail = (id, extra = {}) => ({
-  ...FONTS.find((font) => font.id === id), weights: [400, 700], styles: ["normal", "italic"], category: "sans-serif", license: "OFL-1.1", type: "google",
+  ...FONTS.find((font) => font.id === id), weights: [400, 700], styles: ["normal", "italic"], subsets: ["latin", "latin-ext"], category: "sans-serif", license: "OFL-1.1", type: "google",
   unicodeRange: { latin: "U+0000-00FF", "latin-ext": "U+0100-02BA", "[0]": "U+4E00" },
   variants: Object.fromEntries([400, 700].map((weight) => [weight, Object.fromEntries(["normal", "italic"].map((style) => [style, { latin: {}, "latin-ext": {}, 0: {} }]))])),
   ...extra,
 });
 
 let loaded = 0;
-const started = async ({ down = false, details = {}, fonts = FONTS, tags = TAGS } = {}) => {
+const started = async ({ down = false, details = {}, fonts = FONTS, tags = TAGS, file } = {}) => {
   const urls = [];
   const fetch = async (url) => {
     urls.push(url);
     if (down) throw new Error("offline");
     const { host, pathname } = new URL(url);
     if (host === "raw.githubusercontent.com") return new Response(tags);
+    const own = file?.(/([^/]+)\.woff2$/.exec(pathname)?.[1]);
+    if (own) return new Response(own);
     if (host === "cdn.jsdelivr.net") return pathname.endsWith("/latin-400-normal.woff2") ? new Response("woff2") : new Response("", { status: 404 });
     const id = pathname.split("/")[3];
     return Response.json(id ? detail(id, details) : fonts);
@@ -242,6 +246,102 @@ test("a basic kind also lists what only Fontsource calls so, after the marked fo
   assert.deepEqual(names(await bang("serif")), ["Cc"]);
   assert.deepEqual(names(await bang("display")), ["Dd"]);
   assert.deepEqual(names(await bang("pixel")), []);
+});
+
+test("a font Fontsource names no files for has one for each weight, style and part", async () => {
+  const { card } = await started({ details: { variants: {}, weights: [400, 700], styles: ["normal", "italic"], subsets: ["extra", "latin"], unicodeRange: { latin: "U+0020-007E", extra: "U+011E" } } });
+  const html = await card("inter font");
+  const files = [...html.matchAll(/&name=([a-z0-9-]+)"/g)].map(([, name]) => name).sort();
+  assert.deepEqual(files, ["extra-400-italic", "extra-400-normal", "extra-700-italic", "extra-700-normal", "latin-400-italic", "latin-400-normal", "latin-700-italic", "latin-700-normal"]);
+  assert.match(html, /extra-400-normal"\)[^}]*unicode-range:U\+011E/);
+});
+
+test("files Fontsource has but leaves out of a font's variants: icons, and the letters past Latin", async () => {
+  const variants = { 400: { normal: { latin: {} } } };
+  const files = async (details) => [...(await (await started({ details: { weights: [400], styles: ["normal"], variants, unicodeRange: { latin: "U+0020-007E" }, ...details } })).card("inter font")).matchAll(/&name=([a-z0-9-]+)"\)[^}]*?(unicode-range:U\+0100)?[^}]*\}/g)].map(([rule, name]) => name + (rule.includes("range:U+0100") ? " past Latin" : ""));
+  assert.deepEqual(await files({ category: "icons", subsets: ["icons"] }), ["icons-400-normal"]);
+  assert.deepEqual(await files({ subsets: ["extra", "latin"] }), ["latin-400-normal", "extra-400-normal past Latin"]);
+  assert.deepEqual(await files({ subsets: ["extra", "latin", "latin-ext"] }), ["latin-400-normal"], "latin-ext has them");
+});
+
+/** A WOFF2 file with nothing but the letters table. */
+const woff2 = (cmap) => {
+  const data = brotliCompressSync(cmap);
+  const head = Buffer.alloc(48);
+  head.write("wOF2");
+  head.writeUInt16BE(2, 12);
+  head.writeUInt32BE(data.length, 20);
+  // Two tables: the first two bytes are another one's.
+  return Buffer.concat([head, Buffer.from([1, 2, 0, cmap.length - 2]), data]);
+};
+const words = (...values) => Buffer.from(values.flatMap((value) => [value >> 8 & 255, value & 255]));
+/** Letters A to C and Ğ; Z is there without a drawing. */
+const CMAP4 = words(0, 0, 1, 3, 1, 0, 12, 4, 0, 0, 8, 0, 0, 0, 0x43, 0x5a, 0x11e, 0xffff, 0, 0x41, 0x5a, 0x11e, 0xffff, 0x10000 - 0x40, 0x10000 - 0x5a, 0x10000 - 0x100, 1, 0, 0, 0, 0);
+const CMAP12 = words(0, 0, 1, 3, 10, 0, 12, 12, 0, 0, 28, 0, 0, 0, 1, 1, 0xf600, 1, 0xf601, 0, 5);
+
+test("a font's letters are read from its file, those without a drawing left out", () => {
+  assert.equal(String.fromCodePoint(...lettersIn(woff2(CMAP4))), "ABCĞ");
+  assert.equal(String.fromCodePoint(...lettersIn(woff2(CMAP12))), "😀😁");
+  assert.throws(() => lettersIn(Buffer.from("not a font at all")));
+});
+
+test("the letters of all the font's parts, once each and in order", async () => {
+  const { mod } = await started({ file: (name) => ({ "latin-400-normal": woff2(CMAP4), "latin-ext-400-normal": woff2(CMAP12) })[name] });
+  const html = await (await call(mod, "/letters?font=inter&lang=tr")).text();
+  assert.deepEqual([...html.matchAll(/<span title="(U\+[0-9A-F]+)">([^<]+)/g)].map(([, code, letter]) => `${code} ${letter}`), ["U+0041 A", "U+0042 B", "U+0043 C", "U+011E Ğ", "U+1F600 😀", "U+1F601 😁"]);
+  assert.match(html, /6 karakter/);
+  assert.equal(html.match(/@font-face\{font-family:"fp-letters"/g)?.length, 2);
+  assert.ok(!html.includes("unicode-range"), "Fontsource's ranges leave out letters some files have");
+  assert.equal((await call(mod, "/letters?font=../x")).status, 400);
+  await quietly(async () => assert.equal((await call((await started({ file: () => undefined })).mod, "/letters?font=inter")).status, 503));
+});
+
+test("similar fonts share the rarest kinds, and never the font itself", async () => {
+  const { mod } = await started({
+    fonts: [listed("a", "Aa"), listed("b", "Bb"), listed("c", "Cc"), listed("d", "Dd"), listed("e", "Ee")],
+    tags: "Aa,,/Theme/Pixel,90\nBb,,/Theme/Pixel,90\nCc,,/Theme/Pixel,90\nCc,,/Theme/Stencil,90\nAa,,/Theme/Stencil,90\nDd,,/Seasonal/Diwali,90",
+  });
+  const similar = async (id) => names(await (await call(mod, `/similar?font=${id}`)).text());
+  assert.deepEqual(await similar("a"), ["Cc", "Bb"]);
+  assert.deepEqual(await similar("e"), []);
+  assert.match(await (await call(mod, "/similar?font=e&lang=tr")).text(), /Benzer yazı tipi bulunamadı/);
+  assert.equal((await call(mod, "/similar?font=nope")).status, 404);
+});
+
+test("the card has every weight, a download and what the script needs", async () => {
+  const { card } = await started();
+  const html = await card("inter font", "tr-TR");
+  assert.match(html, /data-font="inter" data-lang="tr"/);
+  assert.deepEqual([...html.matchAll(/font-preview-sample" style="[^"]*font-weight:(\d+)/g)].map(([, weight]) => weight), ["400", "700"]);
+  assert.match(html, /href="https:\/\/api\.fontsource\.org\/v1\/download\/inter"/);
+  for (const part of ["letters", "similar"]) assert.ok(html.includes(`data-fp-load="${part}"`), part);
+  const plain = await card("inter font", "en-US", { nojs: true });
+  assert.ok(!plain.includes("data-fp-load") && !plain.includes("data-fp-copy") && !plain.includes("/download/"), "nothing that takes a script");
+  const { card: single } = await started({ details: { weights: [400] } });
+  assert.ok(!(await single("inter font")).includes("font-preview-weights"));
+});
+
+test("in Turkish the fonts sure to have its letters come first, each group in its order", async () => {
+  const { bang } = await started({
+    fonts: [listed("a", "Aa", { subsets: ["latin"] }), listed("b", "Bb"), listed("c", "Cc", { subsets: ["extra", "latin"] }), listed("d", "Dd")],
+    tags: "Aa,,/Theme/Pixel,99\nBb,,/Theme/Pixel,70\nCc,,/Theme/Pixel,90\nDd,,/Theme/Pixel,80",
+  });
+  assert.deepEqual(names(await bang("pixel", "tr-TR")), ["Dd", "Bb", "Aa", "Cc"]);
+  assert.deepEqual(names(await bang("pixel")), ["Aa", "Cc", "Dd", "Bb"]);
+});
+
+test("a sample takes the letters past Latin from wherever its font keeps them", async () => {
+  const { bang } = await started({
+    fonts: [listed("a", "Aa", { subsets: ["extra", "latin"] }), listed("b", "Bb", { subsets: ["extra", "latin", "latin-ext"] }), listed("c", "Cc", { subsets: ["extra", "japanese"] })],
+    tags: ["Aa", "Bb", "Cc"].map((family) => `${family},,/Theme/Pixel,90`).join("\n"),
+  });
+  const html = await bang("pixel");
+  assert.deepEqual(names(html), ["Aa", "Bb"], "none without Latin letters");
+  const face = (id, name) => html.split("@font-face").find((rule) => rule.includes(`font=${id}&name=${name}-400-normal`));
+  assert.match(face("a", "extra"), /unicode-range:U\+0100/);
+  assert.doesNotMatch(face("a", "latin"), /unicode-range/, "its Latin file can have them too");
+  assert.match(face("b", "latin"), /unicode-range/);
+  assert.equal(face("b", "extra"), undefined);
 });
 
 test("Google's tags for a mood and a season are kinds too", async () => {
