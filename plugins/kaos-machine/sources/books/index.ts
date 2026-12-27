@@ -84,7 +84,7 @@ const toTab = ({ doc, html }: Found, score: number): Tab => ({ label: bookLabel(
 
 /** Whether a plain search can be a book's title; one word with a digit is a console or a game's ID ("ps2", "BLUS30464"). */
 const isTitle = (text: string) =>
-  text.length >= 3 && text.length <= MAX_TITLE_LENGTH && !text.startsWith("!") && !isQuestion(text) && !/^\S*\d\S*$/.test(text);
+  text.length >= 3 && text.length <= MAX_TITLE_LENGTH && !text.startsWith("!") && !isQuestion(text) && (/\s/.test(text) || !/\d/.test(text));
 
 export const books: Source = {
   id: "books",
