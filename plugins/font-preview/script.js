@@ -128,12 +128,12 @@ document.addEventListener("click", (event) => {
   const copier = target.closest?.("[data-fp-copy]");
   if (copier && !copier.dataset.busy) {
     copier.dataset.busy = "1";
-    copy(cssOf(copier.closest(".font-preview"))).then(() => relabel(copier, copier.dataset.done, pause(1500))).finally(() => delete copier.dataset.busy);
+    copy(cssOf(copier.closest(".font-preview"))).then(() => relabel(copier, copier.dataset.done, pause(1500))).finally(() => delete copier.dataset.busy).catch(offline);
   }
   const link = target.closest?.(".font-preview-download");
   if (link) {
     event.preventDefault();
-    download(link);
+    download(link).catch(offline);
   }
   const button = target.closest?.("[data-fp-page]");
   if (button) showFonts(button.closest(".font-preview"), button.dataset.fpPage, button).catch(offline);
