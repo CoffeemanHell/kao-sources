@@ -182,8 +182,8 @@ test("the card's own text, its parts and its download", { skip }, async () => {
 test("letters the font lacks are named under the text", { skip }, async () => {
   asked = [];
   await view.navigate(new URL("/card", server.url).href);
-  const type = (text) => run(`const box = document.querySelector(".ffont-text"); box.textContent = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true }));`);
-  const says = (text) => see(`document.querySelector(".ffont-missing").textContent === ${JSON.stringify(text)}`);
+  const type = (text) => run(`const box = document.querySelector(".ffont-text"); box.textContent = \`${text}\`; box.dispatchEvent(new Event("input", { bubbles: true }));`);
+  const says = (text) => see(`document.querySelector(".ffont-missing").textContent === \`${text}\``);
   await type("abc \u015f");
   await says("Not here: \u015f");
   await type("\u015f \u4e00 \u015f $& \u015f");
