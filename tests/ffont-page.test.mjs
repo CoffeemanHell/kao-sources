@@ -76,6 +76,9 @@ const until = async (count, last) => {
 const more = () => run('document.querySelector("[data-fp-page]")?.click();');
 const choose = (kind) => run(`const select = document.querySelector("select"); select.value = "${kind}"; select.dispatchEvent(new Event("input", { bubbles: true }));`);
 
+// The first start of Chrome can take longer than a test may.
+test("the browser starts", { skip, timeout: 60_000 }, () => view.navigate("about:blank"));
+
 test("More adds the next page, and the list before never gets fonts of the kind just chosen", { skip }, async () => {
   asked = [];
   const { promise, resolve } = Promise.withResolvers();
