@@ -34,7 +34,8 @@ const matchKey = (name: string) => name.normalize("NFKD").toLowerCase().replaceA
 const isOtherGame = (page: string, title: string) => {
   const [name, asked] = [withoutQualifier(page), withoutQualifier(title)];
   const [pageKey, key] = [pcMatchKey(name), pcMatchKey(asked)];
-  if (pageKey !== key && pageKey.includes(key)) {
+  if (pageKey === key) return false;
+  if (pageKey.includes(key)) {
     return !(name.toLowerCase().startsWith(asked.toLowerCase()) && /^(?:,| and | & )/.test(name.slice(asked.length)));
   }
   const pageWords = new Set(nameWords(name));

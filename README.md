@@ -24,7 +24,7 @@ bun run test:live    # calls the real APIs
 ```
 
 The live tests skip what needs a key, unless `TMDB_API_KEY` and `LISTENBRAINZ_TOKEN` are set.
-The tests of the ToS;DR-Badges and ffont page scripts need Chrome or Chromium and are skipped without one.
+The tests of the ToS;DR-Badges and ffont page scripts need Chrome or Chromium; without one they are skipped, or fail in CI.
 
 No dependencies.
 

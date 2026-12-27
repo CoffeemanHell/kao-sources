@@ -140,9 +140,16 @@ const showMissing = async (card) => {
 const openPart = async (part) => {
   const { fpLoad } = part.dataset;
   const { font, lang } = part.closest(".ffont").dataset;
-  const res = await fetch(`${api}/${fpLoad}?font=${font}&lang=${lang}`);
-  part.querySelector("div").replaceChildren(document.createRange().createContextualFragment(await res.text()));
-  if (res.ok) delete part.dataset.fpLoad;
+  // Opened again while the answer is on its way, it does not ask a second time.
+  delete part.dataset.fpLoad;
+  let done = false;
+  try {
+    const res = await fetch(`${api}/${fpLoad}?font=${font}&lang=${lang}`);
+    part.querySelector("div").replaceChildren(document.createRange().createContextualFragment(await res.text()));
+    done = res.ok;
+  } finally {
+    if (!done) part.dataset.fpLoad = fpLoad;
+  }
 };
 
 // The card comes after the page: its controls are heard from the document.

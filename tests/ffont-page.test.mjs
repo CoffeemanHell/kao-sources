@@ -29,6 +29,8 @@ let asked;
 let [broken, unpacked] = [0, 0];
 /** The answer for kind b waits for this. */
 let gate;
+/** The letters wait for this. */
+let lettersGate;
 const server = skip ? null : Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -48,6 +50,7 @@ const server = skip ? null : Bun.serve({
     }
     if (pathname.endsWith("/letters")) {
       asked.push(`letters ${searchParams.get("font")} ${searchParams.get("lang")}`);
+      await lettersGate;
       return broken-- > 0 ? new Response("down", { status: 503 }) : new Response('<div class="ffont-letters"><span>A</span></div>');
     }
     if (pathname === "/card") return new Response(CARD, { headers: { "Content-Type": "text/html; charset=utf-8" } });
@@ -177,6 +180,21 @@ test("the card's own text, its parts and its download", { skip }, async () => {
   await see('document.querySelector(".ffont-download").textContent === "Download"');
   for (const end = Date.now() + 2000; Date.now() < end && !asked.includes("zip");) await Bun.sleep(20);
   assert.deepEqual(asked, ["coverage", "letters inter en", "letters inter en", "packed?", "packed?", "zip"]);
+});
+
+test("a part opened again while its answer is on its way asks once", { skip }, async () => {
+  asked = [];
+  const { promise, resolve } = Promise.withResolvers();
+  lettersGate = promise;
+  await view.navigate(new URL("/card", server.url).href);
+  await run(`const part = document.querySelector("details");
+    for (const open of [true, false, true]) {
+      part.open = open;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }`);
+  resolve();
+  await see('document.querySelector("details div").textContent === "A"');
+  assert.deepEqual(asked, ["letters inter en"]);
 });
 
 test("letters the font lacks are named under the text", { skip }, async () => {

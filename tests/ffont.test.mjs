@@ -32,7 +32,7 @@ const started = async ({ down = false, details = {}, fonts = FONTS, tags = TAGS,
     if (pathname === "/v1/variable") return axes ? Response.json({ inter: { family: "Inter", axes } }) : new Response("", { status: 500 });
     if (host === "raw.githubusercontent.com") return new Response(tags);
     const own = file?.(/([^/]+)\.woff2$/.exec(pathname)?.[1]);
-    if (own) return new Response(own);
+    if (own) return own instanceof Response ? own : new Response(own);
     if (host === "cdn.jsdelivr.net") return pathname.endsWith("/latin-400-normal.woff2") ? new Response("woff2") : new Response("", { status: 404 });
     const id = pathname.split("/")[3];
     return Response.json(id ? detail(id, details) : fonts);
@@ -304,6 +304,18 @@ test("the letters of all the font's parts, once each and in order", async () => 
 test("the script learns which letters a font has, as runs", async () => {
   const { mod } = await started({ file: (name) => ({ "latin-400-normal": woff2(CMAP4), "latin-ext-400-normal": woff2(CMAP12) })[name] });
   assert.deepEqual(await (await call(mod, "/coverage?font=inter")).json(), [[0x41, 0x43], [0x11e, 0x11e], [0x1f600, 0x1f601]]);
+});
+
+test("a file that fails says nothing about the letters; one that Fontsource does not have has none", async () => {
+  let status = 503;
+  const { mod } = await started({ file: (name) => ({ "latin-400-normal": woff2(CMAP4), "latin-ext-400-normal": status === 200 ? woff2(CMAP12) : new Response("", { status }) })[name] });
+  await quietly(async () => {
+    for (const part of ["coverage", "letters"]) assert.equal((await call(mod, `/${part}?font=inter`)).status, 503, part);
+  });
+  status = 404;
+  assert.deepEqual(await (await call(mod, "/coverage?font=inter")).json(), [[0x41, 0x43], [0x11e, 0x11e]]);
+  status = 200;
+  assert.deepEqual(await (await call(mod, "/coverage?font=inter")).json(), [[0x41, 0x43], [0x11e, 0x11e], [0x1f600, 0x1f601]], "asked again");
 });
 
 test("the server asks whether a download is ready: degoog keeps pages from asking elsewhere", async () => {

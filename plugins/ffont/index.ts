@@ -93,7 +93,7 @@ const ask = async <T>(url: string, read: (res: Response) => Promise<T>): Promise
   const known = await cache.get(url);
   if (known != null) return known as T;
   const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`${url} ${res.status}`);
+  if (!res.ok) throw new Error(`${url} ${res.status}`, { cause: res.status });
   const value = await read(res);
   await cache.set(url, value);
   return value;
@@ -253,8 +253,12 @@ const readLetters = async (id: string) => {
   const [style, subsets] = Object.entries(styles).find(([name]) => name === "normal") ?? Object.entries(styles)[0] ?? ["", {}];
   const names = Object.keys(subsets).filter((subset) => /^[a-z][a-z0-9-]*$/.test(subset));
   const files = names.map((subset) =>
-    load(`${CDN}/${id}@latest/${subset}-${weight}-${style}.woff2`, async (res) => lettersIn(Buffer.from(await res.arrayBuffer()))));
-  const read = (await Promise.allSettled(files)).flatMap((file) => (file.status === "fulfilled" ? [file.value] : []));
+    load(`${CDN}/${id}@latest/${subset}-${weight}-${style}.woff2`, async (res) => lettersIn(Buffer.from(await res.arrayBuffer()))).catch((error: Error) => {
+      // Fontsource also names files it does not have. After any other error its letters are not known, and must not look missing.
+      if (error.cause === 404) return null;
+      throw error;
+    }));
+  const read = (await Promise.all(files)).filter((letters) => letters !== null);
   if (read.length === 0) throw new Error(`${id}: no file to read`);
   return { weight, style, names, codes: [...new Set(read.flat())].sort((a, b) => a - b) };
 };

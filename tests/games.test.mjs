@@ -1832,6 +1832,7 @@ test("another game whose name holds this one's is never taken for it", async () 
   assert.equal(await pageFor("Last Guy", "The Last Guy"), true);
   assert.equal(await pageFor("Art Style: precipice", "Precipice (video game)"), true);
   assert.equal(await pageFor("Pokémon Sword", "Pokémon Sword and Shield"), true, "one page for two games");
+  assert.equal(await pageFor("007: From Russia with Love", "From Russia with Love (video game)"), true, "the licence's number is not the game's");
 });
 
 test("a console game is found by its exact name without \"The\", however many names hold it", async () => {
