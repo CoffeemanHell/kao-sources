@@ -57,6 +57,17 @@
     text-decoration: var(--fp-decoration, none);
 }
 
+.font-preview-missing {
+    margin: 0.5rem 0 0;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+}
+
+.font-preview-missing:empty {
+    margin: 0;
+}
+
 .font-preview-toggles {
     display: flex;
     flex: none;
@@ -263,14 +274,15 @@ input.font-preview-field {
     border-radius: 0.5rem;
     background: var(--fp-field);
     color: var(--text-primary);
-    font-family: fp-letters, sans-serif;
     font-size: 1.375rem;
     font-synthesis: none;
     line-height: 2.75rem;
     text-align: center;
 }
 
+/* On the cell itself: degoog gives every element its own font. */
 .font-preview-letters span {
+    font-family: fp-letters, sans-serif;
     overflow: hidden;
     height: 2.75rem;
 }

@@ -16,11 +16,17 @@ for (const kind of Object.keys(KINDS)) {
 }
 
 const { html } = await command.execute("noto sans jp");
-assert.match(html, /name=japanese-400-normal/, "a Japanese font also comes as one file");
-const file = "/file?font=noto-sans-jp&name=latin-400-normal";
-assert.ok(html.includes(file));
-const res = await get(file);
-assert.equal(res.status, 200);
-assert.equal(Buffer.from(await res.arrayBuffer()).toString("latin1", 0, 4), "wOF2");
+assert.match(html, /name=japanese-wght-normal/, "a Japanese font also comes as one file");
+const { html: fixed } = await command.execute("short stack");
+// A variable font's file and a fixed one's.
+for (const [card, file] of [[html, "/file?font=noto-sans-jp&name=latin-wght-normal"], [fixed, "/file?font=short-stack&name=latin-400-normal"]]) {
+  assert.ok(card.includes(file), file);
+  const res = await get(file);
+  assert.equal(res.status, 200, file);
+  assert.equal(Buffer.from(await res.arrayBuffer()).toString("latin1", 0, 4), "wOF2");
+}
+// Short Stack has no Ğ.
+const runs = await (await get("/coverage?font=short-stack")).json();
+assert.ok(runs.some(([first, last]) => first <= 71 && 71 <= last) && !runs.some(([first, last]) => first <= 286 && 286 <= last));
 
 console.log("font-preview selftest: ok");

@@ -26,6 +26,8 @@ const LABELS = {
   letters: ["Characters", "Karakterler"],
   count: ["{} characters", "{} karakter"],
   first: ["The first {} of {} characters", "{} karakter, toplam {}"],
+  missing: ["This font does not have this character: {}", "Bu karakter bu yazı tipinde yok: {}"],
+  missingMany: ["This font does not have these characters: {}", "Bu karakterler bu yazı tipinde yok: {}"],
   similar: ["Similar fonts", "Benzer yazı tipleri"],
   alone: ["No similar font found.", "Benzer yazı tipi bulunamadı."],
   sample: ["The quick brown fox jumps over the lazy dog.", "Pijamalı hasta yağız şoföre çabucak güvendi."],

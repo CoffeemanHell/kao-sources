@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import test, { after } from "node:test";
 
 const script = readFileSync(new URL("../plugins/font-preview/script.js", import.meta.url), "utf8");
+const css = readFileSync(new URL("../plugins/font-preview/style.css", import.meta.url), "utf8");
 const inPlaywright = () => [...new Bun.Glob(".cache/ms-playwright/chromium_headless_shell-*/*/{chrome-headless-shell,headless_shell}").scanSync({ cwd: homedir(), dot: true, absolute: true })][0];
 const chrome = process.env.BUN_CHROME_PATH ?? ["google-chrome-stable", "google-chrome", "chromium-browser", "chromium"].map((name) => Bun.which(name)).find(Boolean) ?? inPlaywright();
 // CI has Chrome: there a missing one fails the tests instead of skipping them.
@@ -14,8 +15,9 @@ const list = (kind, page) => `<div class="font-preview-row">${kind} ${page}</div
 const PAGE = `<!doctype html><div class="font-preview" data-lang="en"><select name="kind"><option>a</option><option>b</option></select><input name="text">
 <div class="font-preview-list">${list("a", 1)}</div></div><script>(() => { const __PLUGIN_ID__ = "ffont"; ${script} })();</script>`;
 
-const CARD = `<!doctype html><div class="font-preview" data-font="inter" data-lang="en" style="--fp-weight:400"><p class="font-preview-name">Inter</p>
-<input type="checkbox" name="b"><input type="checkbox" name="i"><input type="checkbox" name="u"><div class="font-preview-text" contenteditable>abc</div>
+// degoog gives every element its own font.
+const CARD = `<!doctype html><style>* { font-family: serif; } ${css}</style><div class="font-preview" data-font="inter" data-lang="en" style="--fp-weight:400"><p class="font-preview-name">Inter</p>
+<input type="checkbox" name="b"><input type="checkbox" name="i"><input type="checkbox" name="u"><div class="font-preview-text" contenteditable>abc</div><p class="font-preview-missing" data-one="Not here: {}" data-many="None of these: {}"></p>
 <select name="--fp-weight"><option>300</option><option selected>400</option><option>600</option></select>
 <input type="range" name="--fp-size" min="12" max="96" value="32"><input type="range" name="--fp-spacing" min="-10" max="50" value="0"><input type="range" name="--fp-line" min="80" max="250" value="130">
 <div><button data-fp-copy data-done="Copied">Copy CSS</button></div><a class="font-preview-download" href="/pack" data-wait="Preparing">Download</a>
@@ -33,12 +35,20 @@ const server = skip ? null : Bun.serve({
   async fetch(req) {
     const { pathname, searchParams } = new URL(req.url);
     if (pathname === "/pack") {
-      asked.push(`${req.method} pack`);
-      return req.method === "HEAD" ? new Response(null, { status: unpacked-- > 0 ? 202 : 200 }) : new Response("zip", { headers: { "Content-Disposition": "attachment; filename=inter.zip" } });
+      asked.push("zip");
+      return new Response("zip", { headers: { "Content-Disposition": "attachment; filename=inter.zip" } });
+    }
+    if (pathname.endsWith("/packed")) {
+      asked.push("packed?");
+      return new Response(null, { status: unpacked-- > 0 ? 202 : 200 });
+    }
+    if (pathname.endsWith("/coverage")) {
+      asked.push("coverage");
+      return Response.json([[0x20, 0x7e], [0x306, 0x306]]);
     }
     if (pathname.endsWith("/letters")) {
       asked.push(`letters ${searchParams.get("font")} ${searchParams.get("lang")}`);
-      return broken-- > 0 ? new Response("down", { status: 503 }) : new Response("<span>A</span>");
+      return broken-- > 0 ? new Response("down", { status: 503 }) : new Response('<div class="font-preview-letters"><span>A</span></div>');
     }
     if (pathname === "/card") return new Response(CARD, { headers: { "Content-Type": "text/html; charset=utf-8" } });
     if (!pathname.startsWith("/api/")) return new Response(PAGE, { headers: { "Content-Type": "text/html; charset=utf-8" } });
@@ -113,6 +123,26 @@ test("the card gives its look as CSS, with a weight the font has", { skip }, asy
   assert.match(styled, /font-style: italic;[^]*text-decoration: underline;/);
 });
 
+test("a variable font's CSS has the exact weight and lean", { skip }, async () => {
+  await view.navigate(new URL("/card", server.url).href);
+  const css = await run(`const card = document.querySelector(".font-preview");
+    card.dataset.axis = "slnt";
+    for (const old of card.querySelectorAll("select, [name=b], [name=i]")) old.remove();
+    for (const [name, value] of [["--fp-weight", 637], ["--fp-slant", 7]]) {
+      const input = Object.assign(document.createElement("input"), { type: "range", name, min: 0, max: 1000, value });
+      card.append(input);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    let text;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value) => { text = value; } } });
+    document.querySelector("[data-fp-copy]").click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return text;`);
+  assert.match(css, /css\/inter:vf@latest\/slnt\.css/);
+  assert.match(css, /font-family: "Inter Variable", sans-serif;/);
+  assert.match(css, /font-style: oblique 7deg;\n {2}font-weight: 637;/);
+});
+
 test("without a clipboard the CSS shows, selected and once", { skip }, async () => {
   await view.navigate(new URL("/card", server.url).href);
   await run('Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); document.querySelector("[data-fp-copy]").click();');
@@ -128,6 +158,7 @@ test("the card's own text, its parts and its download", { skip }, async () => {
   await view.navigate(new URL("/card", server.url).href);
   await run('const box = document.querySelector(".font-preview-text"); box.textContent = "xyz"; box.dispatchEvent(new Event("input", { bubbles: true }));');
   await see('document.querySelector(".font-preview-sample").textContent === "xyz"');
+  for (let end = Date.now() + 2000; Date.now() < end && !asked.includes("coverage");) await Bun.sleep(20);
   const toggle = () => run('const part = document.querySelector("details"); part.open = !part.open;');
   const held = (text) => see(`document.querySelector("details div").textContent === "${text}"`);
   await toggle();
@@ -135,11 +166,27 @@ test("the card's own text, its parts and its download", { skip }, async () => {
   await toggle();
   await toggle();
   await held("A");
+  assert.match(await run('return getComputedStyle(document.querySelector(".font-preview-letters span")).fontFamily;'), /^"?fp-letters/);
   await toggle();
   await toggle();
   await run('document.querySelector(".font-preview-download").click(); document.querySelector(".font-preview-download").click();');
   await see('document.querySelector(".font-preview-download").textContent === "Preparing"');
   await see('document.querySelector(".font-preview-download").textContent === "Download"');
-  for (const end = Date.now() + 2000; Date.now() < end && !asked.includes("GET pack");) await Bun.sleep(20);
-  assert.deepEqual(asked, ["letters inter en", "letters inter en", "HEAD pack", "HEAD pack", "GET pack"]);
+  for (const end = Date.now() + 2000; Date.now() < end && !asked.includes("zip");) await Bun.sleep(20);
+  assert.deepEqual(asked, ["coverage", "letters inter en", "letters inter en", "packed?", "packed?", "zip"]);
+});
+
+test("letters the font lacks are named under the text", { skip }, async () => {
+  asked = [];
+  await view.navigate(new URL("/card", server.url).href);
+  const type = (text) => run(`const box = document.querySelector(".font-preview-text"); box.textContent = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true }));`);
+  const says = (text) => see(`document.querySelector(".font-preview-missing").textContent === ${JSON.stringify(text)}`);
+  await type("abc \u015f");
+  await says("Not here: \u015f");
+  await type("\u015f \u4e00 \u015f $& \u015f");
+  await says("None of these: \u015f \u4e00");
+  // The browser puts this one together from g and the breve, both in the font.
+  await type("\u011f a\ufe0f\n");
+  await says("");
+  assert.deepEqual(asked, ["coverage"], "asked once");
 });
