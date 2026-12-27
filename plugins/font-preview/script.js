@@ -52,20 +52,6 @@ const cssOf = (card) => {
   ].filter((line) => typeof line === "string").join("\n");
 };
 
-const copy = async (text) => {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    // Without https a page has no clipboard, only this.
-    const area = document.createElement("textarea");
-    area.value = text;
-    document.body.append(area);
-    area.select();
-    document.execCommand("copy");
-    area.remove();
-  }
-};
-
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Another label for as long as the work takes. */
@@ -74,6 +60,29 @@ const relabel = async (target, label, work) => {
   target.textContent = label;
   await work;
   target.textContent = textContent;
+};
+
+/** Copies the CSS. A page without https has no clipboard: there it shows, selected for the reader to copy. */
+const copyCss = async (button) => {
+  const card = button.closest(".font-preview");
+  const css = cssOf(card);
+  try {
+    await navigator.clipboard.writeText(css);
+  } catch {
+    let area = card.querySelector(".font-preview-css");
+    if (!area) {
+      area = document.createElement("textarea");
+      area.className = "font-preview-css";
+      area.readOnly = true;
+      area.rows = 10;
+      area.ariaLabel = "CSS";
+      button.parentElement.after(area);
+    }
+    area.value = css;
+    area.select();
+    return;
+  }
+  await relabel(button, button.dataset.done, pause(1500));
 };
 
 /** Fontsource packs a font when it is first asked for: until then its answer is 202 and no file. */
@@ -128,7 +137,7 @@ document.addEventListener("click", (event) => {
   const copier = target.closest?.("[data-fp-copy]");
   if (copier && !copier.dataset.busy) {
     copier.dataset.busy = "1";
-    copy(cssOf(copier.closest(".font-preview"))).then(() => relabel(copier, copier.dataset.done, pause(1500))).finally(() => delete copier.dataset.busy).catch(offline);
+    copyCss(copier).finally(() => delete copier.dataset.busy).catch(offline);
   }
   const link = target.closest?.(".font-preview-download");
   if (link) {

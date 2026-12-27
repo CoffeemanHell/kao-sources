@@ -219,6 +219,20 @@ input.font-preview-field {
     text-align: end;
 }
 
+.font-preview-css {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--fp-field);
+    color: var(--text-primary);
+    font: 0.8125rem/1.5 monospace;
+    resize: vertical;
+}
+
 .font-preview-more {
     border-top: 1px solid var(--border);
 }

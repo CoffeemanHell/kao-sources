@@ -18,7 +18,7 @@ const CARD = `<!doctype html><div class="font-preview" data-font="inter" data-la
 <input type="checkbox" name="b"><input type="checkbox" name="i"><input type="checkbox" name="u"><div class="font-preview-text" contenteditable>abc</div>
 <select name="--fp-weight"><option>300</option><option selected>400</option><option>600</option></select>
 <input type="range" name="--fp-size" min="12" max="96" value="32"><input type="range" name="--fp-spacing" min="-10" max="50" value="0"><input type="range" name="--fp-line" min="80" max="250" value="130">
-<button data-fp-copy data-done="Copied">Copy CSS</button><a class="font-preview-download" href="/pack" data-wait="Preparing">Download</a>
+<div><button data-fp-copy data-done="Copied">Copy CSS</button></div><a class="font-preview-download" href="/pack" data-wait="Preparing">Download</a>
 <div class="font-preview-weights"><div class="font-preview-sample">abc</div></div>
 <details data-fp-load="letters"><summary>Characters</summary><div></div></details></div><script>(() => { const __PLUGIN_ID__ = "ffont"; ${script} })();</script>`;
 
@@ -90,7 +90,6 @@ const see = async (code) => assert.ok(await run(`for (const end = Date.now() + 4
 test("the card gives its look as CSS, with a weight the font has", { skip }, async () => {
   asked = [];
   await view.navigate(new URL("/card", server.url).href);
-  // The clipboard of a page without https: the text goes through a selection.
   const copied = async (code = "") => run(`${code}
     let text;
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value) => { text = value; } } });
@@ -112,6 +111,15 @@ test("the card gives its look as CSS, with a weight the font has", { skip }, asy
   assert.match(styled, /inter@latest\/600-italic\.css/);
   assert.match(styled, /font-weight: 600;\n {2}letter-spacing: 0\.05em;/);
   assert.match(styled, /font-style: italic;[^]*text-decoration: underline;/);
+});
+
+test("without a clipboard the CSS shows, selected and once", { skip }, async () => {
+  await view.navigate(new URL("/card", server.url).href);
+  await run('Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); document.querySelector("[data-fp-copy]").click();');
+  await see('document.activeElement.matches("textarea.font-preview-css") && getSelection().toString().startsWith("@import url(")');
+  assert.equal(await run('return document.querySelector("[data-fp-copy]").textContent;'), "Copy CSS", "nothing was copied");
+  await run('document.querySelector("[name=u]").checked = true; document.querySelector("[data-fp-copy]").click();');
+  await see('document.querySelector(".font-preview-css").value.includes("underline") && document.querySelectorAll("textarea").length === 1');
 });
 
 test("the card's own text, its parts and its download", { skip }, async () => {
