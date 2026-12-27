@@ -1,4 +1,4 @@
-import { sameWords, similarity } from "../../core/match.ts";
+import { isQuestion, sameWords, similarity } from "../../core/match.ts";
 import type { Ctx, InitCtx, Query, Source, Tab } from "../../core/types.ts";
 import { optional } from "../../core/http.ts";
 import { BOOK_TIMEOUT_MS, debug, setupEnv } from "./env.ts";
@@ -6,7 +6,7 @@ import {
   BOOK_WEIGHTS, COVER, confidentMatch, fetchDescription, fetchInventaireCover, parseIsbn, search, type Doc,
 } from "./openlibrary.ts";
 import { bookLabel, renderCard, renderMore } from "./render.ts";
-import { NO_FACTS, NO_WORK, sourceBook, wikipediaSummary, workFacts, workSummary, type Work } from "./wikidata.ts";
+import { NO_FACTS, NO_WORK, sourceBook, titledBook, wikipediaSummary, workFacts, workSummary, type Work } from "./wikidata.ts";
 import { contentLanguage } from "../../core/locale.ts";
 
 export { confidentMatch, parseIsbn, parseKeywordTitle } from "./openlibrary.ts";
@@ -17,6 +17,7 @@ export { wikiLanguage } from "../../core/locale.ts";
 const MAX_RESULTS = 6;
 // The slot waits three seconds for the book beside a film.
 const NOVEL_MS = 2500;
+const MAX_TITLE_LENGTH = 80;
 
 type Found = { doc: Doc; html: string };
 type Extras = { work: Work; olDescription: string; editionCover: string };
@@ -65,15 +66,13 @@ async function lookup(query: string, ctx: Ctx, until: number, strict: boolean): 
   }
 }
 
-/** Book card for the novel a TMDB title is based on, or null. */
-async function novelOf(mediaType: string, tmdbId: string, ctx: Ctx): Promise<Found | null> {
-  const until = Date.now() + NOVEL_MS;
+/** Book card for a work found on Wikidata, or null. */
+async function cardOf(work: Promise<{ doc: Doc; qid: string } | null>, ctx: Ctx, until: number): Promise<Found | null> {
   try {
-    const source = await sourceBook(mediaType, tmdbId, ctx?.fetch);
+    const source = await work;
     if (!source) return null;
     const found = await extras(source.doc, ctx, until, { qid: source.qid });
-    const work = found.work.qid ? found.work : { ...found.work, qid: source.qid };
-    const html = await render(source.doc, { ...found, work }, ctx, until, null);
+    const html = await render(source.doc, { ...found, work: { ...found.work, qid: source.qid } }, ctx, until, null);
     return { doc: source.doc, html };
   } catch (error) {
     debug(error);
@@ -83,14 +82,22 @@ async function novelOf(mediaType: string, tmdbId: string, ctx: Ctx): Promise<Fou
 
 const toTab = ({ doc, html }: Found, score: number): Tab => ({ label: bookLabel(doc), html, score, ref: { type: "book", id: doc.key } });
 
+/** Whether a plain search can be a book's title; one word with a digit is a console or a game's ID ("ps2", "BLUS30464"). */
+const isTitle = (text: string) =>
+  text.length >= 3 && text.length <= MAX_TITLE_LENGTH && !text.startsWith("!") && !isQuestion(text) && !/^\S*\d\S*$/.test(text);
+
 export const books: Source = {
   id: "books",
   init: (ctx: InitCtx) => setupEnv(ctx),
   fallback: true,
-  wants: (q: Query) => q.isbn !== null || q.bookTitle !== null,
+  wants: (q: Query) => q.isbn !== null || q.bookTitle !== null || isTitle(q.raw.trim()),
   async tabs(q: Query, ctx: Ctx, _t?: unknown, ms = BOOK_TIMEOUT_MS) {
     // The search itself is not cut at `until`: there is no card without it, and a late one still makes a bare card.
     const until = Date.now() + ms;
+    if (q.isbn === null && q.bookTitle === null) {
+      const titled = await cardOf(titledBook(q.raw.trim(), ctx?.fetch), ctx, until);
+      return titled ? [toTab(titled, 1)] : [];
+    }
     // "The Jungle Book" is a title, not "the jungle" + book: the whole query wins when a book has exactly that name.
     const typed = q.raw.trim().toLocaleLowerCase("tr");
     const titleEndsInBook = typed.endsWith(" book") && typed.slice(0, -5).trimEnd() === q.bookTitle;
@@ -107,7 +114,7 @@ export const books: Source = {
   },
   async extend(top: Tab, ctx: Ctx) {
     if (top.ref?.type !== "movie" && top.ref?.type !== "tv") return null;
-    const found = await novelOf(top.ref.type, top.ref.id, ctx);
+    const found = await cardOf(sourceBook(top.ref.type, top.ref.id, ctx?.fetch), ctx, Date.now() + NOVEL_MS);
     return found ? toTab(found, top.score) : null;
   },
 };

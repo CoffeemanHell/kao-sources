@@ -12,7 +12,7 @@ import { MUSIC_SETTINGS, music } from "./sources/music/index.ts";
 import { tmdb } from "./sources/tmdb/index.ts";
 import { DEFAULT_MIN_VOTES } from "./sources/tmdb/state.ts";
 
-// Order breaks score ties, and an `extra` source joins the cards of those before it. Fallback sources run only when the others found nothing.
+// Order breaks score ties, and an `extra` source joins the cards of those before it. Fallback sources count only when the others found nothing.
 const SOURCES: Source[] = [tmdb, games, authors, music, books];
 /** The setting that turns each source's cards on or off. */
 const SOURCE_TOGGLES: Readonly<Record<string, string>> = Object.freeze({ tmdb: "showMovies", authors: "showBooks", books: "showBooks", games: "showGames", music: "showMusic" });
@@ -74,7 +74,7 @@ const besidePerson = (tabs: Tab[]): Tab[] => {
   });
 };
 
-/** Sorted tabs from every source that wants the query; fallback sources run only when the others found nothing. */
+/** Sorted tabs from every source that wants the query; fallback sources count only when the others found nothing. */
 const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const start = Date.now();
   const budgetMs = ctx?.nojs ? NOJS_BUDGET_MS : BUDGET_MS;
@@ -94,6 +94,8 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const asked = main.filter((s) => !s.extra?.(q)).map((source) => ({ source, found: collect([source], q, ctx, t, deadline) }));
   // A film or person card that is ready does not wait long for a slow Steam; the game is in the cache for the next search.
   const films = await asked.find(({ source }) => source === tmdb)?.found;
+  // A fallback is asked as soon as there is no film: after the slow sources too little time would be left for it.
+  const rest = films?.length ? [] : collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline, deadline - Date.now() - RENDER_MS);
   const enough = films?.length ? Math.max(0, start + EXTRA_WAIT_MS - Date.now()) : budgetMs;
   let tabs = (await Promise.all(asked.map(({ source, found }) => (source === games ? within(found, enough, []) : found)))).flat();
   for (const { source, brief, full } of extras) {
@@ -106,7 +108,7 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
     // Slow other sources can leave the full one time to finish: then it counts.
     tabs = tabs.concat(await within(full, 0, early));
   }
-  if (!tabs.length) tabs = await collect(wanting.filter((s) => s.fallback), q, ctx, t, deadline, deadline - Date.now() - RENDER_MS);
+  if (!tabs.length) tabs = await rest;
   // An actor or a writer with a few recordings needs no artist card beside theirs; a singer who acts keeps both.
   if (tabs.some((tab) => tab.ref?.type === "person" || tab.ref?.type === "author")) tabs = tabs.filter((tab) => !tab.noMusician);
   tabs = besidePerson(tabs);
@@ -133,7 +135,7 @@ export const slot = {
   supportsNojs: true,
   slotPositions: ["above-results", "at-a-glance", "above-sidebar", "below-sidebar"],
   description:
-    "Movie, TV, book, game and music cards: TMDB details with the source novel as a tab, book cards for ISBNs or \"X book\", a writer's life and books, artist and album cards from MusicBrainz (songs with \"music\" in the query), PC games from Steam or GOG and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known.",
+    "Movie, TV, book, game and music cards: TMDB details with the source novel as a tab, book cards for ISBNs, \"X book\" or a book's exact title, a writer's life and books, artist and album cards from MusicBrainz (songs with \"music\" in the query), PC games from Steam or GOG and console games (PS1-PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known.",
 
   settingsSchema: [
     {
@@ -204,7 +206,7 @@ export const slot = {
           "Hide movies and TV shows with fewer TMDB votes than this, so obscure titles that only share a name stay out. Words like \"movie\" or \"series\" in the query skip this check. Upcoming titles always show. 0 shows everything.",
       },
     ] as SettingField[]).map((field) => inCategory(field, "Movies & TV", "showMovies")),
-    categoryToggle("showBooks", "Show book cards", "Books", "Book cards for ISBNs and \"X book\" searches, the novel a film is based on, and a writer's life and books."),
+    categoryToggle("showBooks", "Show book cards", "Books", "Book cards for ISBNs, \"X book\" searches and exact titles, the novel a film is based on, and a writer's life and books."),
     categoryToggle("showGames", "Show game cards", "Games", "PC and console game cards."),
     ...GAME_SETTINGS.map((field) => inCategory(field, field.fieldset === "PC" ? "Games · PC" : "Games", "showGames")),
     categoryToggle("showMusic", "Show music cards", "Music", "Artist and album cards from MusicBrainz; songs with \"music\" or \"song\" in the query."),

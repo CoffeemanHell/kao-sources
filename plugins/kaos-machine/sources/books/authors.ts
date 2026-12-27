@@ -10,16 +10,10 @@ import { articleSummary, entities, fame, label, musicianBy, pagesOf, pageUrl, se
 import { env, setupEnv } from "./env.ts";
 import { API, COVER, searchDocs, type Doc } from "./openlibrary.ts";
 import { t } from "./render.ts";
-import { earliestYear, wdOptions } from "./wikidata.ts";
+import { anyOf, BOOKS, earliestYear, wdOptions } from "./wikidata.ts";
 
-const anyOf = (property: string, ids: string[]) => {
-  const terms = ids.map((id) => `${property}=${id}`);
-  return `haswbstatement:${terms.join("|")}`;
-};
 // Writer, novelist, poet, playwright, children's writer, essayist, short story, science fiction, author, non-fiction.
 const WRITERS = anyOf("P106", ["Q36180", "Q6625963", "Q49757", "Q214917", "Q4853732", "Q11774202", "Q15949613", "Q18844224", "Q482980", "Q15980158"]);
-// Literary work, written work, book, book series, novel series, novel, short stories, play, novella, graphic novel, poems, dramatic work.
-const BOOKS = anyOf("P31", ["Q7725634", "Q47461344", "Q571", "Q277759", "Q1667921", "Q8261", "Q1279564", "Q25379", "Q149537", "Q725377", "Q12106333", "Q116476516"]);
 
 /** With fewer books that have a Wikipedia page, someone is known for something else (Tom Hanks wrote one). */
 const MIN_KNOWN_BOOKS = 3;

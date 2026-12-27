@@ -1,7 +1,8 @@
 import { shorten, type Term } from "../../core/html.ts";
+import { sameWords, words } from "../../core/match.ts";
 import type { Fetch } from "../../core/types.ts";
 import {
-  articleSummary, claimIds, entities, isQid, pagesOf, searchItems, siteFilter, term, wikidata, wikisFor, type Claim, type Entity,
+  articleSummary, claimIds, entities, fame, isQid, pagesOf, searchItems, siteFilter, term, wikidata, wikisFor, type Claim, type Entity,
 } from "../../core/wikidata.ts";
 import { BOOK_TIMEOUT_MS, env } from "./env.ts";
 import { confidentMatch, searchDocs, type Doc } from "./openlibrary.ts";
@@ -11,6 +12,14 @@ export type Facts = { genres: Term[]; year: string; description: string };
 
 export const NO_WORK: Work = Object.freeze({ text: "", qid: "" });
 export const NO_FACTS: Facts = Object.freeze({ genres: [], year: "", description: "" });
+
+export const anyOf = (property: string, ids: string[]) => {
+  const terms = ids.map((id) => `${property}=${id}`);
+  return `haswbstatement:${terms.join("|")}`;
+};
+// Literary work, written work, book, book series, novel series, novel, short stories, play, novella, graphic novel, poems, dramatic work.
+export const BOOKS = anyOf("P31", ["Q7725634", "Q47461344", "Q571", "Q277759", "Q1667921", "Q8261", "Q1279564", "Q25379", "Q149537", "Q725377", "Q12106333", "Q116476516"]);
+
 const summaryOutcome = (w: Work) => (w.text || w.qid ? "hit" : "miss");
 
 /** Wikidata answers books slower than games: the book timeout, and the plugin's fetch when none is given. */
@@ -119,6 +128,24 @@ export async function sourceBook(mediaType: string, tmdbId: string, fetcher?: Fe
     return null;
   }, null);
 }
+
+/** Whether a search is exactly this work's title. A single word is mostly something else ("react"): Wikipedia's page of that name must be the book. */
+const isTitled = (work: Entity | undefined, typed: string) => {
+  const pages = Object.values(work?.sitelinks ?? {}).map((link) => link?.title);
+  const names = [...Object.values(work?.labels ?? {}), ...Object.values(work?.aliases ?? {}).flat()].map((name) => name?.value);
+  return (words(typed).length > 1 ? names : pages).some((name) => sameWords(name ?? "", typed));
+};
+
+/** The best known book of exactly this title, or null; one without a Wikipedia page does not count. */
+export const titledBook = (typed: string, fetcher?: Fetch): Promise<{ doc: Doc; qid: string } | null> =>
+  env.cached(`titled:${words(typed).join(" ")}`, async () => {
+    const ids = await searchItems(`${BOOKS} haswbstatement:P50 ${typed}`, 5, wdOptions(fetcher));
+    if (!ids.length) return null;
+    const items = await entities(ids, { props: "labels|aliases|claims|sitelinks" }, wdOptions(fetcher));
+    const [qid] = ids.filter((id) => fame(items[id]) > 0 && isTitled(items[id], typed)).toSorted((a, b) => fame(items[b]) - fame(items[a]));
+    const doc = qid ? await openLibraryDocOf(items[qid], fetcher) : null;
+    return doc && { doc, qid };
+  }, null);
 
 /**
  * Open Library doc of a Wikidata work: by its Open Library id (P648), else an exact English-title search.

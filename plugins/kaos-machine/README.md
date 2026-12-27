@@ -7,6 +7,7 @@ Movie, TV, book, game and music cards above the search results of [degoog](https
 | `inception`, `the silence of the lambs` | Movie or TV show, with the novel it is based on as a second tab |
 | `tom hanks movies`, `şener şen` | Person: biography and filmography |
 | `1984 book`, `9780451524935` | Book, by title or ISBN |
+| `I'm the King of the Castle` | Book, by its exact title when nothing else has a card |
 | `orhan pamuk` | Author: life and books |
 | `the witcher 3`, `mario kart wii`, `persona ps3` | PC or console game |
 | `BLUS30443`, `RMCE01` | Console game by its title ID, with emulator compatibility where it is known |
