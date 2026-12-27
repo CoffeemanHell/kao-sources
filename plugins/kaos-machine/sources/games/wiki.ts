@@ -1,5 +1,7 @@
 import { cached } from "./util/cache.ts";
 import { CONSOLES } from "./platforms.ts";
+import { pcMatchKey } from "./pc/steam.ts";
+import { nameWords } from "./util/url.ts";
 import { getJson, httpGet } from "../../core/http.ts";
 import { answered, articleSummary, entities as wikidataEntities, pagesOf, pageUrl, searchItems, siteFilter, wikisFor, type WikiPage } from "../../core/wikidata.ts";
 import { TTL, debug } from "./state.ts";
@@ -25,6 +27,21 @@ const withoutQualifier = (title: string) => {
 /** Letters and digits of any script, accents dropped: "大神!" and "大神" share a key, "Pokémon" is "pokemon". */
 const matchKey = (name: string) => name.normalize("NFKD").toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "");
 
+/**
+ * Whether a page is another game's: "Pac-Man Party" for "Pac-Man", or "Samurai Warriors" for "Samurai Warriors 2 - Empires".
+ * "Pokémon Sword and Shield" is the page of "Pokémon Sword" too.
+ */
+const isOtherGame = (page: string, title: string) => {
+  const [name, asked] = [withoutQualifier(page), withoutQualifier(title)];
+  const [pageKey, key] = [pcMatchKey(name), pcMatchKey(asked)];
+  if (pageKey === key) return false;
+  if (pageKey.includes(key)) {
+    return !(name.toLowerCase().startsWith(asked.toLowerCase()) && /^(?:,| and | & )/.test(name.slice(asked.length)));
+  }
+  const pageWords = new Set(nameWords(name));
+  return nameWords(asked).some((word) => /\p{N}/u.test(word) && !pageWords.has(word));
+};
+
 /** `onlyExact`: no near names; for a small game a near name is usually another game. */
 const searchWikipediaTitles = async (title: string, hint: string, fetcher: Fetch | null, onlyExact = false): Promise<string[]> => {
   const query = new URLSearchParams({
@@ -49,7 +66,7 @@ const searchWikipediaTitles = async (title: string, hint: string, fetcher: Fetch
   return titles
     .filter((candidate) => {
       const name = matchKey(withoutQualifier(candidate));
-      return !!name && !!key && (name.includes(key) || key.includes(name));
+      return !!name && !!key && (name.includes(key) || key.includes(name)) && !isOtherGame(candidate, title);
     })
     .slice(0, 3);
 };
@@ -103,8 +120,10 @@ const wikidataGameSummary = async (title: string, hint: string, fetcher: Fetch |
   const wikis = wikisFor(language);
   const entities = await wikidataEntities(ids, { props: "sitelinks", sitefilter: siteFilter(wikis) }, { fetcher });
   // The best-ranked game that has a page in some wanted language decides; no mixing of games.
-  const named = ({ page }: WikiPage) => !onlyExact || [page.toLowerCase(), withoutQualifier(page.toLowerCase())].includes(title.toLowerCase());
-  const pages = ids.map((qid) => pagesOf(entities[qid], wikis)).find((found) => found.some(named)) ?? [];
+  const isExact = ({ page }: WikiPage) => [page.toLowerCase(), withoutQualifier(page.toLowerCase())].includes(title.toLowerCase());
+  // The English page comes last, and its name is the one nearest to the lists' names.
+  const isNear = (found: WikiPage[]) => found.length > 0 && !isOtherGame(found.at(-1)!.page, title);
+  const pages = ids.map((qid) => pagesOf(entities[qid], wikis)).find((found) => found.some(isExact) || (!onlyExact && isNear(found))) ?? [];
   for (const { wiki, page } of pages) {
     const summary = await getWikipediaSummary(page, fetcher, wiki);
     if (summary) return summary;

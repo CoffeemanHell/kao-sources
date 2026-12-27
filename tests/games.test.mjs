@@ -19,6 +19,7 @@ const _internals = {
   ...(await at("consoles/ps2.ts")),
   ...(await at("consoles/ps4.ts")),
   ...(await at("consoles/common.ts")),
+  ...(await at("consoles/index.ts")),
   ...(await at("util/remote-db.ts")),
   ...(await at("pc/steam.ts")),
   ...(await at("pc/proton.ts")),
@@ -1353,7 +1354,7 @@ test("a Steam miss falls back to an exact GOG match", async () => {
 
 test("a GOG card shows the game's Wikipedia summary, found on the PC platforms", async () => {
   // Wikidata lists old GOG games on MS-DOS (Q170434), not on "personal computer".
-  await setup({ wikidataSitelinks: { enwiki: "Skate 3" }, wikidataPlatform: "Q170434" });
+  await setup({ wikidataSitelinks: { enwiki: "Fallout 2" }, wikidataPlatform: "Q170434" });
   const { html } = await run("fallout 2");
   assert.equal(nameOf(html), "Fallout 2");
   assert.match(html, /Skate 3 is a skateboarding video game\./);
@@ -1809,6 +1810,38 @@ test("a Wikipedia list page is never taken for the game", async () => {
     summaries: { List_of_roguelikes: { extract: "This is a list of roguelike video games.", wikibase_item: "Q379504" } },
   });
   assert.equal(await _internals.fetchWikiSummary("Tangledeep", fetcher, "PC"), null);
+});
+
+test("another game whose name holds this one's is never taken for it", async () => {
+  // The page Wikidata's search and Wikipedia's search both give, and whether it is the game's.
+  const pageFor = async (title, page) => {
+    await _internals.clearCaches();
+    const srsearch = `haswbstatement:P31=Q7889 haswbstatement:P400=Q8079 ${title}`;
+    const summary = { extract: `${page} is a video game.`, wikibase_item: "Q1" };
+    const summaries = { [encodeURIComponent(page.replaceAll(" ", "_"))]: summary, [page.replaceAll(" ", "_")]: summary };
+    const viaWikidata = wikidataStub({ Q1: { sitelinks: { enwiki: page } } }, { searchHits: { [srsearch]: ["Q1"] }, summaries });
+    const found = Boolean(await _internals.fetchWikiSummary(title, viaWikidata, "Wii"));
+    await _internals.clearCaches();
+    assert.equal(Boolean(await _internals.fetchWikiSummary(title, wikidataStub({}, { summaries }), "Wii")), found, `${title}: both searches agree`);
+    return found;
+  };
+  assert.equal(await pageFor("Pac-Man", "Pac-Man Party"), false);
+  assert.equal(await pageFor("Kung Fu", "Kung Fu Panda (video game)"), false);
+  assert.equal(await pageFor("Samurai Warriors 2 - Empires", "Samurai Warriors"), false, "the number is part of the name");
+  assert.equal(await pageFor("Pac-Man", "Pac-Man (video game)"), true);
+  assert.equal(await pageFor("Last Guy", "The Last Guy"), true);
+  assert.equal(await pageFor("Art Style: precipice", "Precipice (video game)"), true);
+  assert.equal(await pageFor("Pokémon Sword", "Pokémon Sword and Shield"), true, "one page for two games");
+  assert.equal(await pageFor("007: From Russia with Love", "From Russia with Love (video game)"), true, "the licence's number is not the game's");
+});
+
+test("a console game is found by its exact name without \"The\", however many names hold it", async () => {
+  await _internals.clearCaches();
+  const others = Array.from({ length: 12 }, (_, i) => `BLUS5000${String(i).padStart(2, "0")} = Last Guy Standing ${i}`.replace("BLUS5000", "BLUS500"));
+  const list = `TITLES = https://www.gametdb.com (type: PS3 language: EN version: 1)\n${others.join("\n")}\nNPUA80068 = The Last Guy\n`;
+  const rows = await _internals.searchTitles("ps3", "lastguy", async () => new Response(list));
+  assert.equal(rows.length, 8);
+  assert.deepEqual(rows.slice(0, 3).map((row) => row.name), ["The Last Guy", "Last Guy Standing 0", "Last Guy Standing 1"], "the exact name, then names that start with it, by name");
 });
 
 test("infobox credits: many unclosed links do not stall the parser", () => {

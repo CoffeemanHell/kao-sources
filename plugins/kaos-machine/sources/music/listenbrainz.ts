@@ -8,7 +8,7 @@ const API = "https://api.listenbrainz.org/1/popularity";
 const TOP = 5;
 
 type Kind = "artist" | "release_group" | "recording";
-type TopRecording = { mbid: string; title: string; listens: number };
+type TopRecording = { mbid: string; title: string };
 
 const keyOf = (kind: Kind, mbid: string) => `lb:${kind}:${mbid}`;
 
@@ -60,7 +60,7 @@ export const topRecordings = async (artistMbid: string, fetcher?: Fetch): Promis
     const headers: Record<string, string> = token ? { Authorization: `Token ${token}` } : {};
     const rows = await getJson(`${API}/top-recordings-for-artist/${encodeURIComponent(artistMbid)}`, { fetcher, headers, maxBytes: MAX_TOP_BYTES });
     return ((rows ?? []) as any[]).slice(0, TOP).map((row): TopRecording => ({
-      mbid: String(row?.recording_mbid ?? ""), title: String(row?.recording_name ?? ""), listens: Number(row?.total_listen_count) || 0,
+      mbid: String(row?.recording_mbid ?? ""), title: String(row?.recording_name ?? ""),
     }));
   }, TTL.popularity)) ?? [];
 };

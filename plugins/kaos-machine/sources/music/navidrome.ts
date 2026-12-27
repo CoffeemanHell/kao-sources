@@ -8,7 +8,7 @@ import { state, TTL } from "./state.ts";
 
 export type NdArtist = { id: string; name: string; mbid: string; genres: string[]; coverArt: string };
 export type NdAlbum = {
-  id: string; title: string; artist: string; mbid: string; year: string; genres: string[]; songCount: number; coverArt: string;
+  id: string; title: string; artist: string; mbid: string; year: string; genres: string[]; coverArt: string;
 };
 export type NdSong = {
   id: string; title: string; artist: string; album: string; mbid: string; year: string; durationS: number; genres: string[]; coverArt: string;
@@ -74,7 +74,7 @@ export const ndSearch = async (query: string, kind: "plain" | "track", fetcher?:
       })),
       albums: (found.album ?? []).map((a: any): NdAlbum => ({
         id: str(a.id), title: str(a.name ?? a.title), artist: str(a.artist), mbid: str(a.musicBrainzId), year: str(a.year || ""),
-        genres: genresOf(a), songCount: Number(a.songCount) || 0, coverArt: str(a.coverArt),
+        genres: genresOf(a), coverArt: str(a.coverArt),
       })),
       songs: (found.song ?? []).map((s: any): NdSong => ({
         id: str(s.id), title: str(s.title), artist: str(s.artist), album: str(s.album), mbid: str(s.musicBrainzId),
