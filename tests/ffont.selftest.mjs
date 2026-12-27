@@ -1,9 +1,9 @@
 // Run: bun run test:live  (Fontsource's list, one font and one file, and Google Fonts' tags)
 import assert from "node:assert/strict";
-import { command, routes } from "../plugins/ffont/index.ts";
+import { command, routes, slot } from "../plugins/ffont/index.ts";
 import { KINDS } from "../plugins/ffont/kinds.ts";
 
-command.init({
+slot.init({
   routeUrl: (path) => `/api/plugin/ffont/${path}`,
   fetch,
   useCache: () => new Map(),
