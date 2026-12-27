@@ -58,6 +58,8 @@ let plugin: { fetch: Fetch; cache: Cache; fileUrl: string } | null = null;
 
 /** Whether the card is on. Its switch is the plugin's only one. */
 let on = false;
+/** Whether degoog is making the list for its settings. */
+let forSettings = false;
 
 const init = (ctx: InitCtx) => {
   plugin = {
@@ -452,9 +454,19 @@ export const command = {
   aliases: ["fonts"],
   supportsNojs: true,
   init,
-  // Keeps the command out of the settings, where it would be a second ffont. It runs all the same, but !help leaves it out too.
-  hideWhenUnconfigured: true,
-  isConfigured: () => Promise.resolve(false),
+
+  // Hidden in the settings, where it would be a second ffont, but not in !help. degoog asks isConfigured for both lists;
+  // only for the settings it reads this mark, right before it asks.
+  get hideWhenUnconfigured() {
+    forSettings = true;
+    return true;
+  },
+
+  isConfigured() {
+    const listed = on && !forSettings;
+    forSettings = false;
+    return Promise.resolve(listed);
+  },
 
   async execute(args: string, { locale = "", nojs, page = 1 }: RunCtx = {}) {
     const lang = langOf(locale);

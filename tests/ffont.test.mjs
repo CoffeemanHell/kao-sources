@@ -463,14 +463,24 @@ test("!font and the page say it when the lists cannot be had", async () => {
   });
 });
 
-test("one row in the settings: the command is not listed, and goes off and on with the card", async () => {
+/** Where degoog lists a command. It asks as degoog does: at the same time, and only the settings look at the mark first. */
+const listedIn = async (command) => {
+  const inHelp = async () => (command.isConfigured ? await command.isConfigured() : true);
+  const inSettings = async () => !(command.hideWhenUnconfigured === true && !(command.isConfigured ? await command.isConfigured() : true));
+  const [before, settings, help, again, after] = await Promise.all([inHelp(), inSettings(), inHelp(), inSettings(), inHelp()]);
+  assert.deepEqual([before, after, again], [help, help, settings], "each time the same");
+  return { settings, help };
+};
+
+test("one row in the settings: the command is in the help only, and goes off and on with the card", async () => {
   const { mod, bang } = await started();
-  assert.ok(mod.command.hideWhenUnconfigured && !(await mod.command.isConfigured()), "degoog lists it otherwise");
+  assert.deepEqual(await listedIn(mod.command), { settings: false, help: true });
   assert.match(mod.slot.description, /!font/);
   assert.equal(names(await bang("pixel")).length, 12);
   mod.slot.configure({ disabled: "true" });
   assert.match(await bang("pixel"), /turned off/);
   assert.match(await bang("inter", "tr"), /kapalı/);
+  assert.deepEqual(await listedIn(mod.command), { settings: false, help: false }, "degoog's help leaves out what is off");
   mod.slot.configure({ disabled: "false", priority: "29" });
   assert.equal(names(await bang("pixel")).length, 12);
   mod.slot.configure({ priority: "29" });
