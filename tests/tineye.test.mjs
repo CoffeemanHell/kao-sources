@@ -40,7 +40,8 @@ test("the picture is uploaded unchanged and a match becomes a result", async () 
   const { method, headers, body } = calls[0].init;
   const sent = (await new Request("https://tineye.com", { method, headers, body }).formData()).get("image");
   assert.deepEqual(new Uint8Array(await sent.arrayBuffer()), image.bytes);
-  assert.equal(sent.type, "image/jpeg");
+  // Read from the body itself: in CI, on Bun 1.4.5, the parsed file's type was empty.
+  assert.ok(Buffer.from(body).includes("\r\nContent-Type: image/jpeg\r\n"));
   assert.deepEqual(totals, [15]);
   assert.deepEqual(results, [{
     title: "example.com", url: "https://example.com/page", snippet: "548×342 · PNG · 2011-02-06", source: "TinEye",
