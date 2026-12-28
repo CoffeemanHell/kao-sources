@@ -40,7 +40,7 @@ export default {
     },
   ],
 
-  async executeSearch(_query: string, page = 1, _timeFilter: unknown, context: EngineContext) {
+  async executeSearch(_query: string, page: number, _timeFilter: unknown, context: EngineContext) {
     const { image } = context;
     if (!image) return [];
 
