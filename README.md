@@ -7,6 +7,7 @@ A [degoog](https://degoog-org.github.io/docs/index.html) Store repository.
 | [kaos-Machine](plugins/kaos-machine/README.md) | Movie, TV, book, game and music cards in one slot: TMDB with the source novel as a tab, books for ISBNs, queries like `1984 book` and exact titles, PC games from Steam (GOG for the rest) and console games (PS1–PS4, GameCube, Wii, Wii U, DS, 3DS, Switch) with emulator compatibility where it is known; artists and albums, and songs with lyrics for queries like `music creep` |
 | [ToS;DR-Badges](plugins/ToS;DR-Badges/README.md) | A site's [ToS;DR](https://tosdr.org/en) grade next to its search results; click the badge for the most important points of its terms |
 | [ffont](plugins/ffont/README.md) | `inter font` shows the font with your own text; `!font` lists fonts by kind, such as pixel, western or handwritten |
+| [TinEye](engines/tineye/README.md) | Search with a picture on the Images tab: finds the pages that use it, also when it was resized, cropped or edited |
 | [kaosearch](themes/kaosearch) | kaosearch name and logo on the home and results pages; click the home logo three times for a kaomoji (kept for 12 hours) |
 
 kaos-Machine replaces the former Open Library, EmuCompat and local TMDb (forked from fccview's official extension) extensions.
@@ -19,7 +20,7 @@ In degoog open Settings, then Store, then Add, and paste this repository's clone
 ## Develop
 
 ```bash
-bun run test         # all plugins, fake fetch, no network
+bun run test         # everything, fake fetch, no network
 bun run test:live    # calls the real APIs
 ```
 
