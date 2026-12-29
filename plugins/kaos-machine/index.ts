@@ -115,8 +115,11 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   tabs = besidePerson(tabs);
   // "red dragon" is the film, not "Wargame: Red Dragon"; "world at war" has no film and keeps its game.
   if (tabs.some((tab) => tab.namesake)) tabs = tabs.filter((tab) => !tab.otherName);
-  const sorted = tabs.toSorted((a, b) => b.score - a.score);
-  if (!sorted.length) return [];
+  return tabs.length ? arrange(tabs.toSorted((a, b) => b.score - a.score), q, ctx, deadline) : [];
+};
+
+/** The cards as they are shown: the best known kind first, with what the sources add beside the first card. */
+const arrange = async (sorted: Tab[], q: Query, ctx: Ctx, deadline: number): Promise<Tab[]> => {
   const [top] = sorted;
   // Whatever is not finished when the budget runs out is dropped.
   const left = Math.max(0, deadline - Date.now());
@@ -131,7 +134,7 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
 
 /** What the sources add beside the first card (a film's novel). */
 const extrasOf = async (top: Tab, ctx: Ctx): Promise<Tab[]> =>
-  (await Promise.all(active.map((s) => s.extend?.(top, ctx) ?? null))).filter((tab) => tab !== null);
+  (await Promise.all(active.flatMap((s) => (s.extend ? [s.extend(top, ctx)] : [])))).filter((tab) => tab !== null);
 
 export const slot = {
   isClientExposed: false,
