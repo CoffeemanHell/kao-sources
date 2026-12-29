@@ -85,7 +85,7 @@ export const games: Source = {
     try {
       const { tabs: found, byId } = await withTimeout(findTabs(q.raw, context ?? {}), CARD_TIMEOUT_MS);
       // Ids rank first; name tabs keep their own order just under an exact movie match.
-      return found.map((tab, rank) => ({ label: tab.label, html: tab.panel, score: byId ? 1 : 0.99 - rank / 100, otherName: tab.otherName }));
+      return found.map((tab, rank) => ({ label: tab.label, html: tab.panel, score: byId ? 1 : 0.99 - rank / 100, ref: { type: "game", id: tab.qid ?? "" }, otherName: tab.otherName }));
     } catch (error) {
       debug(`game search failed for "${q.raw}":`, error);
       return [];

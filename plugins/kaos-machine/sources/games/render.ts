@@ -24,7 +24,8 @@ const EXTERNAL_ICON =
 
 export const t = translator(I18N_NAMESPACE);
 
-export type GameTab = { label: string; panel: string; otherName?: boolean };
+/** `qid`: the game's Wikidata item, when it is known. */
+export type GameTab = { label: string; panel: string; qid?: string | null; otherName?: boolean };
 
 /** When a search must be done: the slot's card deadline, less a margin for rendering. */
 export const searchDeadline = () => Date.now() + CARD_TIMEOUT_MS - 500;
@@ -213,17 +214,17 @@ const renderHintedResults = async (platform: Console, rows: Row[], { title, key 
     picked.map(async (group): Promise<GameTab | null> => {
       const best = bestRow(group);
       const tab = await withTimeout(renderTarget({ platform, id: best.id }, fetcher, context, { until }), CARD_TIMEOUT_MS).catch(() => null);
-      return tab?.panel ? { label: `${editionless(best.name)} (${CONSOLES[platform].name})`, panel: tab.panel } : null;
+      return tab?.panel ? { ...tab, label: `${editionless(best.name)} (${CONSOLES[platform].name})` } : null;
     }),
   );
   return tabs.filter((tab): tab is GameTab => tab !== null);
 };
 
-const renderPsResult = async (platform: Console, rows: Row[], fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []) => {
+const renderPsResult = async (platform: Console, rows: Row[], fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []): Promise<GameTab | null> => {
   const topName = normalizeName(rows[0].name);
   const best = bestRow(rows.filter((row) => normalizeName(row.name) === topName));
   const tab = await withTimeout(renderTarget({ platform, id: best.id }, fetcher, context, { until, alsoOn }), CARD_TIMEOUT_MS).catch(() => null);
-  return tab?.panel ?? "";
+  return tab?.panel ? { ...tab, label: `${rows[0].name} (${CONSOLES[platform].name})` } : null;
 };
 
 /** Store logos from Simple Icons (CC0, simpleicons.org); drawn in the text colour. */
@@ -313,8 +314,10 @@ const pcLabel = (title: string, year: string) => (year ? `${title} (PC, ${year})
 const renderPcCard = async (game: PcGame, fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []) => {
   const steamUrl = `https://store.steampowered.com/app/${game.appid}/`;
   const language = contentLanguage(context?.locale);
-  const factsTask = optional(steamGameQid(game.appid, fetcher), until).then((qid) => pcFactsOf(qid, fetcher, language, until));
-  const [artwork, proton, gog, engines, { facts, credits, itch }] = await Promise.all([
+  const qidTask = optional(steamGameQid(game.appid, fetcher), until);
+  const factsTask = qidTask.then((qid) => pcFactsOf(qid, fetcher, language, until));
+  const [qid, artwork, proton, gog, engines, { facts, credits, itch }] = await Promise.all([
+    qidTask,
     state.settings.showCover ? optional(resolveSteamArtwork(game.appid, fetcher), until) : null,
     state.settings.showDetails && !game.platforms.linux ? optional(protonTier(game.appid, fetcher), until) : null,
     optional(gogUrl(game.name, fetcher), until),
@@ -326,7 +329,7 @@ const renderPcCard = async (game: PcGame, fetcher: Fetch | null, context: Ctx | 
     }),
   ]);
 
-  return pcCard({
+  const panel = pcCard({
     title: game.name,
     cover: artwork?.url,
     year: game.year,
@@ -337,20 +340,21 @@ const renderPcCard = async (game: PcGame, fetcher: Fetch | null, context: Ctx | 
     links: storeLink(steamUrl, "steam") + storeLink(gog, "gog") + storeLink(itch, "itch"),
     facts, credits, alsoOn, context,
   });
+  return { panel, qid };
 };
 
 /** Steam's games; `alsoOn` goes on the one that is the searched game itself. */
 const pcTabs = async (games: PcGame[], fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: { key: string; platforms: Console[] }): Promise<GameTab[]> => {
-  const panels = await Promise.all(
+  const cards = await Promise.all(
     games.map((game) =>
       withTimeout(renderPcCard(game, fetcher, context, until, pcMatchKey(game.matchedName) === alsoOn.key ? alsoOn.platforms : []), CARD_TIMEOUT_MS).catch((error) => {
         debug(`could not render PC game ${game.appid}:`, error);
-        return "";
+        return { panel: "", qid: null };
       }),
     ),
   );
   return games
-    .map((game, i) => ({ label: pcLabel(game.name, game.year), panel: panels[i], otherName: isSubtitleOf(alsoOn.key, game.matchedName) }))
+    .map((game, i) => ({ label: pcLabel(game.name, game.year), ...cards[i], otherName: isSubtitleOf(alsoOn.key, game.matchedName) }))
     .filter((tab) => tab.panel);
 };
 
@@ -366,7 +370,7 @@ const renderGog = async (game: GogGame, fetcher: Fetch | null, context: Ctx | un
   const { wiki, facts } = await wikiAndFacts(game.title, fetcher, context, until);
   const [credits, itch] = await Promise.all([creditsOf(game, facts, fetcher, until), itchLinkOf(game.title, game, facts, fetcher, until)]);
   const links = storeLink(game.url, "gog") + storeLink(itch, "itch");
-  return { label: pcLabel(game.title, game.year), panel: pcCard({ ...game, text: wiki?.extract ?? "", links, wiki, facts, credits, alsoOn, context }) };
+  return { label: pcLabel(game.title, game.year), qid: wiki?.qid, panel: pcCard({ ...game, text: wiki?.extract ?? "", links, wiki, facts, credits, alsoOn, context }) };
 };
 
 /** A game sold only on itch.io; its page is its store page. */
@@ -375,6 +379,7 @@ const renderItch = async (game: ItchGame, fetcher: Fetch | null, context: Ctx | 
   const credits = await creditsOf({ developers: [game.author] }, facts, fetcher, until);
   return {
     label: `${game.title} (itch.io)`,
+    qid: wiki?.qid,
     panel: pcCard({
       title: game.title, cover: game.cover, url: game.url, year: "", genres: [game.genre], text: wiki?.extract || game.text,
       lines: game.platforms.length ? [line("platforms", esc(game.platforms.join(", ")))] : [],
@@ -457,7 +462,7 @@ const renderTarget = async (
     const emuWiki = named?.page ?? emuWikiPage;
 
     const coverUrl = signed(artwork?.url, context);
-    return { label: `${game.name} (${CONSOLES[game.platform].name})`, panel: renderCard(game, { wiki, facts, credits, emuWiki, coverUrl, region, alsoOn }) };
+    return { label: `${game.name} (${CONSOLES[game.platform].name})`, qid: wiki?.qid, panel: renderCard(game, { wiki, facts, credits, emuWiki, coverUrl, region, alsoOn }) };
   } catch (error) {
     debug(`could not render ${id}:`, error);
     return null;
@@ -535,8 +540,7 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
       same.map(async (platform): Promise<GameTab | null> => {
         const rows = found.find((search) => search.platform === platform)?.rows ?? [];
         const others = same.filter((other) => other !== platform);
-        const panel = await renderPsResult(platform, rows, fetcher, context, until, others).catch(() => "");
-        return panel ? { label: `${rows[0].name} (${CONSOLES[platform].name})`, panel } : null;
+        return renderPsResult(platform, rows, fetcher, context, until, others).catch(() => null);
       }),
     );
     const lead = tabs.findLast((tab): tab is GameTab => tab !== null);
@@ -555,8 +559,8 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
         if (!rows.length || same.includes(platform)) return [];
         if (list) return renderHintedResults(platform, rows, { title, key }, fetcher, context, until);
         // A hinted search of one exact name: that console's card, alone.
-        const panel = await renderPsResult(platform, rows, fetcher, context, until).catch(() => "");
-        return panel ? [{ label: `${rows[0].name} (${CONSOLES[platform].name})`, panel }] : [];
+        const tab = await renderPsResult(platform, rows, fetcher, context, until).catch(() => null);
+        return tab ? [tab] : [];
       }),
     ).then((tabs) => tabs.flat()),
     pcHasIt ? [] : consolePanel(),
