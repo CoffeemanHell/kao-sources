@@ -43,10 +43,10 @@ const fameByKind = (name: string, tabs: Tab[], fetcher?: Fetch): Promise<Record<
     const id = tab.ref?.id ?? "";
     const property = PROPERTY[tab.ref?.type ?? ""] ?? "";
     // An id goes into a search: only what an id can be ("nd:…" is Navidrome's own).
-    return isQid(id) || (property && /^[\w-]+$/.test(id)) ? [{ kind: kindOf(tab), property, id }] : [];
+    return isQid(id) || (property && /^[\w-]+$/.test(id)) ? [{ kind: kindOf(tab), property, id, key: `${property}=${id}` }] : [];
   });
-  const statements = cards.filter((card) => card.property).map((card) => `${card.property}=${card.id}`);
-  return cached(`${name.toLowerCase()}|${cards.map((card) => `${card.property}=${card.id}`).join()}`, async () => {
+  const statements = cards.filter((card) => card.property).map((card) => card.key);
+  return cached([name.toLowerCase(), ...cards.map((card) => card.key)].join("|"), async () => {
     const options = { fetcher: fetcher ?? initFetch, timeoutMs: TIMEOUT_MS };
     const found = statements.length ? await searchItems(`haswbstatement:${statements.join("|")}`, 20, options) : [];
     const ids = [...new Set([...cards.map((card) => card.id).filter(isQid), ...found])];
