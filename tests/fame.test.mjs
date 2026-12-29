@@ -1,6 +1,7 @@
 // Run: bun run test  (fake fetch, no network)
 import assert from "node:assert/strict";
 import test from "node:test";
+import { byFame, setupFame } from "../plugins/kaos-machine/core/fame.ts";
 import { slot } from "../plugins/kaos-machine/index.ts";
 import { books } from "../plugins/kaos-machine/sources/books/index.ts";
 import { games } from "../plugins/kaos-machine/sources/games/index.ts";
@@ -20,6 +21,17 @@ const item = (name, wikis, ids = {}) => ({
 });
 const GAME = { P400: { id: "Q1406" } };
 const card = (type, id, label, score = 1) => ({ label, html: `[${label}]`, score, ref: { type, id } });
+
+/** Wikidata with these items. */
+const wikidataWith = (items) => async (url) => {
+  const p = new URL(url).searchParams;
+  if (p.get("list") === "search") {
+    const ids = p.get("srsearch").replace("haswbstatement:", "").split("|");
+    const found = Object.keys(items).filter((q) => ids.some((id) => items[q].claims[id.split("=")[0]]?.[0].mainsnak.datavalue.value === id.split("=")[1]));
+    return json({ query: { search: found.map((title) => ({ title })) } });
+  }
+  return json({ entities: Object.fromEntries(p.get("ids").split("|").map((q) => [q, items[q]])) });
+};
 
 /** Runs one search with these cards and this Wikidata; gives the cards' order, the requests and the time. */
 const order = async (query, { screen = [], game = [], songs = [], novel = null, items = {}, wikidata, ctx = {}, times = 1 }) => {
@@ -41,12 +53,7 @@ const order = async (query, { screen = [], game = [], songs = [], novel = null, 
     if (p.get("srsearch")?.includes("P106=")) return json({});
     asked.push(p);
     if (wikidata) return wikidata(p);
-    if (p.get("list") === "search") {
-      const ids = p.get("srsearch").replace("haswbstatement:", "").split("|");
-      const found = Object.keys(items).filter((q) => ids.some((id) => items[q].claims[id.split("=")[0]]?.[0].mainsnak.datavalue.value === id.split("=")[1]));
-      return json({ query: { search: found.map((title) => ({ title })) } });
-    }
-    return json({ entities: Object.fromEntries(p.get("ids").split("|").map((q) => [q, items[q]])) });
+    return wikidataWith(items)(url);
   };
   const started = Date.now();
   try {
@@ -132,4 +139,19 @@ test("the same cards are shown as before: more games do not push the album out",
     items: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`Q${n}`, item("Mafia", 60 - n, GAME)])),
   });
   assert.deepEqual(cards, ["Game 1", "Game 2", "Game 3", "Game 4", "Artist", "Album"]);
+});
+
+test("a film and a series with the same number are asked for on their own", async () => {
+  setupFame({});
+  const items = { Q1: item("Dark", 20, GAME), Q2: item("Dark", 50, { P4947: "12" }), Q3: item("Dark", 2, { P4983: "12" }) };
+  const game = card("game", "Q1", "Game");
+  const names = async (screen) => (await byFame("dark", [screen, game], wikidataWith(items))).map((tab) => tab.label);
+  assert.deepEqual(await names(card("movie", "12", "Film")), ["Film", "Game"]);
+  assert.deepEqual(await names(card("tv", "12", "Series")), ["Game", "Series"]);
+});
+
+test("the fetch degoog gives at the start is used when a search brings none", async () => {
+  setupFame({ fetch: wikidataWith({ Q1: item("Bastion", 20, GAME) }) });
+  const tabs = await byFame("bastion", [card("album", "mb-1", "Album"), card("game", "Q1", "Game")]);
+  assert.deepEqual(tabs.map((tab) => tab.label), ["Game", "Album"]);
 });

@@ -214,17 +214,17 @@ const renderHintedResults = async (platform: Console, rows: Row[], { title, key 
     picked.map(async (group): Promise<GameTab | null> => {
       const best = bestRow(group);
       const tab = await withTimeout(renderTarget({ platform, id: best.id }, fetcher, context, { until }), CARD_TIMEOUT_MS).catch(() => null);
-      return tab?.panel ? { label: `${editionless(best.name)} (${CONSOLES[platform].name})`, panel: tab.panel } : null;
+      return tab?.panel ? { ...tab, label: `${editionless(best.name)} (${CONSOLES[platform].name})` } : null;
     }),
   );
   return tabs.filter((tab): tab is GameTab => tab !== null);
 };
 
-const renderPsResult = async (platform: Console, rows: Row[], fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []) => {
+const renderPsResult = async (platform: Console, rows: Row[], fetcher: Fetch | null, context: Ctx | undefined, until: number, alsoOn: Console[] = []): Promise<GameTab | null> => {
   const topName = normalizeName(rows[0].name);
   const best = bestRow(rows.filter((row) => normalizeName(row.name) === topName));
   const tab = await withTimeout(renderTarget({ platform, id: best.id }, fetcher, context, { until, alsoOn }), CARD_TIMEOUT_MS).catch(() => null);
-  return tab?.panel ?? "";
+  return tab?.panel ? { ...tab, label: `${rows[0].name} (${CONSOLES[platform].name})` } : null;
 };
 
 /** Store logos from Simple Icons (CC0, simpleicons.org); drawn in the text colour. */
@@ -540,8 +540,7 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
       same.map(async (platform): Promise<GameTab | null> => {
         const rows = found.find((search) => search.platform === platform)?.rows ?? [];
         const others = same.filter((other) => other !== platform);
-        const panel = await renderPsResult(platform, rows, fetcher, context, until, others).catch(() => "");
-        return panel ? { label: `${rows[0].name} (${CONSOLES[platform].name})`, panel } : null;
+        return renderPsResult(platform, rows, fetcher, context, until, others).catch(() => null);
       }),
     );
     const lead = tabs.findLast((tab): tab is GameTab => tab !== null);
@@ -560,8 +559,8 @@ export const renderNameSearch = async ({ platforms, title, key, whole }: NameSea
         if (!rows.length || same.includes(platform)) return [];
         if (list) return renderHintedResults(platform, rows, { title, key }, fetcher, context, until);
         // A hinted search of one exact name: that console's card, alone.
-        const panel = await renderPsResult(platform, rows, fetcher, context, until).catch(() => "");
-        return panel ? [{ label: `${rows[0].name} (${CONSOLES[platform].name})`, panel }] : [];
+        const tab = await renderPsResult(platform, rows, fetcher, context, until).catch(() => null);
+        return tab ? [tab] : [];
       }),
     ).then((tabs) => tabs.flat()),
     pcHasIt ? [] : consolePanel(),

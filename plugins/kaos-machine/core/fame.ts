@@ -23,7 +23,9 @@ const KINDS = [
 const PROPERTY: Readonly<Record<string, string>> = { movie: "P4947", tv: "P4983", artist: "P434", album: "P436" };
 
 let cached = createCache(undefined, "", TTL).cached;
+let initFetch: Fetch | undefined;
 export const setupFame = (ctx: InitCtx) => {
+  initFetch = ctx?.fetch;
   cached = createCache(ctx?.useCache, "ext:fame", TTL).cached;
 };
 
@@ -44,8 +46,8 @@ const fameByKind = (name: string, tabs: Tab[], fetcher?: Fetch): Promise<Record<
     return isQid(id) || (property && /^[\w-]+$/.test(id)) ? [{ kind: kindOf(tab), property, id }] : [];
   });
   const statements = cards.filter((card) => card.property).map((card) => `${card.property}=${card.id}`);
-  return cached(`${name.toLowerCase()}|${cards.map((card) => card.id).join()}`, async () => {
-    const options = { fetcher, timeoutMs: TIMEOUT_MS };
+  return cached(`${name.toLowerCase()}|${cards.map((card) => `${card.property}=${card.id}`).join()}`, async () => {
+    const options = { fetcher: fetcher ?? initFetch, timeoutMs: TIMEOUT_MS };
     const found = statements.length ? await searchItems(`haswbstatement:${statements.join("|")}`, 20, options) : [];
     const ids = [...new Set([...cards.map((card) => card.id).filter(isQid), ...found])];
     if (!ids.length) return {};

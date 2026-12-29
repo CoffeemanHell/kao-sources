@@ -14,7 +14,7 @@ Movie, TV, book, game and music cards above the search results of [degoog](https
 | `radiohead`, `ok computer` | Artist or album |
 | `music creep`, `creep şarkı` | Song with lyrics |
 
-When a film, a game and an album or artist share the name, the one with the most Wikipedia pages comes first.
+When a film, a game and an album or artist share the name, the best known one comes first: the one with pages on the most wikis.
 
 Texts come in the visitor's browser language where the sources have them, else in English.
 The cards also work without JavaScript.

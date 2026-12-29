@@ -1473,6 +1473,16 @@ test("a name with a console that matches one game exactly shows only that game",
   assert.deepEqual(tabLabels(html), [], "one card, no tab bar");
 });
 
+test("a console game found by its name carries its Wikidata item, whichever search found it", async () => {
+  await setup({ wikidataSitelinks: { enwiki: "Persona 3" } });
+  const { games } = await at("index.ts");
+  // The newest console's card, one exact name on a console, and a list of the games on it.
+  for (const raw of ["persona 3", "persona 3 ps3", "persona ps3"]) {
+    const [tab] = await games.tabs({ raw, isbn: null, bookTitle: null }, context);
+    assert.deepEqual([tab.label, tab.ref], ["Persona 3 (PS3)", { type: "game", id: "Q1653694" }], raw);
+  }
+});
+
 test("region copies that share any name are one game", async () => {
   // BAANC/BAANA share a product code; BAANA and AC2GA share a name.
   await setup({ settings: { showDescription: "false" } });
