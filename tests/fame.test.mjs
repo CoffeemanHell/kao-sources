@@ -26,8 +26,14 @@ const card = (type, id, label, score = 1) => ({ label, html: `[${label}]`, score
 const wikidataWith = (items) => async (url) => {
   const p = new URL(url).searchParams;
   if (p.get("list") === "search") {
-    const ids = p.get("srsearch").replace("haswbstatement:", "").split("|");
-    const found = Object.keys(items).filter((q) => ids.some((id) => items[q].claims[id.split("=")[0]]?.[0].mainsnak.datavalue.value === id.split("=")[1]));
+    // "haswbstatement:P436=x|P434=y -haswbstatement:P400": any of these, none of those.
+    const [wanted, without = ""] = p.get("srsearch").split(" -").map((part) => part.replace("haswbstatement:", ""));
+    const has = (q, statement) => {
+      const [property, id] = statement.split("=");
+      const value = items[q].claims[property]?.[0].mainsnak.datavalue.value;
+      return id === undefined ? value !== undefined : value === id;
+    };
+    const found = Object.keys(items).filter((q) => wanted.split("|").some((w) => has(q, w)) && !without.split("|").some((w) => has(q, w)));
     return json({ query: { search: found.map((title) => ({ title })) } });
   }
   return json({ entities: Object.fromEntries(p.get("ids").split("|").map((q) => [q, items[q]])) });
@@ -154,4 +160,29 @@ test("the fetch degoog gives at the start is used when a search brings none", as
   setupFame({ fetch: wikidataWith({ Q1: item("Bastion", 20, GAME) }) });
   const tabs = await byFame("bastion", [card("album", "mb-1", "Album"), card("game", "Q1", "Game")]);
   assert.deepEqual(tabs.map((tab) => tab.label), ["Game", "Album"]);
+});
+
+test("a card once known is not asked for again when the other cards change", async () => {
+  setupFame({ useCache: memoryCache });
+  const items = { Q1: item("Doom", 56, GAME), Q2: item("Doom", 20, { P4947: "1" }), Q3: item("Doom", 41, { P434: "mb-1" }) };
+  const [film, artist, game] = [card("movie", "1", "Film"), card("artist", "mb-1", "Artist"), card("game", "Q1", "Game")];
+  const names = async (tabs, fetch) => (await byFame("doom", tabs, fetch)).map((tab) => tab.label);
+  const asked = [];
+  const wikidata = (url) => (asked.push(new URL(url).searchParams), wikidataWith(items)(url));
+  assert.deepEqual(await names([film, game], wikidata), ["Game", "Film"]);
+  assert.equal(asked.length, 2, "the film's item, then both");
+  assert.ok(asked.every((p) => !p.get("props")?.includes("claims")), "claims are most of the answer, and slow");
+
+  asked.length = 0;
+  assert.deepEqual(await names([film, artist, game], wikidata), ["Game", "Artist", "Film"]);
+  assert.deepEqual(asked.map((p) => p.get("ids")).filter(Boolean), ["Q3"], "only the new card");
+
+  // MusicBrainz is busy: no artist this time, and Wikidata does not answer either.
+  assert.deepEqual(await names([film, game], () => new Promise(() => {})), ["Game", "Film"]);
+});
+
+test("cards Wikidata knows nothing about keep their mixed order", async () => {
+  setupFame({});
+  const tabs = [card("movie", "1", "Film"), card("game", "Q1", "Game"), card("movie", "2", "Old film")];
+  assert.deepEqual((await byFame("bastion", tabs, wikidataWith({ Q1: item("Other", 9, GAME) }))).map((tab) => tab.label), ["Film", "Game", "Old film"]);
 });
