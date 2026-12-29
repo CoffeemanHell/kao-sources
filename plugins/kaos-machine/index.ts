@@ -1,5 +1,6 @@
 // TMDB card based on the official degoog TMDB extension by fccview:
 // https://github.com/degoog-org/official-extensions/tree/main/plugins/tmdb-slot
+import { byFame, setupFame } from "./core/fame.ts";
 import { fill } from "./core/html.ts";
 import { withTimeout } from "./core/http.ts";
 import { setBrowserLanguage } from "./core/locale.ts";
@@ -22,6 +23,8 @@ const MAX_TABS = 6;
 const MAX_QUERY_LENGTH = 200;
 // A slow extend (Wikidata) keeps going in the background and fills its cache; degoog's slot timeout is 10 s.
 const EXTEND_WAIT_MS = 3000;
+// How long a finished answer waits to learn which of its cards is the best known; the next search has it from the cache.
+const FAME_WAIT_MS = 2000;
 // The whole answer, slow sources (games: 8 s) plus extend, stays under that 10 s.
 const BUDGET_MS = 9000;
 // degoog's page without JavaScript shows nothing until every slot has answered. What is late is in the cache for the next search.
@@ -79,8 +82,6 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const start = Date.now();
   const budgetMs = ctx?.nojs ? NOJS_BUDGET_MS : BUDGET_MS;
   const deadline = start + budgetMs;
-  let budgetTimer: ReturnType<typeof setTimeout> | undefined;
-  const budget = new Promise<null>((resolve) => (budgetTimer = setTimeout(resolve, budgetMs, null)));
   const wanted = active.filter((s) => s.wants(q));
   const only = wanted.find((s) => s.exclusive?.(q));
   const wanting = only ? [only] : wanted;
@@ -115,17 +116,22 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   // "red dragon" is the film, not "Wargame: Red Dragon"; "world at war" has no film and keeps its game.
   if (tabs.some((tab) => tab.namesake)) tabs = tabs.filter((tab) => !tab.otherName);
   const sorted = tabs.toSorted((a, b) => b.score - a.score);
-  // Whatever extend has not finished when the budget runs out is dropped.
-  const extended = await Promise.race([extend(sorted, ctx), budget]).finally(() => clearTimeout(budgetTimer));
-  return (extended ?? sorted).slice(0, MAX_TABS);
+  if (!sorted.length) return [];
+  const [top] = sorted;
+  // Whatever is not finished when the budget runs out is dropped.
+  const left = Math.max(0, deadline - Date.now());
+  const [extra, ordered] = await Promise.all([
+    within(extrasOf(top, ctx), Math.min(EXTEND_WAIT_MS, left), []),
+    within(byFame(q.raw, sorted, ctx?.fetch), Math.min(FAME_WAIT_MS, left), sorted),
+  ]);
+  // Fame only orders the cards that are shown: five games in front must not push the album out.
+  const shown = new Set([top, ...extra, ...sorted.slice(1)].slice(0, MAX_TABS));
+  return ordered.flatMap((tab) => (tab === top ? [tab, ...extra] : [tab])).filter((tab) => shown.has(tab));
 };
 
-const extend = async (tabs: Tab[], ctx: Ctx): Promise<Tab[]> => {
-  const extenders = active.filter((s) => s.extend);
-  if (!tabs.length || !extenders.length) return tabs;
-  const extra = await within(Promise.all(extenders.map((s) => s.extend!(tabs[0], ctx))), EXTEND_WAIT_MS, []);
-  return [tabs[0], ...extra.filter((tab): tab is Tab => tab !== null), ...tabs.slice(1)];
-};
+/** What the sources add beside the first card (a film's novel). */
+const extrasOf = async (top: Tab, ctx: Ctx): Promise<Tab[]> =>
+  (await Promise.all(active.map((s) => s.extend?.(top, ctx) ?? null))).filter((tab) => tab !== null);
 
 export const slot = {
   isClientExposed: false,
@@ -215,6 +221,7 @@ export const slot = {
 
   init(ctx: InitCtx) {
     template = ctx.template || "{{content}}";
+    setupFame(ctx);
     for (const source of SOURCES) source.init?.(ctx);
   },
 
