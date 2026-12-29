@@ -77,6 +77,15 @@ const besidePerson = (tabs: Tab[]): Tab[] => {
   });
 };
 
+/** Without the cards that another source's card shows to be somebody or something else. */
+const withoutStrays = (all: Tab[]): Tab[] => {
+  // An actor or a writer with a few recordings needs no artist card beside theirs; a singer who acts keeps both.
+  const someone = all.some((tab) => tab.ref?.type === "person" || tab.ref?.type === "author");
+  const tabs = besidePerson(someone ? all.filter((tab) => !tab.noMusician) : all);
+  // "red dragon" is the film, not "Wargame: Red Dragon"; "world at war" has no film and keeps its game.
+  return tabs.some((tab) => tab.namesake) ? tabs.filter((tab) => !tab.otherName) : tabs;
+};
+
 /** Sorted tabs from every source that wants the query; fallback sources count only when the others found nothing. */
 const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
   const start = Date.now();
@@ -110,11 +119,7 @@ const compose = async (q: Query, ctx: Ctx, t: unknown): Promise<Tab[]> => {
     tabs = tabs.concat(await within(full, 0, early));
   }
   if (!tabs.length) tabs = await rest;
-  // An actor or a writer with a few recordings needs no artist card beside theirs; a singer who acts keeps both.
-  if (tabs.some((tab) => tab.ref?.type === "person" || tab.ref?.type === "author")) tabs = tabs.filter((tab) => !tab.noMusician);
-  tabs = besidePerson(tabs);
-  // "red dragon" is the film, not "Wargame: Red Dragon"; "world at war" has no film and keeps its game.
-  if (tabs.some((tab) => tab.namesake)) tabs = tabs.filter((tab) => !tab.otherName);
+  tabs = withoutStrays(tabs);
   return tabs.length ? arrange(tabs.toSorted((a, b) => b.score - a.score), q, ctx, deadline) : [];
 };
 
